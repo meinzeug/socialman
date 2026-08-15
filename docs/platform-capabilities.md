@@ -51,6 +51,148 @@ quota headers.
 | LinkedIn | Posts API, Comments API, Social Actions/Reactions, Organization Social Action Notifications, Organization Share Statistics; open `w_member_social`; restricted member-read/feed and organization permissions as applicable | Personal posting is available through an open product, but member reads are restricted. Organization/community management requires product access, legal organization information, company-page verification and app review; the user needs the relevant organization role. Monthly API version headers are mandatory. | Development tier documents 500 app calls/day and 100/member/day, no batch get, no social-action webhooks and up to 12 months of data. Standard tier requires vetting and a successful screencast review. Endpoint member/app limits reset at midnight UTC and are returned in headers. Organization analytics are not equivalent to personal analytics. No hide-comment endpoint. |
 | Twitch | OAuth 2.0; Helix API; EventSub; Send Chat Message; scopes such as `user:read:chat`, `user:write:chat`, bot scopes and moderator scopes | Registered Twitch app; broadcaster/moderator authorization for moderation. Tokens must be validated server-side. EventSub transport determines app/user token requirements. | Twitch has live RTMP ingest, not a general API for uploading a prepared VOD/social video. The Inbox can normalize live chat messages, not nonexistent VOD comments. EventSub is at-least-once and messages must be deduplicated; webhook timestamps/signatures protect against replay. Helix uses endpoint/token buckets and rate-limit headers; chat sending has additional limits. Public APIs expose only limited creator analytics. |
 
+## Operation-level capability records
+
+These records expand every summary cell. `App gate` includes product approval, review,
+verification, account type and role requirements. Limits are representative official
+defaults or mechanisms as of the research date; live provider responses and the linked
+documentation take precedence.
+
+### TikTok
+
+| Function | Status | Official API | Minimum representative scope | App gate and limits |
+| --- | --- | --- | --- | --- |
+| Login/account | ✅ | Login Kit + User Info | `user.info.basic`; stats need `user.info.stats` | Basic identity consent; additional scopes require pre-approval. Access 24 h; refresh 365 d and rotating. |
+| Video / native short | 🟨 | Content Posting Direct Post or Upload | `video.publish` or `video.upload` | Product approval and audit for public posting; unaudited content is private/`SELF_ONLY`, max five test users/24 h. Creator daily post cap applies. |
+| Images | 🟨 | Content Posting photo post | `video.publish` | Audited Direct Post; photo URLs/domains must satisfy transfer/ownership rules. |
+| Read comments | ❌ | No applicable commercial Creator API | none | Research API access is limited to qualifying approved researchers and is not a creator/SaaS substitute. |
+| Reply/delete/hide comments | ❌ | None | none | No official commercial operation; UI must explain unavailability. |
+| Likes | 🟨 read counts only | Video Query/Display fields | `video.list` and approved fields | Like counts are metadata; no like/unlike action for managed comments/posts through this product. Display calls document 600 requests/minute/token. |
+| Analytics | 🟨 | User Info + Video Query | `user.info.stats`, `video.list` | Public/account/video counters only; not a full creator analytics surface. |
+| Webhooks | 🟨 | TikTok Webhooks | product/event dependent | Auth removal and posting/upload lifecycle events; no general comment webhook. At-least-once, retries up to provider window; deduplicate. |
+
+### YouTube
+
+| Function | Status | Official API | Minimum representative scope | App gate and limits |
+| --- | --- | --- | --- | --- |
+| Login/channel | ✅ | Google OAuth + Channels | `youtube.readonly` or operation-specific scope | OAuth consent/configuration; sensitive-scope verification as applicable; no service accounts. |
+| Video upload | ✅ | Data API `videos.insert` | `youtube.upload` | Unverified post-2020 API projects upload private until audit. Current default Video Upload bucket: 100 uploads/day; max upload 256 GB. |
+| Shorts | 🟨 | Same `videos.insert` | `youtube.upload` | No Shorts endpoint. YouTube classifies qualifying square/vertical videos (currently up to three minutes); normal upload/audit quota applies. |
+| Images | ❌ standalone | `thumbnails.set` only | `youtube.upload` | Custom thumbnail is attached to a video; it is not an image post. Thumbnail eligibility/policy applies. |
+| Read comments | ✅ | `commentThreads.list`, `comments.list` | public reads may use API key; managed/private context uses read/force-SSL scope | General quota applies; pagination and disabled comments must be handled. |
+| Reply | ✅ | `comments.insert` | `youtube.force-ssl` | Authorized user/channel context; documented cost 50 units. |
+| Delete / moderate / hide-like state | 🟨 | `comments.delete`, `comments.setModerationStatus` | `youtube.force-ssl` | Owner authorization. `heldForReview`, `published`, `rejected` are YouTube states—not generic reversible hide. Writes commonly cost 50 units. |
+| Likes | 🟨 | statistics fields; `videos.rate` for user rating | read scope/API key; rating uses `youtube.force-ssl` | Read counts and a connected user's rating are distinct. No channel-owner API to arbitrarily alter viewer likes/comments. |
+| Analytics | ✅ | YouTube Analytics `reports.query` | `yt-analytics.readonly` plus required YouTube read scope | Channel owner; content-owner reports require eligible content-owner/YPP context. Dimensions/metrics and data retention policies apply. |
+| Webhooks | 🟨 | WebSub push notifications | channel feed subscription | Video additions/title/description changes only; no comment events, so inbox comments poll. |
+
+### Instagram
+
+| Function | Status | Official API | Minimum representative scope | App gate and limits |
+| --- | --- | --- | --- | --- |
+| Login/account | 🟨 | Instagram API with Instagram Login, or Facebook Login flow | `instagram_business_basic` (new flow); legacy flow includes Page discovery/basic permissions | Professional Business/Creator only. External customers need appropriate access review; Facebook Login flow needs linked Page. |
+| Video / Reels | ✅ | media container + publish | `instagram_business_content_publish` | Professional account, App Review/Advanced Access for third-party service. Container status/expiry and rolling account publishing limit apply. |
+| Stories | 🟨 | media container + publish | content-publish permission | Account/flow restrictions; Business account required on documented Facebook-login surface. Treat at runtime as separate capability. |
+| Images/carousels | ✅ | media and carousel containers + publish | `instagram_business_content_publish` | Publicly reachable or supported resumable media; carousel child/count/format limits; rolling publishing limit. |
+| Read comments/replies | ✅ | media comments/replies + webhooks | `instagram_business_basic`, `instagram_business_manage_comments` | Owned/managed professional media; external customer access needs review. Webhooks preferred to limit polling. |
+| Reply | ✅ | comment reply endpoint | `instagram_business_manage_comments` | Same account/access gates and usage limits. |
+| Delete | ✅ | comment delete endpoint | `instagram_business_manage_comments` | Only where connected account is authorized to moderate; audit as irreversible unless provider behavior proves otherwise. |
+| Hide/unhide | ✅ | comment hide endpoint | `instagram_business_manage_comments` | Moderatable comments only; separate from disabling comments on a media object. |
+| Likes | 🟨 read counts | comment/media fields and Insights | basic/comment or insights scope by field | Counts may be available; no general comment like/unlike operation in the intended API surface. |
+| Analytics | ✅ | Account/Media Insights | `instagram_business_manage_insights` plus basic | Owned professional accounts/media; follower threshold, media age, metric/time range and ads exclusions apply. Empty data is not zero. |
+| Webhooks | ✅ | Instagram Webhooks (`comments`, `live_comments`, etc.) | app subscription plus granted product permissions | Verify signature, subscribe correct account/app and deduplicate delivery. |
+
+### Facebook Pages
+
+| Function | Status | Official API | Minimum representative permission | App gate and limits |
+| --- | --- | --- | --- | --- |
+| Login/Page discovery | 🟨 | Facebook Login + `/me/accounts` | `pages_show_list`, operation read permissions | Facebook Pages only; Page task/role. External customer use needs reviewed Advanced Access and commonly Business Verification. |
+| Text/image/video posts | ✅ | Pages Feed/Photos/Video APIs | `pages_manage_posts`, relevant read permissions | Page access token and task; no personal-profile publishing. Media/endpoint-specific limits and dynamic usage headers apply. |
+| Reels | ✅ | Page Video Reels publishing flow | `pages_manage_posts` | Page access/task; start/upload/finish flow and Reel media constraints. |
+| Read comments | ✅ | Graph comments/feeds | `pages_read_engagement`; user-authored Page content may require `pages_read_user_content` | Page access and reviewed permission for external Pages. Cursor paging and dynamic Page/app quotas. |
+| Reply | ✅ | comments endpoint | `pages_manage_engagement` | Page task/authorization and App Review for managed external Pages. |
+| Delete | ✅ | Graph comment delete | `pages_manage_engagement` | Only comments the Page can moderate; provider semantics determine reversibility. |
+| Hide/unhide | ✅ | comment `is_hidden` update | `pages_manage_engagement` | Page-moderatable comment; distinct from deletion. |
+| Likes/reactions | ✅/🟨 | reactions/likes edges and fields | Page read/manage engagement as operation requires | Read and Page reaction operations depend on object/task; never infer permission from counts alone. |
+| Analytics | ✅ | Page Insights | `read_insights`, Page read permissions | Metric availability and windows vary; versions/deprecations must be pinned. |
+| Webhooks | ✅ | Webhooks for Pages | `pages_manage_metadata` plus Page subscription/task | Verify signature and subscription; use dynamic `X-App-Usage`, `X-Page-Usage`, `X-Business-Use-Case-Usage`. |
+
+### Threads
+
+| Function | Status | Official API | Minimum representative scope | App gate and limits |
+| --- | --- | --- | --- | --- |
+| Login/account | ✅ | Threads OAuth/User API | `threads_basic` | Threads use case and external-user access/review as applicable. |
+| Text/image/video/carousel | ✅ | Threads media container + publish | `threads_content_publish` | Container expiry; carousel maximum and media constraints. Live publishing quota must be queried. |
+| Shorts/Reels/Stories | ❌ distinct type | None | none | Video Threads exist, but no separate Reel/Story product type. |
+| Read replies/conversations | ✅ | Replies and conversation endpoints | `threads_read_replies` | Access limited to relevant Threads/replies; pagination and reply-control state apply. |
+| Reply | ✅ | create Thread as reply | `threads_content_publish` and applicable reply permission | Separate reply quota exposed by publishing-limit endpoint. |
+| Delete | 🟨 | Delete owned Thread/reply | `threads_delete` | Own content only; does not authorize deleting arbitrary user replies. Deletion quota is separately exposed. |
+| Hide/unhide | ✅ replies | reply management | `threads_manage_replies` | Top-level/managed replies under supported controls. |
+| Likes | 🟨 counts | Thread fields/Insights | basic or `threads_manage_insights` by metric | Engagement counts; no general like/unlike action documented for this management workflow. |
+| Analytics | ✅ | Thread/User Insights | `threads_manage_insights` | Only documented metrics and eligible owned account/content. |
+| Webhooks | ❌ suitable inbox | No current official reply-ingestion webhook found | none | Cursor polling with saved state/backoff; revalidate before adapter release. |
+
+### X
+
+| Function | Status | Official API | Minimum representative scope | App gate and limits |
+| --- | --- | --- | --- | --- |
+| Login/account | ✅ | OAuth 2.0 Authorization Code + PKCE | `users.read`, operation scopes; `offline.access` for refresh | Developer app/project and prepaid access. |
+| Text/image/video posts | ✅ | Posts API + Media Upload | `tweet.write`, `users.read`, `media.write` | Pay-per-use/spend cap plus endpoint windows. Media category/size constraints apply. |
+| Shorts/Reels/Stories | ❌ distinct type | None | none | Video is attached to a normal post. |
+| Read replies | 🟨 | post lookup, conversation/search, mentions or activity stream | `tweet.read`, `users.read` | Completeness depends on purchased search/stream access and read cap; replies are posts sharing conversation ID. |
+| Reply | ✅ | create post with reply reference | `tweet.write`, `users.read` | Content-create charge and rate window; stable idempotency/reconciliation required. |
+| Delete | 🟨 | delete post | `tweet.write`, `users.read` | Connected user's own post/reply only; charged/rate-limited operation. |
+| Hide/unhide | ✅ | hidden replies endpoint | `tweet.moderate.write` plus reads | Only replies to a post the authenticated user controls. |
+| Likes | ✅ | liking-users plus like/unlike endpoints | `like.read`/`like.write`, `tweet.read`, `users.read` | Separate per-user/app rate windows and usage charges. |
+| Analytics | 🟨 | post metrics fields | `tweet.read`, `users.read`; user-context for non-public metrics | Private/organic/promoted own-post metrics have recency/access restrictions; pay-per-use. |
+| Webhooks | 🟨 | X webhooks/activity subscriptions | OAuth/app access per subscription | Product/access-dependent and billable; signature and duplicate handling required. |
+
+### Bluesky / AT Protocol
+
+| Function | Status | Official API/lexicon | Authorization | App gate and limits |
+| --- | --- | --- | --- | --- |
+| Login/account | ✅ | AT Protocol OAuth + identity/PDS resolution | OAuth profile with PKCE, PAR, DPoP; current transition/lexicon permissions | Public client metadata URL; no client secret assumption. Refresh tokens rotate/single-use. Provider/PDS differences apply. |
+| Text/image post | ✅ | `com.atproto.repo.createRecord` with `app.bsky.feed.post`; blob upload | authorized repository writes | Up to four images, posting guide max 2 MB/image. Write points: create 3. |
+| Video | ✅ | video/blob upload + post record | authorized repository write; Bluesky video service auth | Verified email for Bluesky-hosted accounts, account daily video quota; PDS blob hard cap documented separately. |
+| Shorts/Reels/Stories | ❌ distinct type | None | none | Video is a feed post. |
+| Read replies | ✅ | `app.bsky.feed.getPostThread`, notifications/stream | public or authorized read as endpoint requires | Federation/eventual consistency; cursor and record URI/CID identity. |
+| Reply | ✅ | create feed-post record with root/parent refs | authorized repository write | Same write-point limits and strong references. |
+| Delete | 🟨 | `com.atproto.repo.deleteRecord` | repository owner authorization | Own record only; delete costs 1 write point. |
+| Hide | ❌ global | no generic hide of another user's reply | none | Thread gates, mute/block/report are different explicit future capabilities. |
+| Likes | ✅ | `app.bsky.feed.like` record create/delete and public read APIs | repository write for action | Create/delete write points; like is a record, not a mutable Boolean endpoint. |
+| Analytics | 🟨 | public post/profile fields | public/authorized read | Public counters only; no universal private creator analytics product. |
+| Webhooks | 🟨 stream | Firehose/Jetstream (and deployable ecosystem consumers) | stream/service dependent | Not per-workspace signed webhook. Persist cursor and deduplicate repo operations; provider availability differs. |
+
+### LinkedIn
+
+| Function | Status | Official API | Minimum representative permission | App gate and limits |
+| --- | --- | --- | --- | --- |
+| Login/account | ✅ | LinkedIn OAuth | OIDC/basic permissions; requested social product permission | `w_member_social` is open for member posting; most reads and organization access need approved products. |
+| Text/image/video/document | ✅ | Posts API + asset upload | `w_member_social` for member; current organization write/feed permission for organization | Organization role and Community Management approval. Monthly version header mandatory. Development tier quotas apply. |
+| Shorts/Reels/Stories | ❌ distinct type | None | none | Video/document post only; no equivalent official format endpoint. |
+| Read comments | 🟨 | Comments API | current member/organization social-feed read permission | Member reads are restricted; organization Community Management access/vetting. |
+| Reply/create comment | ✅/🟨 | Comments API | current member/organization social-feed write permission | Actor authorization and approved product; development tier per-app/member quotas. |
+| Delete | ✅/🟨 | Comments delete | matching write permission | Only actor/organization-managed eligible comments; role/product gates. |
+| Hide | ❌ | None | none | No official hide-comment operation in this surface. |
+| Likes/reactions | ✅/🟨 | Social Actions/Reactions | corresponding member/organization read/write permission | Product approval and role; reactions are distinct types. |
+| Analytics | 🟨 | Organization Share Statistics | organization admin/statistics permissions such as `rw_organization_admin` | Organization organic data; documented rolling time window, not personal universal analytics. |
+| Webhooks | 🟨 | Organization Social Action Notifications | organization administration permission and validated webhook | Disabled in Community Management Development tier; Standard tier/vetting required. Public organization posts only. |
+
+### Twitch
+
+| Function | Status | Official API | Minimum representative scope | App gate and limits |
+| --- | --- | --- | --- | --- |
+| Login/channel | ✅ | Twitch OAuth + Helix | endpoint-specific user scopes | Registered app; validate access tokens server-side. |
+| Video upload | ❌ | No prepared VOD upload API; live ingest is RTMP | none | Live broadcast is a separate operational workflow. Get/delete VOD and create clip do not equal upload. |
+| Shorts/Reels/images | ❌ | None | none | Not Twitch content types accessible as social posts. |
+| Read comments | 🟨 live chat | EventSub Chat Message / chat APIs | `user:read:chat` plus bot/broadcaster conditions | Only live chat, not VOD comments. EventSub transport/token conditions and at-least-once delivery apply. |
+| Reply | ✅ live chat | Send Chat Message | `user:write:chat` plus bot/broadcaster scopes where required | Chat send rate limits are separate from Helix token bucket. |
+| Delete/moderate | ✅ live chat | Delete Chat Messages; bans/timeouts | `moderator:manage:chat_messages` and/or banned-user moderation scope | Authorized broadcaster/moderator relationship required. Deletion/timeout/ban are separate actions. |
+| Hide | ❌ | None | none | No generic hidden chat-message state. |
+| Likes | ❌ | None | none | No equivalent VOD/comment likes API. |
+| Analytics | 🟨 | Helix stream/video resources; limited analytics APIs for games/extensions | endpoint-specific | Does not reproduce the creator dashboard's full private channel analytics. Token bucket headers are authoritative. |
+| Webhooks | ✅ | EventSub webhook/WebSocket/conduits | subscription-specific app/user auth | At-least-once, message-ID dedupe, signature and 10-minute replay-window checks. |
+
 ## Capability decisions by workflow
 
 ### Publishing
