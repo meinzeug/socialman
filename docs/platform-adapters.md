@@ -1,0 +1,95 @@
+# Platform Adapter Contract
+
+The executable contract is in `packages/platform-core`. This document defines its
+behavioral rules.
+
+## Shape
+
+An adapter provides immutable metadata, a complete declared capability map, account
+operations and optional grouped operations for publishing, posts, comments, analytics,
+webhooks and rate limits. A missing group means unsupported. Individual capabilities
+remain granular; comment read, reply, delete, hide and reactions are never one flag.
+
+Every call carries:
+
+- workspace and social-account IDs;
+- request and correlation IDs;
+- deadline/cancellation signal;
+- idempotency key for external mutations;
+- the actor/request provenance needed for audit correlation.
+
+Credentials are supplied to concrete adapters through an injected vault. They are not
+part of method DTOs, logs or queue jobs.
+
+## Capability descriptor
+
+```ts
+type CapabilityStatus =
+  | "SUPPORTED"
+  | "RESTRICTED"
+  | "UNSUPPORTED"
+  | "UNKNOWN";
+
+interface CapabilityDescriptor {
+  status: CapabilityStatus;
+  requiredScopes: readonly string[];
+  restrictions: readonly string[];
+  source: { url: string; verifiedAt: string };
+}
+```
+
+`RESTRICTED` means usable only when its stated conditions are met. `UNKNOWN` is a safe
+temporary degradation when runtime scope/role/tier evidence is incomplete. Neither is
+treated as supported by an executor.
+
+## Effective capability calculation
+
+The adapter's declared descriptor is intersected with granted OAuth scopes, observed
+account type and role, app access/review tier, feature flags, workspace policy and
+current platform health/rate budget. The stored account snapshot includes a reason and
+verification time. The executor recalculates immediately before an external mutation.
+
+## Publishing rules
+
+- Every request has a stable target idempotency key.
+- The adapter validates platform fields/media before network I/O.
+- A provider's native idempotency facility is used when available.
+- On timeout after request transmission, the adapter returns `OUTCOME_UNKNOWN`; the
+  worker reconciles posts/upload status before retrying.
+- Provider post/upload IDs and request IDs are returned as soon as known.
+- Scheduling support means provider-native scheduling only. Social MAN scheduling works
+  independently through the queue.
+
+## Comment and moderation rules
+
+Comment DTOs retain provider ID, account/post/thread, author fields, text, timestamps,
+parent, engagement, provider state and redacted raw payload. Twitch chat and equivalent
+interaction types are explicitly tagged.
+
+`hide`, `delete`, `set moderation state`, `block author` and `like` are separate methods.
+An adapter never maps one to another merely to satisfy a generic UI action. Undo is a
+separate capability. Batch application operates item-by-item and returns each outcome.
+
+## Error contract
+
+Adapters throw a typed `PlatformError` containing category, retryability, optional
+rate-reset time, provider request ID and redacted details. Categories match the public
+error taxonomy, plus `OUTCOME_UNKNOWN` for reconciliation. An HTTP 429 is normally a
+rate limit; an HTTP 500 is not automatically safe to retry after a mutating request.
+
+## Contract tests
+
+Every adapter runs the shared suite:
+
+1. metadata and every capability key are present;
+2. operation groups and reported capabilities agree;
+3. account identity is stable and provider IDs remain opaque strings;
+4. repeated publish idempotency produces at most one external post;
+5. unsupported actions fail before external I/O;
+6. cancellation/deadline is honored;
+7. provider errors are classified/redacted;
+8. comment cursors and webhook IDs deduplicate;
+9. mutation results carry audit/provider identifiers.
+
+Live contract cases are opt-in and use isolated provider-owned test accounts. Fixture
+tests remain the default development path.

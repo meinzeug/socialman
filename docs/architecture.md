@@ -1,0 +1,133 @@
+# Architecture
+
+This document is the implementation view of the target architecture defined in
+[SOCIAL-MAN-CONCEPT.md](SOCIAL-MAN-CONCEPT.md).
+
+## Chosen shape
+
+Social MAN is a TypeScript modular monolith in an npm-workspace monorepo, deployed as
+three processes:
+
+| Process | Responsibility | Must not do |
+| --- | --- | --- |
+| `web` | Next.js UI, server rendering, browser-safe client | hold provider secrets or run FFmpeg |
+| `api` | REST, sessions/RBAC, OAuth callbacks, webhooks, SSE | block on transcodes or long provider workflows |
+| `worker` | outbox, media, publishing, sync, AI, analytics | accept public traffic or infer user authorization |
+
+The packages implement ports and domain logic. Applications assemble them. Concrete
+platform, AI, queue and storage adapters depend inward on contracts; core packages do
+not import concrete providers.
+
+## Dependency rule
+
+```text
+apps ───────────────► application/domain packages
+                          ▲
+infrastructure adapters ──┘
+
+platform-youtube ──► platform-core ──► shared
+platform-meta ─────► platform-core ──► shared
+platform-mock ─────► platform-core ──► shared
+provider adapters ─► ai-core ────────► shared
+```
+
+Cycles are prohibited. UI DTOs are not database rows. Provider payloads do not cross
+the adapter boundary except into explicitly named raw evidence fields.
+
+## Transaction and event boundaries
+
+Commands mutate one aggregate and append an outbox event in one PostgreSQL transaction.
+The outbox dispatcher publishes the event's ID to BullMQ. A worker loads the event and
+current aggregate state, uses a claim/lease, performs an idempotent step and records the
+result plus subsequent event transactionally. At-least-once queue delivery is expected.
+
+Inbound provider events follow the inverse inbox pattern: verify raw request, insert a
+deduplicated `webhook_event`, acknowledge, then process asynchronously. Provider API
+responses alone are never used as the only evidence that a publish occurred.
+
+## Consistency model
+
+- Workspace, membership, credential and publishing state require strong DB consistency.
+- Dashboard and inbox counters are eventually consistent projections.
+- Realtime messages are hints; clients reload authoritative projections after reconnect.
+- Platform state is externally consistent only after reconciliation. An uncertain
+  timeout remains `UNKNOWN`/`RECONCILING`, not immediately retryable.
+
+## Multi-tenancy
+
+All tenant-owned records include `workspace_id`. The API derives workspace access from
+the authenticated session and passes a mandatory `WorkspaceContext`. Repository APIs
+include the workspace predicate even when looking up a globally unique UUID. Composite
+foreign keys prevent cross-workspace parent/child relations. PostgreSQL RLS is the
+second barrier using a transaction-local workspace setting and a separate maintenance
+role for controlled cross-tenant jobs.
+
+## Realtime choice
+
+Server-Sent Events are selected for the MVP. Social MAN initially needs server-to-client
+status/inbox notifications, for which SSE is simpler through proxies, reconnects with
+event IDs and works with normal HTTP authentication. Client mutations remain REST.
+WebSockets become justified only for future bidirectional collaborative editing or live
+chat at scale. This decision is recorded in ADR 0003.
+
+## Availability boundaries
+
+Database, Redis and object storage are required dependencies. Platform APIs and AI
+providers are optional/degraded dependencies. `/ready` checks only required local
+dependencies. Platform circuit breakers, rate states and token problems are reported in
+account health and notifications, not global readiness.
+
+## Versioning
+
+- REST begins under `/api/v1`; compatible fields are additive.
+- Domain events have a stable name and positive integer `schemaVersion`.
+- Adapter metadata includes adapter/API version and capability evidence date.
+- AI prompts and output schemas have independent versions.
+- LinkedIn/Meta and similar date/version headers are pinned inside their adapter.
+
+## Repository target
+
+```text
+apps/
+  api/
+  web/
+  worker/
+packages/
+  ai-core/
+  config/
+  database/
+  media/
+  observability/
+  platform-core/
+  platform-meta/
+  platform-mock/
+  platform-youtube/
+  queue/
+  shared/
+  ui/
+docs/
+  decisions/
+docker/
+```
+
+Directories are introduced when a task owns executable behavior; empty placeholder
+packages are avoided.
+
+## Architecture invariants
+
+1. No domain import of a concrete platform, AI, storage or queue implementation.
+2. No token or provider secret in browser state, queue payloads, logs or errors.
+3. No external mutation without workspace authorization, capability check, idempotency
+   key and audit context.
+4. No AI output directly reaches a platform adapter.
+5. No aggregate publishing status discards target-specific outcomes.
+6. No comment or webhook ingestion without a provider-scoped deduplication key.
+7. No platform metric is normalized without its original definition and raw evidence.
+8. No unsupported provider operation is emulated with unofficial access.
+
+## ADR index
+
+- [ADR 0001 — TypeScript modular monorepo](decisions/0001-typescript-modular-monorepo.md)
+- [ADR 0002 — PostgreSQL outbox with BullMQ](decisions/0002-postgresql-outbox-bullmq.md)
+- [ADR 0003 — SSE for MVP realtime](decisions/0003-sse-realtime.md)
+- [ADR 0004 — Capability descriptors](decisions/0004-capability-descriptors.md)

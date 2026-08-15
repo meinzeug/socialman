@@ -1,0 +1,74 @@
+# Publishing Pipeline
+
+## Aggregate and target state
+
+A request creates one `publishing_job` and one `publishing_target` for every selected
+social account. The job is a summary; target rows are authoritative.
+
+```text
+DRAFT → QUEUED → PROCESSING → UPLOADING ─────► PUBLISHED
+                  │             │
+                  ├► WAITING_RATE_LIMIT ─► QUEUED
+                  ├► RECONCILING ─────────► PUBLISHED / RETRYING / FAILED
+                  └► RETRYING ────────────► QUEUED / FAILED
+
+DRAFT / QUEUED / WAITING_RATE_LIMIT ─► CANCELLED
+```
+
+Transitions are validated with a `state_version` compare-and-swap. `PUBLISHED` is
+terminal. Cancel does not delete prior attempts or a discovered provider post.
+
+Aggregate status is derived:
+
+- all published → `PUBLISHED`;
+- at least one published plus a terminal non-published target →
+  `PARTIALLY_PUBLISHED`;
+- no published targets and all terminal failures → `FAILED`;
+- otherwise the most operationally relevant active state.
+
+## Request path
+
+1. The API authenticates, authorizes and validates content/target ownership.
+2. It snapshots effective capabilities and media/variant versions.
+3. It creates the job, targets and `publish.requested` outbox event transactionally.
+4. The dispatcher emits only event/target IDs to BullMQ.
+5. The worker leases a target and rechecks account, scopes, policy and capabilities.
+6. It reserves central rate/cost budget and creates an append-only attempt.
+7. The adapter validates provider fields, receives a fresh short-lived media URL and
+   publishes with the stable target idempotency key.
+8. The worker stores provider IDs/result and emits the outcome in one transaction.
+9. SSE reports a projection update; clients may reload authoritative target state.
+
+## Idempotency and uncertain outcomes
+
+The API accepts `Idempotency-Key` for request creation. Each target receives a separate
+stable key derived from immutable target identity—not attempt number. The database
+uniquely constrains it. Provider-native idempotency is used where available.
+
+If a connection drops after bytes were sent, the attempt becomes `OUTCOME_UNKNOWN` and
+the target `RECONCILING`. The worker queries upload/status/post listings with provider
+request IDs before another publish. Blind retry is prohibited.
+
+## Retry classification
+
+| Category | Default |
+| --- | --- |
+| `RATE_LIMIT` | wait until reset plus jitter; does not consume rapid retry loop |
+| `NETWORK_ERROR` before send | bounded exponential retry |
+| `NETWORK_ERROR` after possible send | reconcile first |
+| `PLATFORM_ERROR` 5xx | retry only when operation semantics are known safe |
+| `TOKEN_EXPIRED` | one coordinated refresh, then retry |
+| `AUTH_ERROR`, `PERMISSION_ERROR` | stop, require account action |
+| `VALIDATION_ERROR`, `MEDIA_ERROR` | stop until content/media changes |
+| `UNKNOWN_ERROR` | conservative bounded retry or manual review |
+
+Backoff uses full jitter with configuration per adapter/operation, a hard attempt and
+elapsed-time limit, and a dead-letter record after exhaustion. Manual retry appends an
+attempt and preserves all evidence.
+
+## Scheduling
+
+The requested local date/time, IANA timezone and calculated UTC instant are stored.
+Ambiguous/nonexistent daylight-saving times require an explicit UI choice. The database
+timestamp is authoritative after scheduling. Workers lease due targets with a small
+look-ahead; platform-native scheduling is an optional separate capability.

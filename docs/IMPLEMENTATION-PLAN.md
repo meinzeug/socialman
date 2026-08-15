@@ -1,0 +1,338 @@
+# Social MAN — Implementation Plan
+
+Status: 2026-08-15  
+Execution rule: every task is merged only with implementation, relevant tests,
+successful typecheck/lint and updated documentation. Live-provider completion requires
+approved credentials and recorded contract-test evidence; mock success is not evidence
+of provider approval.
+
+## Release gates
+
+- **G0 Foundation:** reproducible workspace, contracts, schema and local dependencies.
+- **G1 Demo vertical slice:** complete credential-free journey through publishing,
+  comments, AI and moderation.
+- **G2 External MVP:** YouTube and Meta pass provider test-account validation and
+  production security review.
+- **G3 Controlled beta:** operations, privacy exercises, backups and incident runbooks
+  have been tested.
+
+## EPIC 1 — Foundation
+
+### TASK 1.1 — Monorepo and quality baseline
+
+- **Goal:** establish a strict, reproducible Node.js/TypeScript workspace.
+- **Files:** root `package.json`, lockfile, `tsconfig.base.json`, ESLint config,
+  `.editorconfig`, `.gitignore`, workspace package manifests.
+- **Dependencies:** repository audit and ADR 0001.
+- **Implementation:** npm workspaces; Node 22 baseline; TypeScript strictness including
+  unchecked-index and exact-optional checks; ESLint; Vitest; shared build conventions.
+- **Acceptance:** one `npm run check` runs formatting verification, lint, typecheck and
+  tests for every implemented workspace; no generated or secret material is tracked.
+- **Tests:** sample unit suites execute under the root test command; deliberately invalid
+  types fail a local compiler check during development.
+
+### TASK 1.2 — Local infrastructure and validated configuration
+
+- **Goal:** run PostgreSQL, Redis and S3-compatible storage locally without real
+  provider credentials.
+- **Files:** `compose.yaml`, `.env.example`, `packages/config/**`, `docs/deployment.md`.
+- **Dependencies:** Task 1.1.
+- **Implementation:** health-checked pinned images; non-production demo defaults;
+  Zod-validated server/client configuration split; no permissive production fallbacks.
+- **Acceptance:** `docker compose config` validates where Docker is installed; missing
+  required production values fail startup with field names but no secret values.
+- **Tests:** configuration happy path, invalid URL/range, production secret minimum and
+  client-secret leakage tests.
+
+### TASK 1.3 — Shared domain and event contracts
+
+- **Goal:** create stable IDs, time/correlation context, error taxonomy and event
+  envelopes used by all processes.
+- **Files:** `packages/shared/src/**`.
+- **Dependencies:** Task 1.1.
+- **Implementation:** branded identifiers, serializable error DTOs, event name registry,
+  schema version, causation/correlation IDs and UTC timestamp rules.
+- **Acceptance:** no domain package depends on an app; events validate at boundaries;
+  public errors cannot include arbitrary provider payloads.
+- **Tests:** schema/version validation, exhaustive error mapping and serialization.
+
+### TASK 1.4 — Platform and AI provider contracts
+
+- **Goal:** make provider differences explicit before any real integration.
+- **Files:** `packages/platform-core/**`, `packages/ai-core/**`,
+  `docs/platform-adapters.md`, `docs/ai-system.md`.
+- **Dependencies:** Tasks 1.1 and 1.3; capability research.
+- **Implementation:** grouped optional platform operations, structured capability
+  descriptors, typed errors, account/call context, publishing/comment/moderation DTOs;
+  structured AI generation, versioned prompt/output schema and tool requests.
+- **Acceptance:** unsupported methods cannot be called through a reported capability;
+  AI output has no executable function reference or database/platform client.
+- **Tests:** capability invariants, output-schema rejection, cancellation/deadline and
+  adapter/provider contract harnesses.
+
+### TASK 1.5 — Relational schema and tenant invariants
+
+- **Goal:** encode the minimum complete domain schema and isolation constraints.
+- **Files:** `packages/database/prisma/schema.prisma`, migrations, database package,
+  `docs/database.md`.
+- **Dependencies:** Tasks 1.1 and 1.3.
+- **Implementation:** PostgreSQL/Prisma models, composite tenant foreign keys and unique
+  constraints, indexes, enums, outbox/inbox, credential ciphertext fields, RLS migration.
+- **Acceptance:** all tenant roots contain workspace ID; provider IDs are scoped;
+  publishing target/idempotency and webhook/comment duplicates are constrained.
+- **Tests:** migration from empty DB, relation/uniqueness checks and cross-workspace
+  negative integration tests.
+
+### TASK 1.6 — Mock platform adapter and contract suite
+
+- **Goal:** create a deterministic, intentionally labelled adapter for demo and tests.
+- **Files:** `packages/platform-mock/**`, shared contract-test utilities.
+- **Dependencies:** Task 1.4.
+- **Implementation:** in-memory account/posts/comments, configurable capabilities,
+  deterministic fault/rate-limit injection, idempotent publishing and moderation.
+- **Acceptance:** repeated idempotency key returns one platform post; unsupported actions
+  fail explicitly; seeded comments support the full target journey.
+- **Tests:** generic adapter contract plus state, failure, duplicate and capability tests.
+
+## EPIC 2 — Identity, tenancy and API shell
+
+### TASK 2.1 — API, health and observability shell
+
+- **Goal:** expose a hardened Fastify API process with operational endpoints.
+- **Files:** `apps/api/**`, `packages/observability/**`.
+- **Dependencies:** Epic 1.
+- **Implementation:** request IDs, structured redacted logs, Helmet/CORS/body limits,
+  `/health`, dependency-aware `/ready`, graceful shutdown and error mapper.
+- **Acceptance:** platform outages do not fail readiness; dependency failures do;
+  responses never contain stack traces/secrets.
+- **Tests:** inject-based API tests, readiness fakes, redaction and shutdown tests.
+
+### TASK 2.2 — Authentication, sessions and workspace authorization
+
+- **Goal:** create secure application identity and workspace RBAC.
+- **Files:** API auth/membership modules, web login route, DB migration.
+- **Dependencies:** Tasks 1.5 and 2.1.
+- **Implementation:** Argon2id or approved external identity strategy, rotating secure
+  sessions, CSRF/origin validation, roles and optional brand/account grants.
+- **Acceptance:** tenant context comes from session; all protected routes authorize
+  resource and action; session invalidation is auditable.
+- **Tests:** role matrix, CSRF, session fixation/rotation and IDOR/cross-tenant tests.
+
+### TASK 2.3 — OAuth account lifecycle and credential vault
+
+- **Goal:** safely connect, refresh, inspect and disconnect many accounts per platform.
+- **Files:** account/OAuth modules, encryption port, account routes/UI.
+- **Dependencies:** Tasks 1.4, 1.5 and 2.2.
+- **Implementation:** hashed state, PKCE, callback consume, envelope encryption, atomic
+  rotation locks, scope/capability snapshots, revocation and expiry notifications.
+- **Acceptance:** tokens never reach logs/browser/plain DB; replayed callbacks fail;
+  duplicate platform accounts are policy-controlled rather than schema assumptions.
+- **Tests:** OAuth fake-server integration, replay, rotation race, encryption key version
+  and disconnect cleanup tests.
+
+## EPIC 3 — Media and content
+
+### TASK 3.1 — Storage and secure upload
+
+- **Goal:** persist immutable, quarantined source media through a replaceable storage port.
+- **Files:** `packages/media/**`, API media module, worker media queue.
+- **Dependencies:** Tasks 1.2, 1.5 and 2.2.
+- **Implementation:** presigned upload sessions, size/type/hash validation, quarantine,
+  ownership checks and promotion lifecycle.
+- **Acceptance:** API requests do not proxy large files; object keys are generated
+  server-side; incomplete/mismatched uploads cannot become ready.
+- **Tests:** MinIO integration, cross-tenant key access, expiry, spoofed MIME and hash mismatch.
+
+### TASK 3.2 — FFprobe/FFmpeg processing
+
+- **Goal:** inspect assets and generate validated platform variants asynchronously.
+- **Files:** media worker, probe/plan/transcode modules.
+- **Dependencies:** Task 3.1 and platform media constraint contracts.
+- **Implementation:** subprocess argument arrays, no shell interpolation, time/resource
+  limits, network-disabled sandbox, progress/events and post-output validation.
+- **Acceptance:** HTTP remains non-blocking; failed media receives typed error; original
+  is immutable and each output has provenance/hash.
+- **Tests:** fixture matrix, malicious/truncated input, timeout, cancellation and golden probe data.
+
+### TASK 3.3 — Content composer domain and UI
+
+- **Goal:** author master content and editable variants for selected accounts.
+- **Files:** content API/application module, `apps/web` create/content routes, UI package.
+- **Dependencies:** Tasks 2.2 and 3.1.
+- **Implementation:** drafts, optimistic versioning, per-account variants, platform
+  validation and previews, brand defaults and timezone-aware schedule input.
+- **Acceptance:** concurrent edits cannot silently overwrite; unsupported types/accounts
+  are disabled with reason; AI-generated text remains editable.
+- **Tests:** domain validation, stale update, account capability and browser form tests.
+
+## EPIC 4 — Reliable publishing
+
+### TASK 4.1 — Outbox and BullMQ infrastructure
+
+- **Goal:** reliably bridge committed business intents to asynchronous workers.
+- **Files:** `packages/queue/**`, DB outbox migration, worker shell.
+- **Dependencies:** Tasks 1.2, 1.3 and 1.5.
+- **Implementation:** transactional outbox claims, stable job IDs, heartbeat/reclaim,
+  typed retry schedules, dead-letter metadata and graceful worker shutdown.
+- **Acceptance:** DB commit without queue publish is recovered; duplicate job delivery is
+  harmless; payload contains IDs, not secrets/content bodies.
+- **Tests:** Redis/Postgres integration, dispatcher crash windows, reclaim and DLQ tests.
+
+### TASK 4.2 — Publishing state machine and Mock execution
+
+- **Goal:** complete target-level immediate and scheduled publishing with MockPlatform.
+- **Files:** publishing domain/API/worker, dashboard projections.
+- **Dependencies:** Tasks 1.6, 3.3 and 4.1.
+- **Implementation:** job/target/attempt transitions, UTC scheduler, capability recheck,
+  idempotency, reconciliation on uncertain timeout and partial aggregate status.
+- **Acceptance:** one target may publish while another retries/fails; retry never creates
+  a second mock post; cancellation cannot erase published outcomes.
+- **Tests:** transition property tests, clock-controlled schedules, crash-after-success,
+  rate-limit wait, partial result and manual retry.
+
+### TASK 4.3 — Realtime publishing UI
+
+- **Goal:** show target progress and errors without reload.
+- **Files:** API SSE module and web dashboard/content views.
+- **Dependencies:** Task 4.2.
+- **Implementation:** authenticated workspace SSE, resumable event IDs, heartbeat and
+  polling fallback; projections loaded before subscribing to avoid gaps.
+- **Acceptance:** reconnect resumes or safely refreshes; one workspace cannot observe
+  another's events; backpressure disconnect is graceful.
+- **Tests:** SSE authorization, event ordering/reconnect and browser status tests.
+
+## EPIC 5 — Inbox and moderation vertical slice
+
+### TASK 5.1 — Comment ingestion, search and sync framework
+
+- **Goal:** ingest mock/webhook/polled interactions into a durable unified model.
+- **Files:** comments domain/API/worker, webhook inbox, sync cursor, inbox UI.
+- **Dependencies:** Tasks 1.5, 1.6, 2.2 and 4.1.
+- **Implementation:** raw-event verify/store/queue pipeline, idempotent comment versions,
+  cursor polling, PostgreSQL full-text search and keyset pagination.
+- **Acceptance:** duplicates produce one comment; edits/deletes update state; filters and
+  search remain workspace-isolated; unsupported platforms expose freshness reason.
+- **Tests:** webhook replay/signature fixtures, cursor crash boundary, search/filter and
+  duplicate comment tests.
+
+### TASK 5.2 — Deterministic AI and analysis pipeline
+
+- **Goal:** analyze comments through the provider contract with cost/provenance records.
+- **Files:** deterministic provider, AI worker/API, analysis schema/UI.
+- **Dependencies:** Tasks 1.4, 4.1 and 5.1.
+- **Implementation:** versioned prompt assembly, untrusted data delimiting, strict output
+  validation, token/cost ledger, timeout/retry and deduplicated input hashes.
+- **Acceptance:** comment prompt injection cannot invoke tools; invalid provider output
+  is stored as a failed analysis, never action; same version/input can be reused safely.
+- **Tests:** adversarial text corpus, schema fuzzing, timeout, duplicate and cost tests.
+
+### TASK 5.3 — Rules, policy engine and moderation queue
+
+- **Goal:** implement Assist/Suggest/Rules+AI/Automatic modes with human defaults.
+- **Files:** moderation domain/API/UI/worker and audit module.
+- **Dependencies:** Tasks 5.1 and 5.2.
+- **Implementation:** expression rules, allowlist overrides, decision records, human
+  approval, capability-aware actions, reversible metadata and idempotent executor.
+- **Acceptance:** AI never calls adapters directly; unsupported/unauthorized actions are
+  absent and rejected server-side; automatic action records rule/model/confidence.
+- **Tests:** rule truth tables, policy matrix, permission/capability race, duplicate action,
+  undo where supported and immutable audit evidence.
+
+### TASK 5.4 — Reply assistant and vertical E2E
+
+- **Goal:** complete the required demo journey through an edited and published reply.
+- **Files:** brand profile/reply modules, moderation/inbox UI and E2E fixtures.
+- **Dependencies:** Task 5.3.
+- **Implementation:** tone/brand prompt inputs, proposal/regeneration, user edit,
+  confirmation, mock reply and realtime projection.
+- **Acceptance:** seeded user can complete the full MVP flow without credentials; every
+  external-looking action is visibly Mock; audit chain links input, proposal and actor.
+- **Tests:** Playwright journey plus API/worker integration and accessibility checks.
+
+## EPIC 6 — Live YouTube integration
+
+### TASK 6.1 — YouTube OAuth, publishing and quota management
+
+- **Goal:** publish normal/Short-eligible video through the official Data API.
+- **Files:** `packages/platform-youtube/**`, provider test configuration and docs.
+- **Dependencies:** G1, Task 2.3 and approved Google project.
+- **Implementation:** resumable upload, status reconciliation, thumbnail where allowed,
+  quota buckets and private-until-audit handling.
+- **Acceptance:** contract suite passes on an isolated channel; UI never promises public
+  publishing before audit; quota/processing status is visible.
+- **Tests:** recorded HTTP fixtures, resumable interruption and opt-in live test.
+
+### TASK 6.2 — YouTube comments and analytics
+
+- **Goal:** sync/reply/moderate comments and fetch correctly labelled metrics.
+- **Files:** YouTube comment/analytics operations and sync jobs.
+- **Dependencies:** Task 6.1.
+- **Implementation:** comment thread pagination, reply and moderation states, polling
+  because video push lacks comments, Analytics reports and retention refresh.
+- **Acceptance:** reject/hold/publish terminology remains accurate; quota cost is
+  reserved; stale API data is refreshed/deleted per policy.
+- **Tests:** pagination/edit/delete fixtures, quota exhaustion and live sandbox cases.
+
+## EPIC 7 — Live Meta integration
+
+### TASK 7.1 — Instagram/Facebook OAuth and account discovery
+
+- **Goal:** connect eligible professional Instagram accounts and Facebook Pages.
+- **Files:** `packages/platform-meta/**`, OAuth/account UI, review evidence docs.
+- **Dependencies:** G1, Task 2.3, Meta app and business verification.
+- **Implementation:** supported login flow(s), Page/IG identity discovery, long-lived
+  token handling, Page tasks, granted permissions and effective capabilities.
+- **Acceptance:** personal/unsupported accounts are rejected with official reason;
+  token/scopes never leak; reauthorization path works.
+- **Tests:** fixture-based token/discovery and opt-in provider test accounts.
+
+### TASK 7.2 — Meta publishing, webhooks, moderation and insights
+
+- **Goal:** deliver official image/video/Reel publishing and unified comments.
+- **Files:** Meta operation modules, webhook fixtures, analytics mapping.
+- **Dependencies:** Task 7.1 and required Advanced Access.
+- **Implementation:** media containers/status, rolling publish limit, Page/Reel flows,
+  signed webhook ingestion, reply/hide/delete, insights definitions.
+- **Acceptance:** provider-specific constraints are validated before enqueue; webhook
+  replay is harmless; empty insight data is not rendered as zero.
+- **Tests:** official payload fixtures, signature/replay, container timeout, partial
+  permissions and opt-in live test.
+
+## EPIC 8 — Production hardening
+
+### TASK 8.1 — Privacy lifecycle and retention
+
+- **Goal:** make inventory, export, retention and deletion operational.
+- **Files:** privacy service/jobs/UI, retention policy tables, runbooks.
+- **Dependencies:** G2.
+- **Implementation:** data inventory, export archive, deletion ledger across DB/storage/
+  search/queues, backup expiry evidence and provider-specific retention rules.
+- **Acceptance:** a test workspace export is complete and its deletion leaves only
+  legally/configurably retained redacted audit evidence.
+- **Tests:** export manifest, deletion race/retry, object cleanup and backup simulation.
+
+### TASK 8.2 — Operations, security review and controlled beta
+
+- **Goal:** prove the service can be operated safely.
+- **Files:** deployment/monitoring/security configs, dashboards, alerts and runbooks.
+- **Dependencies:** Tasks 8.1 and all MVP live adapters.
+- **Implementation:** OpenTelemetry, SLOs, queue/platform/credential alerts, encrypted
+  backups/restore, secret rotation, dependency/container scans and incident exercises.
+- **Acceptance:** restore, key rotation, provider outage, DLQ replay and account
+  compromise drills pass; high severity security findings are closed.
+- **Tests:** load/soak, chaos/failure injection, restore drill, DAST and manual review.
+
+## Deferred adapter sequence
+
+After G3, integrate one provider per epic using the same pattern: capability matrix
+revalidation → access/approval → adapter implementation → generic contract suite →
+provider fixtures → opt-in isolated live tests → UI enablement. Recommended order is
+TikTok publishing, Threads, Bluesky, LinkedIn, X and Twitch live chat, but customer need,
+official access and cost may reorder it.
+
+## Current execution point
+
+The first implementation increment covers Tasks **1.1, 1.3, 1.4 and 1.6**, plus the
+schema definition portion of **1.5** and Compose/config baseline of **1.2**. Database
+integration/RLS migrations are deliberately tested only once a local PostgreSQL runtime
+is available; that limitation must remain explicit in the handoff.

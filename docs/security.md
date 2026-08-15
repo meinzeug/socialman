@@ -1,0 +1,67 @@
+# Security Baseline
+
+This is an architecture threat review, not a claim that a future deployment has passed
+a penetration test.
+
+## Threats and required controls
+
+| Threat | Controls |
+| --- | --- |
+| OAuth CSRF/code interception | hashed one-time state, PKCE where supported, exact redirect allowlist, short expiry, atomic callback consume |
+| Token/secret leakage | server-only exchange, envelope encryption, KMS key versions, rotation locks, log/error/queue redaction, secret scanning |
+| CSRF/session attacks | `HttpOnly`, `Secure`, appropriate `SameSite`, origin and CSRF token checks, rotation and revocation |
+| XSS | escaped text, no raw provider HTML, CSP, sanitized rich content, safe link handling |
+| SQL injection | typed/parameterized access, no untrusted raw SQL, least-privilege DB roles |
+| IDOR/cross-tenant access | server-derived workspace, resource authorization, composite tenant keys, RLS and negative tests |
+| Webhook forgery/replay | raw-body signature, timestamp window, constant-time compare, event/hash dedupe, secret overlap rotation |
+| SSRF | approved provider hosts/endpoints, HTTPS, DNS/IP checks, redirect/body/time limits, private-network deny by default |
+| File upload attacks | direct quarantine upload, magic-byte/probe/scan, immutable hashes, sandboxed FFmpeg without network, resource limits |
+| Queue/retry abuse | ID-only payloads, signed/internal context, leases, hard attempts/time budget, account/platform concurrency limits |
+| Prompt injection | system/data separation, bounded untrusted JSON, strict schema, tool allowlist, policy gate, no AI credentials to platforms |
+| Broken access control | deny-by-default RBAC plus brand/account grants, executor-time recheck, auditable admin changes |
+| Rate/cost abuse | API/user/workspace/account limits, quota reservation, spend caps and circuit breakers |
+
+## Credential envelope
+
+Tokens and AI keys are encrypted using authenticated encryption (AES-256-GCM) with a
+random data key per credential record. The data key is wrapped by a KMS/secret-manager
+key. Database columns store ciphertext, nonce, authentication tag, wrapped data key and
+key version. Plaintext exists only in bounded server memory for the provider call and is
+never cached in Redis.
+
+Local development may load secrets from ignored `.env`; `.env.example` contains only
+non-production placeholders. Production startup rejects placeholder/weak values.
+
+## Webhook boundary
+
+Each platform route has a small raw-body limit and provider-specific verifier. JSON
+parsing and account lookup happen after signature/time validation. A verified raw event
+is committed before acknowledgment; processing is asynchronous and idempotent. Signature
+failure responses are deliberately unspecific.
+
+## Media boundary
+
+User filenames never become object keys or shell arguments. FFmpeg/ffprobe are invoked
+with argument arrays under a dedicated unprivileged identity, read-only input, output
+quota, CPU/memory/process/wall limits and no network. Outputs are re-probed before being
+marked ready. Presigned URLs are short-lived and scoped to one object/method.
+
+## AI boundary
+
+Comments, author names and raw platform fields are attacker-controlled. They cannot
+select models/endpoints/tools or alter system prompts. Structured output is parsed with
+strict schemas and stored as a proposal. The policy/executor layers independently reject
+unsupported, unauthorized or stale actions.
+
+## Logging
+
+Allowlisted structured fields include request/correlation/workspace/account/job IDs,
+platform, operation, duration and safe error category. Denylisted keys include token,
+authorization, cookie, secret, password, code verifier, webhook signature, signed URL
+and raw comment/content bodies. Provider error bodies are redacted before persistence.
+
+## Review gates
+
+Before controlled beta: dependency/container/secret scans, tenant/IDOR tests, OAuth and
+webhook replay tests, malicious media corpus, SSRF suite, AI adversarial corpus, backup/
+restore, key rotation, deletion exercise and manual penetration review must pass.

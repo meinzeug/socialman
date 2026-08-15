@@ -1,0 +1,154 @@
+# Database Design
+
+PostgreSQL is the business source of truth. Prisma supplies migrations and typed data
+access; Redis contains only recoverable coordination/queue state. The executable schema
+is `packages/database/prisma/schema.prisma`.
+
+## Conventions
+
+- UUID primary keys; opaque provider IDs are `text`.
+- `timestamptz` for instants, UTC in APIs; schedules also retain the requested IANA zone.
+- Money is integer micros plus ISO currency; token counts are integers.
+- Normalized fields and raw provider JSON are stored separately.
+- Mutable business records have `created_at`/`updated_at`; deletion is explicit where
+  provider/privacy semantics require a tombstone.
+- Every tenant-owned table has `workspace_id`; composite relationships bind child and
+  parent to the same workspace.
+- User-facing list endpoints use keyset indexes, never unbounded offsets.
+
+## Domain relationships
+
+```text
+User ──< WorkspaceMember >── Workspace ──< Brand ──< SocialAccount
+                                      │                    │
+                                      │                    ├── OAuthCredential (1:1)
+                                      │                    └── AccountCapability (*)
+                                      │
+                                      ├──< MediaAsset ──< MediaVariant
+                                      ├──< ContentItem ──< ContentVariant
+                                      │         │                 │
+                                      │         └── PublishingJob ──< PublishingTarget
+                                      │                                  ├──< PublishingAttempt
+                                      │                                  └── PlatformPost
+                                      │
+                                      ├──< CommentThread ──< Comment ──< AIAnalysis
+                                      │                              └──< ModerationAction
+                                      ├──< WebhookEvent / SyncCursor / OutboxEvent
+                                      └──< AnalyticsSnapshot / AuditLog / Notification
+```
+
+## Core tables and constraints
+
+### Identity and tenancy
+
+- `users`: unique normalized email, status and authentication metadata.
+- `workspaces`: unique slug, owner reference and default IANA timezone.
+- `workspace_members`: unique `(workspace_id, user_id)`, one role, membership status.
+- `brands`: unique normalized name per workspace and optional versioned response profile.
+
+The owner is also represented as a membership so normal authorization has one source.
+Ownership transfer is transactional.
+
+### Accounts and credentials
+
+- `platforms` is a small global catalog keyed by stable slug.
+- `social_accounts` is unique by `(platform_id, provider_account_id)` for a given
+  connection policy and carries workspace/brand, account type, health and sync state.
+- `oauth_credentials` is one-to-one with an account and stores ciphertext, IV/nonce,
+  authentication tag, wrapped data key and key version—not plaintext.
+- `account_capabilities` stores one effective capability per account with status,
+  reason, required/granted scopes, evidence/version and last verification timestamp.
+
+An account is never identified only by `platform`; multiple rows per platform are the
+normal case.
+
+### Content and media
+
+- `media_assets` contains immutable source metadata, quarantine/readiness state, hashes
+  and storage key.
+- `media_variants` is unique by asset and variant key; probe/transcode settings and
+  output hash make processing reproducible.
+- `content_items` belongs to a brand and stores master state plus optimistic `version`.
+- `content_variants` belongs to a content item and optional account target; provider
+  fields are JSON validated by the adapter-specific schema before publish.
+
+### Publishing
+
+- `publishing_jobs` stores intent and aggregate status.
+- `publishing_targets` stores the actual account/variant schedule and state. A unique
+  `(workspace_id, idempotency_key)` prevents duplicate intent.
+- `publishing_attempts` is append-only for a target and records classification, retry
+  scheduling, redacted provider request ID and response metadata.
+- `platform_posts` uniquely maps `(social_account_id, platform_post_id)` and may link to
+  a target. This mapping is checked before any uncertain retry.
+
+Status transition code uses compare-and-swap on `state_version`. `PARTIALLY_PUBLISHED`
+is derived when published and failed/cancelled targets coexist.
+
+### Community and AI
+
+- `comment_threads` maps provider conversation/thread IDs.
+- `comments` is unique by `(social_account_id, platform_comment_id)`, supports a
+  same-workspace parent, tombstones, source versions, searchable text and raw payload.
+- `ai_prompt_versions` is immutable and stores template/output-schema hashes.
+- `ai_analyses` is append-only per comment/task/input/prompt and stores model/provider,
+  validated output, scores and usage.
+- `ai_tool_requests` stores proposals only; it is not an executable callback.
+- `moderation_rules` stores versioned condition trees and action configuration.
+- `moderation_actions` links comment, decision, optional rule/analysis, actor, effective
+  capability snapshot, external result and undo relationship.
+
+### Integration and operations
+
+- `webhook_events.deduplication_key` is globally unique and stores verification status,
+  received/provider times, body hash and encrypted/retention-controlled raw payload.
+- `sync_cursors` is unique by account/resource and advances transactionally with data.
+- `outbox_events` stores versioned domain events, claim state and publication time.
+- `rate_limit_buckets.bucket_key` is unique and captures dimension, observed headers,
+  reset, remaining, source and confidence.
+- `analytics_snapshots` points to a metric definition and retains provider scope/window.
+- `audit_logs` are append-only, redacted and hash-chain-ready.
+- `notifications` store in-app delivery and future channel dispatch state.
+
+## Required indexes
+
+| Query | Leading index columns |
+| --- | --- |
+| Inbox by newest | `workspace_id, published_at DESC, id DESC` |
+| Inbox by account/status | `workspace_id, social_account_id, status, published_at DESC` |
+| Moderation queue | `workspace_id, needs_review, published_at DESC` (partial where possible) |
+| Scheduled publishing | `status, scheduled_at, id` |
+| Target operations | `workspace_id, social_account_id, status, scheduled_at` |
+| Token refresh | `status, access_expires_at` |
+| Outbox claim | `published_at, available_at, id` (partial unpublished) |
+| Webhook processing | `processing_status, received_at` |
+| Analytics series | `workspace_id, metric_definition_id, subject_key, observed_at` |
+| Audit lookup | `workspace_id, occurred_at DESC, id DESC` |
+
+PostgreSQL GIN search indexes are added for normalized comment/content search vectors.
+JSON indexes require a measured query and are not added speculatively.
+
+## Row-level security
+
+Application transactions set a validated workspace UUID using a transaction-local
+configuration key. Tenant policies compare it to `workspace_id`. The application role
+cannot bypass RLS. A separately credentialed migration/maintenance role can, and every
+cross-tenant maintenance path is explicit and audited.
+
+RLS complements rather than replaces application predicates. Pool use must reset state;
+`SET LOCAL` is issued inside the transaction to avoid leaking tenant context.
+
+## Migration and deletion rules
+
+Migrations are forward-only in production and tested from an empty database plus the
+previous release snapshot. Destructive column removal uses expand/migrate/contract.
+Workspace deletion is a state machine and deletion ledger, not one large synchronous
+cascade. Foreign-key cascades are limited to safe dependent configuration; audit and
+external cleanup require explicit jobs.
+
+## Backup and retention
+
+Backups use encrypted point-in-time recovery and periodic restore tests. Category-level
+retention jobs delete raw webhook/provider/AI bodies earlier than normalized operational
+data. OAuth ciphertext is destroyed on disconnect after revocation. Backup deletion is
+fulfilled by expiration and documented in the deletion receipt.

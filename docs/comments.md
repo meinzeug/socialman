@@ -1,0 +1,60 @@
+# Unified Comments and Inbox
+
+## Canonical model
+
+```ts
+interface UnifiedComment {
+  id: CommentId;
+  workspaceId: WorkspaceId;
+  platform: PlatformSlug;
+  interactionType: "COMMENT" | "REPLY" | "LIVE_CHAT";
+  platformCommentId: string;
+  socialAccountId: AccountId;
+  platformPostRecordId: string | null;
+  commentThreadId: string | null;
+  parentCommentId: CommentId | null;
+  authorName: string;
+  authorPlatformId: string;
+  text: string;
+  publishedAt: string;
+  providerUpdatedAt: string | null;
+  likeCount: number | null;
+  status: CommentStatus;
+  providerState: string | null;
+  answeredAt: string | null;
+  manuallyFlagged: boolean;
+  needsReview: boolean;
+  rawPlatformPayload: unknown;
+}
+```
+
+The raw payload is server-only, retention-controlled and excluded from ordinary list
+responses. Twitch live chat remains `LIVE_CHAT`; YouTube `HELD_FOR_REVIEW` remains a
+moderation state. The model does not invent equivalence.
+
+## Ingestion
+
+Signed webhook events are stored/deduplicated before processing. Poll adapters maintain
+one cursor/high-water mark per account/resource and use overlap windows. Comment upsert
+is constrained by `(social_account_id, platform_comment_id)`. Provider edits increment
+`payload_version`; provider deletion keeps a tombstone so it is not repeatedly imported.
+
+The sync cursor advances in the same transaction as all items in that page. A crash
+therefore repeats a safe page or commits both data and position.
+
+## Query model
+
+The MVP uses PostgreSQL full-text search and keyset pagination by `(published_at, id)`.
+Filters include workspace-derived brand, account, platform, post/thread, date,
+answered/unanswered, status, flags, AI classifications/scores and review state.
+
+The API returns capability descriptors beside each item. Bulk action availability is
+the intersection across selected items. Execution returns one result per comment and
+never treats a mixed partial result as all-success.
+
+## Privacy and retention
+
+Comment text, names and provider IDs may be personal data. Access is role/brand scoped;
+logs use IDs rather than text. Search indexes and AI payloads follow the same deletion
+ledger as the source comment. Raw payload retention is shorter than normalized inbox
+state and respects platform-specific policy.
