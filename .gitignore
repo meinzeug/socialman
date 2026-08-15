@@ -1,0 +1,26 @@
+# Dependencies and build output
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Framework/tool caches
+.next/
+.turbo/
+.eslintcache
+
+# Local storage and database artifacts
+.data/
+uploads/
+
+# Editors and operating systems
+.idea/
+.vscode/
+.DS_Store

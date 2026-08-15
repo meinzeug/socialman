@@ -1,0 +1,1020 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/client"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+  PENDING
+}
+
+enum MemberRole {
+  OWNER
+  ADMIN
+  EDITOR
+  MODERATOR
+  VIEWER
+}
+
+enum MemberStatus {
+  ACTIVE
+  INVITED
+  SUSPENDED
+}
+
+enum AccountStatus {
+  CONNECTING
+  ACTIVE
+  DEGRADED
+  REAUTHORIZATION_REQUIRED
+  REVOKED
+  DISCONNECTED
+}
+
+enum CapabilityStatus {
+  SUPPORTED
+  RESTRICTED
+  UNSUPPORTED
+  UNKNOWN
+}
+
+enum MediaKind {
+  IMAGE
+  VIDEO
+  AUDIO
+}
+
+enum MediaState {
+  UPLOADING
+  QUARANTINED
+  INSPECTING
+  READY
+  REJECTED
+  DELETED
+}
+
+enum ContentStatus {
+  DRAFT
+  READY
+  SCHEDULED
+  ARCHIVED
+}
+
+enum ContentKind {
+  TEXT
+  IMAGE
+  VIDEO
+  SHORT
+  STORY
+}
+
+enum PublishingJobStatus {
+  DRAFT
+  QUEUED
+  PROCESSING
+  PUBLISHED
+  PARTIALLY_PUBLISHED
+  FAILED
+  RETRYING
+  CANCELLED
+}
+
+enum PublishingTargetStatus {
+  DRAFT
+  QUEUED
+  WAITING_RATE_LIMIT
+  PROCESSING
+  UPLOADING
+  RECONCILING
+  PUBLISHED
+  FAILED
+  RETRYING
+  CANCELLED
+}
+
+enum PublishingAttemptStatus {
+  STARTED
+  SUCCEEDED
+  FAILED
+  OUTCOME_UNKNOWN
+}
+
+enum InteractionType {
+  COMMENT
+  REPLY
+  LIVE_CHAT
+}
+
+enum CommentStatus {
+  VISIBLE
+  HIDDEN
+  DELETED
+  HELD_FOR_REVIEW
+  REJECTED
+  UNKNOWN
+}
+
+enum ModerationMode {
+  ASSIST
+  SUGGEST
+  RULES_AI
+  AUTOMATIC
+}
+
+enum AIAnalysisStatus {
+  QUEUED
+  PROCESSING
+  COMPLETED
+  INVALID_OUTPUT
+  FAILED
+}
+
+enum AIToolRequestStatus {
+  PROPOSED
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
+enum ModerationActionType {
+  IGNORE
+  REPLY
+  FLAG
+  HIDE
+  UNHIDE
+  DELETE
+  BLOCK_USER
+  UNDO
+}
+
+enum ModerationActionStatus {
+  REQUESTED
+  APPROVED
+  EXECUTING
+  COMPLETED
+  FAILED
+  REJECTED
+  UNDONE
+}
+
+enum WebhookProcessingStatus {
+  RECEIVED
+  VERIFIED
+  REJECTED
+  QUEUED
+  PROCESSED
+  FAILED
+}
+
+enum OutboxStatus {
+  PENDING
+  CLAIMED
+  PUBLISHED
+  FAILED
+}
+
+enum NotificationSeverity {
+  INFO
+  WARNING
+  ERROR
+  CRITICAL
+}
+
+enum NotificationStatus {
+  UNREAD
+  READ
+  DISMISSED
+}
+
+model User {
+  id                String             @id @default(uuid()) @db.Uuid
+  email             String             @unique @db.VarChar(320)
+  displayName       String             @db.VarChar(160)
+  passwordHash      String?            @db.Text
+  status            UserStatus         @default(PENDING)
+  createdAt         DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime           @updatedAt @db.Timestamptz(3)
+  ownedWorkspaces   Workspace[]        @relation("WorkspaceOwner")
+  memberships       WorkspaceMember[]
+  uploadedMedia     MediaAsset[]       @relation("MediaUploader")
+  createdContent    ContentItem[]      @relation("ContentCreator")
+  requestedJobs     PublishingJob[]    @relation("PublishingRequester")
+  moderationActions ModerationAction[] @relation("ModerationActor")
+  auditLogs         AuditLog[]         @relation("AuditActor")
+
+  @@map("users")
+}
+
+model Workspace {
+  id                  String              @id @default(uuid()) @db.Uuid
+  slug                String              @unique @db.VarChar(80)
+  name                String              @db.VarChar(160)
+  defaultTimezone     String              @default("UTC") @db.VarChar(100)
+  moderationMode      ModerationMode      @default(ASSIST)
+  ownerId             String              @db.Uuid
+  createdAt           DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime            @updatedAt @db.Timestamptz(3)
+  owner               User                @relation("WorkspaceOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  members             WorkspaceMember[]
+  brands              Brand[]
+  socialAccounts      SocialAccount[]
+  oauthCredentials    OAuthCredential[]
+  accountCapabilities AccountCapability[]
+  mediaAssets         MediaAsset[]
+  mediaVariants       MediaVariant[]
+  contentItems        ContentItem[]
+  contentVariants     ContentVariant[]
+  publishingJobs      PublishingJob[]
+  publishingTargets   PublishingTarget[]
+  publishingAttempts  PublishingAttempt[]
+  platformPosts       PlatformPost[]
+  commentThreads      CommentThread[]
+  comments            Comment[]
+  aiProviderConfigs   AIProviderConfig[]
+  aiAnalyses          AIAnalysis[]
+  aiToolRequests      AIToolRequest[]
+  aiUsageRecords      AIUsageRecord[]
+  moderationRules     ModerationRule[]
+  moderationActions   ModerationAction[]
+  webhookEvents       WebhookEvent[]
+  syncCursors         SyncCursor[]
+  outboxEvents        OutboxEvent[]
+  analyticsSnapshots  AnalyticsSnapshot[]
+  rateLimitBuckets    RateLimitBucket[]
+  auditLogs           AuditLog[]
+  notifications       Notification[]
+
+  @@index([ownerId])
+  @@map("workspaces")
+}
+
+model WorkspaceMember {
+  id          String       @id @default(uuid()) @db.Uuid
+  workspaceId String       @db.Uuid
+  userId      String       @db.Uuid
+  role        MemberRole
+  status      MemberStatus @default(ACTIVE)
+  createdAt   DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime     @updatedAt @db.Timestamptz(3)
+  workspace   Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@index([userId, status])
+  @@map("workspace_members")
+}
+
+model Brand {
+  id               String           @id @default(uuid()) @db.Uuid
+  workspaceId      String           @db.Uuid
+  name             String           @db.VarChar(160)
+  description      String?          @db.Text
+  language         String           @default("de") @db.VarChar(35)
+  tone             String           @default("neutral") @db.VarChar(80)
+  doSay            Json             @default("[]")
+  dontSay          Json             @default("[]")
+  systemPrompt     String?          @db.Text
+  responseExamples Json             @default("[]")
+  createdAt        DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime         @updatedAt @db.Timestamptz(3)
+  workspace        Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  socialAccounts   SocialAccount[]
+  contentItems     ContentItem[]
+  moderationRules  ModerationRule[]
+
+  @@unique([workspaceId, name])
+  @@unique([workspaceId, id])
+  @@map("brands")
+}
+
+model Platform {
+  id             String          @id @default(uuid()) @db.Uuid
+  slug           String          @unique @db.VarChar(40)
+  displayName    String          @db.VarChar(80)
+  enabled        Boolean         @default(false)
+  adapterVersion String?         @db.VarChar(80)
+  apiVersion     String?         @db.VarChar(80)
+  createdAt      DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @db.Timestamptz(3)
+  socialAccounts SocialAccount[]
+  webhookEvents  WebhookEvent[]
+
+  @@map("platforms")
+}
+
+model SocialAccount {
+  id                  String              @id @default(uuid()) @db.Uuid
+  workspaceId         String              @db.Uuid
+  brandId             String              @db.Uuid
+  platformId          String              @db.Uuid
+  providerAccountId   String              @db.Text
+  displayName         String              @db.VarChar(200)
+  username            String?             @db.VarChar(200)
+  accountType         String              @db.VarChar(80)
+  status              AccountStatus       @default(CONNECTING)
+  grantedScopes       String[]            @default([])
+  tokenStatusReason   String?             @db.Text
+  lastSyncedAt        DateTime?           @db.Timestamptz(3)
+  capabilityCheckedAt DateTime?           @db.Timestamptz(3)
+  createdAt           DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime            @updatedAt @db.Timestamptz(3)
+  workspace           Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  brand               Brand               @relation(fields: [workspaceId, brandId], references: [workspaceId, id], onDelete: Restrict)
+  platform            Platform            @relation(fields: [platformId], references: [id], onDelete: Restrict)
+  oauthCredential     OAuthCredential?
+  capabilities        AccountCapability[]
+  contentVariants     ContentVariant[]
+  publishingTargets   PublishingTarget[]
+  platformPosts       PlatformPost[]
+  commentThreads      CommentThread[]
+  comments            Comment[]
+  moderationRules     ModerationRule[]
+  webhookEvents       WebhookEvent[]
+  syncCursors         SyncCursor[]
+  analyticsSnapshots  AnalyticsSnapshot[]
+  rateLimitBuckets    RateLimitBucket[]
+
+  @@unique([workspaceId, platformId, providerAccountId])
+  @@unique([workspaceId, id])
+  @@index([workspaceId, brandId, status])
+  @@index([platformId, status])
+  @@map("social_accounts")
+}
+
+model OAuthCredential {
+  id                     String        @id @default(uuid()) @db.Uuid
+  workspaceId            String        @db.Uuid
+  socialAccountId        String        @unique @db.Uuid
+  accessTokenCiphertext  Bytes
+  accessTokenNonce       Bytes
+  accessTokenTag         Bytes
+  refreshTokenCiphertext Bytes?
+  refreshTokenNonce      Bytes?
+  refreshTokenTag        Bytes?
+  wrappedDataKey         Bytes
+  keyVersion             String        @db.VarChar(100)
+  tokenType              String?       @db.VarChar(40)
+  accessExpiresAt        DateTime?     @db.Timestamptz(3)
+  refreshExpiresAt       DateTime?     @db.Timestamptz(3)
+  rotatedAt              DateTime?     @db.Timestamptz(3)
+  revokedAt              DateTime?     @db.Timestamptz(3)
+  createdAt              DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime      @updatedAt @db.Timestamptz(3)
+  workspace              Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  socialAccount          SocialAccount @relation(fields: [workspaceId, socialAccountId], references: [workspaceId, id], onDelete: Cascade)
+
+  @@unique([workspaceId, socialAccountId])
+  @@index([workspaceId, accessExpiresAt])
+  @@map("oauth_credentials")
+}
+
+model AccountCapability {
+  id               String           @id @default(uuid()) @db.Uuid
+  workspaceId      String           @db.Uuid
+  socialAccountId  String           @db.Uuid
+  key              String           @db.VarChar(100)
+  status           CapabilityStatus
+  available        Boolean          @default(false)
+  requiredScopes   String[]         @default([])
+  missingScopes    String[]         @default([])
+  restrictions     Json             @default("[]")
+  reason           String?          @db.Text
+  sourceUrl        String           @db.Text
+  sourceVerifiedAt DateTime         @db.Date
+  checkedAt        DateTime         @db.Timestamptz(3)
+  workspace        Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  socialAccount    SocialAccount    @relation(fields: [workspaceId, socialAccountId], references: [workspaceId, id], onDelete: Cascade)
+
+  @@unique([socialAccountId, key])
+  @@index([workspaceId, available, key])
+  @@map("account_capabilities")
+}
+
+model MediaAsset {
+  id               String         @id @default(uuid()) @db.Uuid
+  workspaceId      String         @db.Uuid
+  uploadedById     String         @db.Uuid
+  kind             MediaKind
+  state            MediaState     @default(UPLOADING)
+  originalName     String         @db.VarChar(500)
+  storageKey       String         @unique @db.Text
+  declaredMimeType String?        @db.VarChar(255)
+  detectedMimeType String?        @db.VarChar(255)
+  sha256           String?        @db.Char(64)
+  sizeBytes        BigInt?
+  probeData        Json?
+  rejectionReason  String?        @db.Text
+  createdAt        DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime       @updatedAt @db.Timestamptz(3)
+  workspace        Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  uploadedBy       User           @relation("MediaUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+  variants         MediaVariant[]
+  contentItems     ContentItem[]
+
+  @@unique([workspaceId, id])
+  @@index([workspaceId, state, createdAt(sort: Desc)])
+  @@map("media_assets")
+}
+
+model MediaVariant {
+  id             String     @id @default(uuid()) @db.Uuid
+  workspaceId    String     @db.Uuid
+  mediaAssetId   String     @db.Uuid
+  variantKey     String     @db.VarChar(160)
+  state          MediaState @default(INSPECTING)
+  storageKey     String?    @unique @db.Text
+  mimeType       String?    @db.VarChar(255)
+  sha256         String?    @db.Char(64)
+  sizeBytes      BigInt?
+  width          Int?
+  height         Int?
+  fps            Float?
+  durationMs     Int?
+  videoCodec     String?    @db.VarChar(80)
+  audioCodec     String?    @db.VarChar(80)
+  processingPlan Json
+  errorCode      String?    @db.VarChar(100)
+  errorMessage   String?    @db.Text
+  createdAt      DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime   @updatedAt @db.Timestamptz(3)
+  workspace      Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  mediaAsset     MediaAsset @relation(fields: [workspaceId, mediaAssetId], references: [workspaceId, id], onDelete: Cascade)
+
+  @@unique([mediaAssetId, variantKey])
+  @@index([workspaceId, state, createdAt])
+  @@map("media_variants")
+}
+
+model ContentItem {
+  id             String           @id @default(uuid()) @db.Uuid
+  workspaceId    String           @db.Uuid
+  brandId        String           @db.Uuid
+  createdById    String           @db.Uuid
+  sourceMediaId  String?          @db.Uuid
+  status         ContentStatus    @default(DRAFT)
+  title          String?          @db.VarChar(500)
+  text           String           @default("") @db.Text
+  version        Int              @default(1)
+  createdAt      DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime         @updatedAt @db.Timestamptz(3)
+  workspace      Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  brand          Brand            @relation(fields: [workspaceId, brandId], references: [workspaceId, id], onDelete: Restrict)
+  createdBy      User             @relation("ContentCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  sourceMedia    MediaAsset?      @relation(fields: [sourceMediaId], references: [id], onDelete: SetNull)
+  variants       ContentVariant[]
+  publishingJobs PublishingJob[]
+
+  @@unique([workspaceId, id])
+  @@index([workspaceId, brandId, status, updatedAt(sort: Desc)])
+  @@map("content_items")
+}
+
+model ContentVariant {
+  id                String             @id @default(uuid()) @db.Uuid
+  workspaceId       String             @db.Uuid
+  contentItemId     String             @db.Uuid
+  socialAccountId   String             @db.Uuid
+  kind              ContentKind
+  title             String?            @db.VarChar(500)
+  text              String             @default("") @db.Text
+  platformFields    Json               @default("{}")
+  validationErrors  Json               @default("[]")
+  version           Int                @default(1)
+  createdAt         DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime           @updatedAt @db.Timestamptz(3)
+  workspace         Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  contentItem       ContentItem        @relation(fields: [workspaceId, contentItemId], references: [workspaceId, id], onDelete: Cascade)
+  socialAccount     SocialAccount      @relation(fields: [workspaceId, socialAccountId], references: [workspaceId, id], onDelete: Restrict)
+  publishingTargets PublishingTarget[]
+
+  @@unique([contentItemId, socialAccountId, kind])
+  @@unique([workspaceId, id])
+  @@index([workspaceId, socialAccountId, updatedAt(sort: Desc)])
+  @@map("content_variants")
+}
+
+model PublishingJob {
+  id            String              @id @default(uuid()) @db.Uuid
+  workspaceId   String              @db.Uuid
+  contentItemId String              @db.Uuid
+  requestedById String              @db.Uuid
+  status        PublishingJobStatus @default(DRAFT)
+  correlationId String              @db.VarChar(200)
+  scheduledAt   DateTime?           @db.Timestamptz(3)
+  requestedZone String?             @db.VarChar(100)
+  createdAt     DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime            @updatedAt @db.Timestamptz(3)
+  workspace     Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  contentItem   ContentItem         @relation(fields: [workspaceId, contentItemId], references: [workspaceId, id], onDelete: Restrict)
+  requestedBy   User                @relation("PublishingRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+  targets       PublishingTarget[]
+
+  @@unique([workspaceId, id])
+  @@index([workspaceId, status, scheduledAt, id])
+  @@map("publishing_jobs")
+}
+
+model PublishingTarget {
+  id                String                 @id @default(uuid()) @db.Uuid
+  workspaceId       String                 @db.Uuid
+  publishingJobId   String                 @db.Uuid
+  contentVariantId  String                 @db.Uuid
+  socialAccountId   String                 @db.Uuid
+  status            PublishingTargetStatus @default(DRAFT)
+  stateVersion      Int                    @default(1)
+  idempotencyKey    String                 @db.VarChar(200)
+  scheduledAt       DateTime?              @db.Timestamptz(3)
+  nextAttemptAt     DateTime?              @db.Timestamptz(3)
+  attemptCount      Int                    @default(0)
+  maxAttempts       Int                    @default(5)
+  lastErrorCategory String?                @db.VarChar(100)
+  lastErrorMessage  String?                @db.Text
+  publishedAt       DateTime?              @db.Timestamptz(3)
+  createdAt         DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime               @updatedAt @db.Timestamptz(3)
+  workspace         Workspace              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  publishingJob     PublishingJob          @relation(fields: [workspaceId, publishingJobId], references: [workspaceId, id], onDelete: Cascade)
+  contentVariant    ContentVariant         @relation(fields: [workspaceId, contentVariantId], references: [workspaceId, id], onDelete: Restrict)
+  socialAccount     SocialAccount          @relation(fields: [workspaceId, socialAccountId], references: [workspaceId, id], onDelete: Restrict)
+  attempts          PublishingAttempt[]
+  platformPost      PlatformPost?
+
+  @@unique([workspaceId, idempotencyKey])
+  @@unique([workspaceId, id])
+  @@index([status, scheduledAt, nextAttemptAt, id])
+  @@index([workspaceId, socialAccountId, status, scheduledAt])
+  @@map("publishing_targets")
+}
+
+model PublishingAttempt {
+  id                 String                  @id @default(uuid()) @db.Uuid
+  workspaceId        String                  @db.Uuid
+  publishingTargetId String                  @db.Uuid
+  attemptNumber      Int
+  status             PublishingAttemptStatus
+  startedAt          DateTime                @db.Timestamptz(3)
+  completedAt        DateTime?               @db.Timestamptz(3)
+  providerRequestId  String?                 @db.VarChar(300)
+  errorCategory      String?                 @db.VarChar(100)
+  errorCode          String?                 @db.VarChar(200)
+  errorMessage       String?                 @db.Text
+  retryable          Boolean                 @default(false)
+  retryAt            DateTime?               @db.Timestamptz(3)
+  redactedMetadata   Json                    @default("{}")
+  workspace          Workspace               @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  publishingTarget   PublishingTarget        @relation(fields: [workspaceId, publishingTargetId], references: [workspaceId, id], onDelete: Cascade)
+
+  @@unique([publishingTargetId, attemptNumber])
+  @@index([workspaceId, status, startedAt(sort: Desc)])
+  @@map("publishing_attempts")
+}
+
+model PlatformPost {
+  id                 String              @id @default(uuid()) @db.Uuid
+  workspaceId        String              @db.Uuid
+  socialAccountId    String              @db.Uuid
+  publishingTargetId String?             @unique @db.Uuid
+  platformPostId     String              @db.Text
+  platformUrl        String?             @db.Text
+  contentKind        ContentKind
+  publishedAt        DateTime            @db.Timestamptz(3)
+  lastSyncedAt       DateTime?           @db.Timestamptz(3)
+  rawPayload         Json?
+  createdAt          DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime            @updatedAt @db.Timestamptz(3)
+  workspace          Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  socialAccount      SocialAccount       @relation(fields: [workspaceId, socialAccountId], references: [workspaceId, id], onDelete: Restrict)
+  publishingTarget   PublishingTarget?   @relation(fields: [publishingTargetId], references: [id], onDelete: SetNull)
+  commentThreads     CommentThread[]
+  comments           Comment[]
+  analyticsSnapshots AnalyticsSnapshot[]
+
+  @@unique([socialAccountId, platformPostId])
+  @@unique([workspaceId, id])
+  @@index([workspaceId, publishedAt(sort: Desc), id(sort: Desc)])
+  @@map("platform_posts")
+}
+
+model CommentThread {
+  id                   String        @id @default(uuid()) @db.Uuid
+  workspaceId          String        @db.Uuid
+  socialAccountId      String        @db.Uuid
+  platformPostRecordId String?       @db.Uuid
+  platformThreadId     String        @db.Text
+  lastActivityAt       DateTime      @db.Timestamptz(3)
+  createdAt            DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime      @updatedAt @db.Timestamptz(3)
+  workspace            Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  socialAccount        SocialAccount @relation(fields: [workspaceId, socialAccountId], references: [workspaceId, id], onDelete: Restrict)
+  platformPost         PlatformPost? @relation(fields: [platformPostRecordId], references: [id], onDelete: SetNull)
+  comments             Comment[]
+
+  @@unique([socialAccountId, platformThreadId])
+  @@unique([workspaceId, id])
+  @@index([workspaceId, lastActivityAt(sort: Desc), id(sort: Desc)])
+  @@map("comment_threads")
+}
+
+model Comment {
+  id                   String             @id @default(uuid()) @db.Uuid
+  workspaceId          String             @db.Uuid
+  socialAccountId      String             @db.Uuid
+  platformPostRecordId String?            @db.Uuid
+  commentThreadId      String?            @db.Uuid
+  parentCommentId      String?            @db.Uuid
+  platformCommentId    String             @db.Text
+  interactionType      InteractionType    @default(COMMENT)
+  authorPlatformId     String             @db.Text
+  authorName           String             @db.VarChar(500)
+  text                 String             @db.Text
+  publishedAt          DateTime           @db.Timestamptz(3)
+  providerUpdatedAt    DateTime?          @db.Timestamptz(3)
+  likeCount            Int?
+  status               CommentStatus      @default(VISIBLE)
+  providerState        String?            @db.VarChar(100)
+  answeredAt           DateTime?          @db.Timestamptz(3)
+  manuallyFlagged      Boolean            @default(false)
+  needsReview          Boolean            @default(false)
+  rawPlatformPayload   Json?
+  payloadVersion       Int                @default(1)
+  deletedAt            DateTime?          @db.Timestamptz(3)
+  createdAt            DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime           @updatedAt @db.Timestamptz(3)
+  workspace            Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  socialAccount        SocialAccount      @relation(fields: [workspaceId, socialAccountId], references: [workspaceId, id], onDelete: Restrict)
+  platformPost         PlatformPost?      @relation(fields: [platformPostRecordId], references: [id], onDelete: SetNull)
+  commentThread        CommentThread?     @relation(fields: [commentThreadId], references: [id], onDelete: SetNull)
+  parent               Comment?           @relation("CommentReplies", fields: [parentCommentId], references: [id], onDelete: SetNull)
+  replies              Comment[]          @relation("CommentReplies")
+  aiAnalyses           AIAnalysis[]
+  aiToolRequests       AIToolRequest[]
+  moderationActions    ModerationAction[]
+
+  @@unique([socialAccountId, platformCommentId])
+  @@unique([workspaceId, id])
+  @@index([workspaceId, publishedAt(sort: Desc), id(sort: Desc)])
+  @@index([workspaceId, socialAccountId, status, publishedAt(sort: Desc)])
+  @@index([workspaceId, needsReview, publishedAt(sort: Desc)])
+  @@index([parentCommentId])
+  @@map("comments")
+}
+
+model AIProviderConfig {
+  id                   String          @id @default(uuid()) @db.Uuid
+  workspaceId          String          @db.Uuid
+  name                 String          @db.VarChar(160)
+  providerType         String          @db.VarChar(100)
+  endpoint             String?         @db.Text
+  model                String          @db.VarChar(200)
+  temperature          Float           @default(0)
+  maxOutputTokens      Int             @default(1000)
+  timeoutMs            Int             @default(30000)
+  credentialCiphertext Bytes?
+  credentialNonce      Bytes?
+  credentialTag        Bytes?
+  wrappedDataKey       Bytes?
+  keyVersion           String?         @db.VarChar(100)
+  enabled              Boolean         @default(true)
+  monthlyBudgetMicros  BigInt?
+  budgetCurrency       String?         @db.Char(3)
+  createdAt            DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime        @updatedAt @db.Timestamptz(3)
+  workspace            Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  analyses             AIAnalysis[]
+  usageRecords         AIUsageRecord[]
+
+  @@unique([workspaceId, name])
+  @@unique([workspaceId, id])
+  @@map("ai_provider_configs")
+}
+
+model AIPromptVersion {
+  id               String       @id @default(uuid()) @db.Uuid
+  taskType         String       @db.VarChar(100)
+  version          String       @db.VarChar(100)
+  systemPromptHash String       @db.Char(64)
+  outputSchemaHash String       @db.Char(64)
+  template         String       @db.Text
+  outputSchema     Json
+  createdAt        DateTime     @default(now()) @db.Timestamptz(3)
+  analyses         AIAnalysis[]
+
+  @@unique([taskType, version])
+  @@map("ai_prompt_versions")
+}
+
+model AIAnalysis {
+  id                String             @id @default(uuid()) @db.Uuid
+  workspaceId       String             @db.Uuid
+  commentId         String             @db.Uuid
+  providerConfigId  String             @db.Uuid
+  promptVersionId   String             @db.Uuid
+  taskType          String             @db.VarChar(100)
+  status            AIAnalysisStatus   @default(QUEUED)
+  provider          String             @db.VarChar(100)
+  model             String             @db.VarChar(200)
+  inputHash         String             @db.Char(64)
+  output            Json?
+  classifications   String[]           @default([])
+  sentiment         String?            @db.VarChar(40)
+  confidence        Float?
+  toxicity          Float?
+  spamProbability   Float?
+  needsReview       Boolean?
+  recommendedAction String?            @db.VarChar(80)
+  failureReason     String?            @db.Text
+  providerRequestId String?            @db.VarChar(300)
+  inputTokens       Int?
+  outputTokens      Int?
+  durationMs        Int?
+  createdAt         DateTime           @default(now()) @db.Timestamptz(3)
+  completedAt       DateTime?          @db.Timestamptz(3)
+  workspace         Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  comment           Comment            @relation(fields: [workspaceId, commentId], references: [workspaceId, id], onDelete: Cascade)
+  providerConfig    AIProviderConfig   @relation(fields: [workspaceId, providerConfigId], references: [workspaceId, id], onDelete: Restrict)
+  promptVersion     AIPromptVersion    @relation(fields: [promptVersionId], references: [id], onDelete: Restrict)
+  toolRequests      AIToolRequest[]
+  moderationActions ModerationAction[]
+
+  @@unique([commentId, taskType, inputHash, promptVersionId, providerConfigId, model])
+  @@unique([workspaceId, id])
+  @@index([workspaceId, status, createdAt])
+  @@index([workspaceId, needsReview, createdAt(sort: Desc)])
+  @@map("ai_analyses")
+}
+
+model AIToolRequest {
+  id           String              @id @default(uuid()) @db.Uuid
+  workspaceId  String              @db.Uuid
+  commentId    String              @db.Uuid
+  aiAnalysisId String              @db.Uuid
+  tool         String              @db.VarChar(100)
+  arguments    Json
+  status       AIToolRequestStatus @default(PROPOSED)
+  expiresAt    DateTime?           @db.Timestamptz(3)
+  createdAt    DateTime            @default(now()) @db.Timestamptz(3)
+  decidedAt    DateTime?           @db.Timestamptz(3)
+  workspace    Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  comment      Comment             @relation(fields: [workspaceId, commentId], references: [workspaceId, id], onDelete: Cascade)
+  aiAnalysis   AIAnalysis          @relation(fields: [workspaceId, aiAnalysisId], references: [workspaceId, id], onDelete: Cascade)
+
+  @@index([workspaceId, status, createdAt])
+  @@map("ai_tool_requests")
+}
+
+model AIUsageRecord {
+  id               String           @id @default(uuid()) @db.Uuid
+  workspaceId      String           @db.Uuid
+  providerConfigId String           @db.Uuid
+  taskType         String           @db.VarChar(100)
+  provider         String           @db.VarChar(100)
+  model            String           @db.VarChar(200)
+  inputTokens      Int?
+  outputTokens     Int?
+  costMicros       BigInt?
+  currency         String?          @db.Char(3)
+  pricingVersion   String?          @db.VarChar(100)
+  occurredAt       DateTime         @db.Timestamptz(3)
+  workspace        Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  providerConfig   AIProviderConfig @relation(fields: [workspaceId, providerConfigId], references: [workspaceId, id], onDelete: Restrict)
+
+  @@index([workspaceId, occurredAt, provider, model])
+  @@map("ai_usage_records")
+}
+
+model ModerationRule {
+  id                String               @id @default(uuid()) @db.Uuid
+  workspaceId       String               @db.Uuid
+  brandId           String?              @db.Uuid
+  socialAccountId   String?              @db.Uuid
+  name              String               @db.VarChar(200)
+  version           Int                  @default(1)
+  enabled           Boolean              @default(true)
+  priority          Int                  @default(100)
+  conditionTree     Json
+  action            ModerationActionType
+  minimumConfidence Float?
+  automaticAllowed  Boolean              @default(false)
+  createdAt         DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime             @updatedAt @db.Timestamptz(3)
+  workspace         Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  brand             Brand?               @relation(fields: [brandId], references: [id], onDelete: Cascade)
+  socialAccount     SocialAccount?       @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+  moderationActions ModerationAction[]
+
+  @@unique([workspaceId, name, version])
+  @@unique([workspaceId, id])
+  @@index([workspaceId, enabled, priority])
+  @@map("moderation_rules")
+}
+
+model ModerationAction {
+  id                 String                 @id @default(uuid()) @db.Uuid
+  workspaceId        String                 @db.Uuid
+  commentId          String                 @db.Uuid
+  aiAnalysisId       String?                @db.Uuid
+  moderationRuleId   String?                @db.Uuid
+  actorUserId        String?                @db.Uuid
+  undoOfActionId     String?                @unique @db.Uuid
+  action             ModerationActionType
+  status             ModerationActionStatus @default(REQUESTED)
+  reason             String                 @db.Text
+  aiConfidence       Float?
+  capabilitySnapshot Json
+  idempotencyKey     String                 @db.VarChar(200)
+  providerRequestId  String?                @db.VarChar(300)
+  providerResult     Json?
+  reversible         Boolean                @default(false)
+  createdAt          DateTime               @default(now()) @db.Timestamptz(3)
+  completedAt        DateTime?              @db.Timestamptz(3)
+  workspace          Workspace              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  comment            Comment                @relation(fields: [workspaceId, commentId], references: [workspaceId, id], onDelete: Cascade)
+  aiAnalysis         AIAnalysis?            @relation(fields: [aiAnalysisId], references: [id], onDelete: SetNull)
+  moderationRule     ModerationRule?        @relation(fields: [moderationRuleId], references: [id], onDelete: SetNull)
+  actor              User?                  @relation("ModerationActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  undoOf             ModerationAction?      @relation("ModerationUndo", fields: [undoOfActionId], references: [id], onDelete: SetNull)
+  undoneBy           ModerationAction?      @relation("ModerationUndo")
+
+  @@unique([workspaceId, idempotencyKey])
+  @@index([workspaceId, status, createdAt(sort: Desc)])
+  @@index([commentId, createdAt(sort: Desc)])
+  @@map("moderation_actions")
+}
+
+model WebhookEvent {
+  id                 String                  @id @default(uuid()) @db.Uuid
+  workspaceId        String?                 @db.Uuid
+  platformId         String                  @db.Uuid
+  socialAccountId    String?                 @db.Uuid
+  providerEventId    String?                 @db.Text
+  deduplicationKey   String                  @unique @db.Char(64)
+  bodySha256         String                  @db.Char(64)
+  signatureVersion   String?                 @db.VarChar(100)
+  signatureVerified  Boolean                 @default(false)
+  providerOccurredAt DateTime?               @db.Timestamptz(3)
+  receivedAt         DateTime                @default(now()) @db.Timestamptz(3)
+  processingStatus   WebhookProcessingStatus @default(RECEIVED)
+  attemptCount       Int                     @default(0)
+  lastError          String?                 @db.Text
+  rawPayload         Json?
+  processedAt        DateTime?               @db.Timestamptz(3)
+  workspace          Workspace?              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  platform           Platform                @relation(fields: [platformId], references: [id], onDelete: Restrict)
+  socialAccount      SocialAccount?          @relation(fields: [socialAccountId], references: [id], onDelete: SetNull)
+
+  @@index([processingStatus, receivedAt])
+  @@index([workspaceId, receivedAt(sort: Desc)])
+  @@map("webhook_events")
+}
+
+model SyncCursor {
+  id              String        @id @default(uuid()) @db.Uuid
+  workspaceId     String        @db.Uuid
+  socialAccountId String        @db.Uuid
+  resource        String        @db.VarChar(100)
+  cursor          String?       @db.Text
+  highWaterAt     DateTime?     @db.Timestamptz(3)
+  lastSyncedAt    DateTime?     @db.Timestamptz(3)
+  nextSyncAt      DateTime?     @db.Timestamptz(3)
+  failureCount    Int           @default(0)
+  lastError       String?       @db.Text
+  createdAt       DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime      @updatedAt @db.Timestamptz(3)
+  workspace       Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  socialAccount   SocialAccount @relation(fields: [workspaceId, socialAccountId], references: [workspaceId, id], onDelete: Cascade)
+
+  @@unique([socialAccountId, resource])
+  @@index([nextSyncAt, failureCount])
+  @@map("sync_cursors")
+}
+
+model OutboxEvent {
+  id            String       @id @default(uuid()) @db.Uuid
+  workspaceId   String       @db.Uuid
+  name          String       @db.VarChar(160)
+  schemaVersion Int
+  aggregateType String       @db.VarChar(100)
+  aggregateId   String       @db.Uuid
+  correlationId String       @db.VarChar(200)
+  causationId   String?      @db.VarChar(200)
+  payload       Json
+  status        OutboxStatus @default(PENDING)
+  availableAt   DateTime     @default(now()) @db.Timestamptz(3)
+  claimedAt     DateTime?    @db.Timestamptz(3)
+  claimedBy     String?      @db.VarChar(200)
+  attemptCount  Int          @default(0)
+  publishedAt   DateTime?    @db.Timestamptz(3)
+  lastError     String?      @db.Text
+  createdAt     DateTime     @default(now()) @db.Timestamptz(3)
+  workspace     Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([status, availableAt, id])
+  @@index([workspaceId, createdAt(sort: Desc)])
+  @@map("outbox_events")
+}
+
+model MetricDefinition {
+  id                 String              @id @default(uuid()) @db.Uuid
+  platformSlug       String              @db.VarChar(40)
+  providerMetric     String              @db.VarChar(160)
+  normalizedName     String?             @db.VarChar(160)
+  unit               String              @db.VarChar(40)
+  scope              String              @db.VarChar(80)
+  definition         String              @db.Text
+  aggregationSafe    Boolean             @default(false)
+  definitionVersion  String              @db.VarChar(80)
+  createdAt          DateTime            @default(now()) @db.Timestamptz(3)
+  analyticsSnapshots AnalyticsSnapshot[]
+
+  @@unique([platformSlug, providerMetric, definitionVersion])
+  @@map("metric_definitions")
+}
+
+model AnalyticsSnapshot {
+  id                 String           @id @default(uuid()) @db.Uuid
+  workspaceId        String           @db.Uuid
+  socialAccountId    String           @db.Uuid
+  platformPostId     String?          @db.Uuid
+  metricDefinitionId String           @db.Uuid
+  subjectKey         String           @db.Text
+  windowStart        DateTime?        @db.Timestamptz(3)
+  windowEnd          DateTime?        @db.Timestamptz(3)
+  observedAt         DateTime         @db.Timestamptz(3)
+  value              Decimal          @db.Decimal(30, 8)
+  rawPayload         Json?
+  workspace          Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  socialAccount      SocialAccount    @relation(fields: [workspaceId, socialAccountId], references: [workspaceId, id], onDelete: Cascade)
+  platformPost       PlatformPost?    @relation(fields: [platformPostId], references: [id], onDelete: Cascade)
+  metricDefinition   MetricDefinition @relation(fields: [metricDefinitionId], references: [id], onDelete: Restrict)
+
+  @@unique([socialAccountId, subjectKey, metricDefinitionId, observedAt, windowStart, windowEnd])
+  @@index([workspaceId, metricDefinitionId, subjectKey, observedAt])
+  @@map("analytics_snapshots")
+}
+
+model RateLimitBucket {
+  id              String         @id @default(uuid()) @db.Uuid
+  workspaceId     String         @db.Uuid
+  socialAccountId String?        @db.Uuid
+  platformSlug    String         @db.VarChar(40)
+  bucketKey       String         @unique @db.VarChar(300)
+  quotaType       String         @db.VarChar(100)
+  limit           BigInt?
+  remaining       BigInt?
+  resetAt         DateTime?      @db.Timestamptz(3)
+  observedAt      DateTime       @db.Timestamptz(3)
+  source          String         @db.VarChar(40)
+  confidence      Float          @default(1)
+  workspace       Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  socialAccount   SocialAccount? @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, platformSlug, resetAt])
+  @@index([socialAccountId, quotaType])
+  @@map("rate_limit_buckets")
+}
+
+model AuditLog {
+  id            String    @id @default(uuid()) @db.Uuid
+  workspaceId   String    @db.Uuid
+  actorUserId   String?   @db.Uuid
+  actorType     String    @db.VarChar(40)
+  action        String    @db.VarChar(160)
+  resourceType  String    @db.VarChar(100)
+  resourceId    String?   @db.Text
+  correlationId String    @db.VarChar(200)
+  reason        String?   @db.Text
+  metadata      Json      @default("{}")
+  previousHash  String?   @db.Char(64)
+  entryHash     String?   @db.Char(64)
+  occurredAt    DateTime  @default(now()) @db.Timestamptz(3)
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  actor         User?     @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, occurredAt(sort: Desc), id(sort: Desc)])
+  @@index([workspaceId, resourceType, resourceId])
+  @@map("audit_logs")
+}
+
+model Notification {
+  id           String               @id @default(uuid()) @db.Uuid
+  workspaceId  String               @db.Uuid
+  severity     NotificationSeverity
+  status       NotificationStatus   @default(UNREAD)
+  type         String               @db.VarChar(100)
+  title        String               @db.VarChar(300)
+  message      String               @db.Text
+  actionUrl    String?              @db.Text
+  resourceType String?              @db.VarChar(100)
+  resourceId   String?              @db.Text
+  createdAt    DateTime             @default(now()) @db.Timestamptz(3)
+  readAt       DateTime?            @db.Timestamptz(3)
+  workspace    Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, status, createdAt(sort: Desc)])
+  @@map("notifications")
+}

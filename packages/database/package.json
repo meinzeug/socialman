@@ -1,0 +1,20 @@
+{
+  "name": "@social-man/database",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -b",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo src/generated",
+    "db:format": "prisma format --config prisma.config.ts",
+    "db:validate": "prisma validate --config prisma.config.ts",
+    "typecheck": "tsc --noEmit --pretty false -p tsconfig.json"
+  },
+  "dependencies": {
+    "@prisma/client": "7.9.1",
+    "dotenv": "17.4.2"
+  },
+  "devDependencies": {
+    "prisma": "7.9.1"
+  }
+}
