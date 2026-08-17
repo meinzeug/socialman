@@ -4,6 +4,12 @@ PostgreSQL is the business source of truth. Prisma supplies migrations and typed
 access; Redis contains only recoverable coordination/queue state. The executable schema
 is `packages/database/prisma/schema.prisma`.
 
+Committed migrations are ordered as follows:
+
+1. `20260817000000_initial_schema` creates the complete baseline schema and constraints.
+2. `20260817001000_workspace_rls` installs fail-closed workspace RLS.
+3. `20260817002000_outbox_dead_letter` adds the terminal dispatcher state.
+
 ## Conventions
 
 - UUID primary keys; opaque provider IDs are `text`.
@@ -138,6 +144,20 @@ cross-tenant maintenance path is explicit and audited.
 RLS complements rather than replaces application predicates. Pool use must reset state;
 `SET LOCAL` is issued inside the transaction to avoid leaking tenant context.
 
+The concrete keys are `app.current_workspace_id` and `app.current_user_id`. Repository
+transactions set them through parameterized `set_config(..., true)` only after session
+and membership validation. Missing or invalid tenant context exposes no tenant rows.
+
+Local Compose initialization creates three separate roles:
+
+- `socialman_owner` owns schema/migrations and is never an application connection;
+- `socialman_app` is `NOBYPASSRLS` and backs `DATABASE_URL`;
+- `socialman_worker` has intentional `BYPASSRLS` for cross-workspace outbox leasing and
+  backs only `WORKER_DATABASE_URL`.
+
+Production must replace all local passwords, limit the worker role to required tables
+and network identity, and keep `DATABASE_MIGRATION_URL` out of API/worker environments.
+
 ## Migration and deletion rules
 
 Migrations are forward-only in production and tested from an empty database plus the
@@ -145,6 +165,12 @@ previous release snapshot. Destructive column removal uses expand/migrate/contra
 Workspace deletion is a state machine and deletion ledger, not one large synchronous
 cascade. Foreign-key cascades are limited to safe dependent configuration; audit and
 external cleanup require explicit jobs.
+
+At this milestone, Prisma schema validation and migration/RLS source invariants pass.
+An actual empty-database migration and cross-role RLS test could not be executed on the
+development host because Docker was unavailable and no isolated PostgreSQL credentials
+were provided. Run `npm run db:migrate:deploy` against the Compose database, then execute
+the integration suite once that environment is available.
 
 ## Backup and retention
 

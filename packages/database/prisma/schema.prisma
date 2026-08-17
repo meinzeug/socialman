@@ -176,6 +176,7 @@ enum OutboxStatus {
   CLAIMED
   PUBLISHED
   FAILED
+  DEAD_LETTER
 }
 
 enum NotificationSeverity {
@@ -465,7 +466,7 @@ model ContentItem {
   workspace      Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   brand          Brand            @relation(fields: [workspaceId, brandId], references: [workspaceId, id], onDelete: Restrict)
   createdBy      User             @relation("ContentCreator", fields: [createdById], references: [id], onDelete: Restrict)
-  sourceMedia    MediaAsset?      @relation(fields: [sourceMediaId], references: [id], onDelete: SetNull)
+  sourceMedia    MediaAsset?      @relation(fields: [workspaceId, sourceMediaId], references: [workspaceId, id], onDelete: Restrict)
   variants       ContentVariant[]
   publishingJobs PublishingJob[]
 
@@ -589,12 +590,13 @@ model PlatformPost {
   updatedAt          DateTime            @updatedAt @db.Timestamptz(3)
   workspace          Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   socialAccount      SocialAccount       @relation(fields: [workspaceId, socialAccountId], references: [workspaceId, id], onDelete: Restrict)
-  publishingTarget   PublishingTarget?   @relation(fields: [publishingTargetId], references: [id], onDelete: SetNull)
+  publishingTarget   PublishingTarget?   @relation(fields: [workspaceId, publishingTargetId], references: [workspaceId, id], onDelete: Restrict)
   commentThreads     CommentThread[]
   comments           Comment[]
   analyticsSnapshots AnalyticsSnapshot[]
 
   @@unique([socialAccountId, platformPostId])
+  @@unique([workspaceId, publishingTargetId])
   @@unique([workspaceId, id])
   @@index([workspaceId, publishedAt(sort: Desc), id(sort: Desc)])
   @@map("platform_posts")
@@ -611,7 +613,7 @@ model CommentThread {
   updatedAt            DateTime      @updatedAt @db.Timestamptz(3)
   workspace            Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   socialAccount        SocialAccount @relation(fields: [workspaceId, socialAccountId], references: [workspaceId, id], onDelete: Restrict)
-  platformPost         PlatformPost? @relation(fields: [platformPostRecordId], references: [id], onDelete: SetNull)
+  platformPost         PlatformPost? @relation(fields: [workspaceId, platformPostRecordId], references: [workspaceId, id], onDelete: Restrict)
   comments             Comment[]
 
   @@unique([socialAccountId, platformThreadId])
@@ -647,9 +649,9 @@ model Comment {
   updatedAt            DateTime           @updatedAt @db.Timestamptz(3)
   workspace            Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   socialAccount        SocialAccount      @relation(fields: [workspaceId, socialAccountId], references: [workspaceId, id], onDelete: Restrict)
-  platformPost         PlatformPost?      @relation(fields: [platformPostRecordId], references: [id], onDelete: SetNull)
-  commentThread        CommentThread?     @relation(fields: [commentThreadId], references: [id], onDelete: SetNull)
-  parent               Comment?           @relation("CommentReplies", fields: [parentCommentId], references: [id], onDelete: SetNull)
+  platformPost         PlatformPost?      @relation(fields: [workspaceId, platformPostRecordId], references: [workspaceId, id], onDelete: Restrict)
+  commentThread        CommentThread?     @relation(fields: [workspaceId, commentThreadId], references: [workspaceId, id], onDelete: Restrict)
+  parent               Comment?           @relation("CommentReplies", fields: [workspaceId, parentCommentId], references: [workspaceId, id], onDelete: Restrict)
   replies              Comment[]          @relation("CommentReplies")
   aiAnalyses           AIAnalysis[]
   aiToolRequests       AIToolRequest[]
@@ -803,8 +805,8 @@ model ModerationRule {
   createdAt         DateTime             @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime             @updatedAt @db.Timestamptz(3)
   workspace         Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  brand             Brand?               @relation(fields: [brandId], references: [id], onDelete: Cascade)
-  socialAccount     SocialAccount?       @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+  brand             Brand?               @relation(fields: [workspaceId, brandId], references: [workspaceId, id], onDelete: Cascade)
+  socialAccount     SocialAccount?       @relation(fields: [workspaceId, socialAccountId], references: [workspaceId, id], onDelete: Cascade)
   moderationActions ModerationAction[]
 
   @@unique([workspaceId, name, version])
@@ -834,13 +836,15 @@ model ModerationAction {
   completedAt        DateTime?              @db.Timestamptz(3)
   workspace          Workspace              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   comment            Comment                @relation(fields: [workspaceId, commentId], references: [workspaceId, id], onDelete: Cascade)
-  aiAnalysis         AIAnalysis?            @relation(fields: [aiAnalysisId], references: [id], onDelete: SetNull)
-  moderationRule     ModerationRule?        @relation(fields: [moderationRuleId], references: [id], onDelete: SetNull)
+  aiAnalysis         AIAnalysis?            @relation(fields: [workspaceId, aiAnalysisId], references: [workspaceId, id], onDelete: Restrict)
+  moderationRule     ModerationRule?        @relation(fields: [workspaceId, moderationRuleId], references: [workspaceId, id], onDelete: Restrict)
   actor              User?                  @relation("ModerationActor", fields: [actorUserId], references: [id], onDelete: SetNull)
-  undoOf             ModerationAction?      @relation("ModerationUndo", fields: [undoOfActionId], references: [id], onDelete: SetNull)
+  undoOf             ModerationAction?      @relation("ModerationUndo", fields: [workspaceId, undoOfActionId], references: [workspaceId, id], onDelete: Restrict)
   undoneBy           ModerationAction?      @relation("ModerationUndo")
 
   @@unique([workspaceId, idempotencyKey])
+  @@unique([workspaceId, undoOfActionId])
+  @@unique([workspaceId, id])
   @@index([workspaceId, status, createdAt(sort: Desc)])
   @@index([commentId, createdAt(sort: Desc)])
   @@map("moderation_actions")
@@ -848,7 +852,7 @@ model ModerationAction {
 
 model WebhookEvent {
   id                 String                  @id @default(uuid()) @db.Uuid
-  workspaceId        String?                 @db.Uuid
+  workspaceId        String                  @db.Uuid
   platformId         String                  @db.Uuid
   socialAccountId    String?                 @db.Uuid
   providerEventId    String?                 @db.Text
@@ -863,9 +867,9 @@ model WebhookEvent {
   lastError          String?                 @db.Text
   rawPayload         Json?
   processedAt        DateTime?               @db.Timestamptz(3)
-  workspace          Workspace?              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  workspace          Workspace               @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   platform           Platform                @relation(fields: [platformId], references: [id], onDelete: Restrict)
-  socialAccount      SocialAccount?          @relation(fields: [socialAccountId], references: [id], onDelete: SetNull)
+  socialAccount      SocialAccount?          @relation(fields: [workspaceId, socialAccountId], references: [workspaceId, id], onDelete: Restrict)
 
   @@index([processingStatus, receivedAt])
   @@index([workspaceId, receivedAt(sort: Desc)])
@@ -949,7 +953,7 @@ model AnalyticsSnapshot {
   rawPayload         Json?
   workspace          Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   socialAccount      SocialAccount    @relation(fields: [workspaceId, socialAccountId], references: [workspaceId, id], onDelete: Cascade)
-  platformPost       PlatformPost?    @relation(fields: [platformPostId], references: [id], onDelete: Cascade)
+  platformPost       PlatformPost?    @relation(fields: [workspaceId, platformPostId], references: [workspaceId, id], onDelete: Cascade)
   metricDefinition   MetricDefinition @relation(fields: [metricDefinitionId], references: [id], onDelete: Restrict)
 
   @@unique([socialAccountId, subjectKey, metricDefinitionId, observedAt, windowStart, windowEnd])
@@ -971,7 +975,7 @@ model RateLimitBucket {
   source          String         @db.VarChar(40)
   confidence      Float          @default(1)
   workspace       Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  socialAccount   SocialAccount? @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+  socialAccount   SocialAccount? @relation(fields: [workspaceId, socialAccountId], references: [workspaceId, id], onDelete: Cascade)
 
   @@index([workspaceId, platformSlug, resetAt])
   @@index([socialAccountId, quotaType])
