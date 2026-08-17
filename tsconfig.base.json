@@ -21,6 +21,7 @@
     "paths": {
       "@social-man/api": ["./apps/api/src/app.ts"],
       "@social-man/ai-core": ["./packages/ai-core/src/index.ts"],
+      "@social-man/auth": ["./packages/auth/src/index.ts"],
       "@social-man/config": ["./packages/config/src/index.ts"],
       "@social-man/platform-core": ["./packages/platform-core/src/index.ts"],
       "@social-man/platform-mock": ["./packages/platform-mock/src/index.ts"],

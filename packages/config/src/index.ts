@@ -25,6 +25,7 @@ export const SERVER_CONFIG_KEYS = [
   "OUTBOX_MAX_ATTEMPTS",
   "BULLMQ_PREFIX",
   "SESSION_SECRET",
+  "SESSION_TTL_SECONDS",
   "TOKEN_ENCRYPTION_KEY",
   "DEMO_MODE",
   "ENABLE_YOUTUBE",
@@ -93,6 +94,12 @@ const baseConfigSchema = z
       .regex(/^[A-Za-z0-9:_-]{1,80}$/u)
       .default("social-man"),
     SESSION_SECRET: z.string().min(32).optional(),
+    SESSION_TTL_SECONDS: z.coerce
+      .number()
+      .int()
+      .min(300)
+      .max(2_592_000)
+      .default(43_200),
     TOKEN_ENCRYPTION_KEY: z.string().min(32),
     DEMO_MODE: booleanString.default(false),
     ENABLE_YOUTUBE: booleanString.default(false),
@@ -148,7 +155,7 @@ export type ApiServerConfig = Omit<ServerConfig, "WORKER_DATABASE_URL"> & {
 };
 export type WorkerServerConfig = Omit<
   ServerConfig,
-  "DATABASE_URL" | "SESSION_SECRET"
+  "DATABASE_URL" | "SESSION_SECRET" | "SESSION_TTL_SECONDS"
 > & {
   readonly WORKER_DATABASE_URL: string;
 };
@@ -220,9 +227,15 @@ export function loadWorkerServerConfig(
   if (config.WORKER_DATABASE_URL === undefined) {
     throw new ConfigurationError(["WORKER_DATABASE_URL"]);
   }
-  const workerConfig = { ...config };
-  delete workerConfig.DATABASE_URL;
-  delete workerConfig.SESSION_SECRET;
+  const {
+    DATABASE_URL: databaseUrl,
+    SESSION_SECRET: sessionSecret,
+    SESSION_TTL_SECONDS: sessionTtlSeconds,
+    ...workerConfig
+  } = config;
+  void databaseUrl;
+  void sessionSecret;
+  void sessionTtlSeconds;
   return {
     ...workerConfig,
     WORKER_DATABASE_URL: config.WORKER_DATABASE_URL,

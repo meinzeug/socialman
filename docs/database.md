@@ -9,6 +9,8 @@ Committed migrations are ordered as follows:
 1. `20260817000000_initial_schema` creates the complete baseline schema and constraints.
 2. `20260817001000_workspace_rls` installs fail-closed workspace RLS.
 3. `20260817002000_outbox_dead_letter` adds the terminal dispatcher state.
+4. `20260817003000_auth_sessions` adds normalized identities, hashed server-side
+   sessions and append-only authentication events.
 
 ## Conventions
 
@@ -47,7 +49,11 @@ User ──< WorkspaceMember >── Workspace ──< Brand ──< SocialAccou
 
 ### Identity and tenancy
 
-- `users`: unique normalized email, status and authentication metadata.
+- `users`: unique original/normalized email, status and Argon2id password hash.
+- `user_sessions`: unique HMAC token hash, absolute expiry, last-seen and revocation
+  metadata; raw browser tokens are never persisted.
+- `auth_events`: append-only login/logout/revocation evidence with hashed network/client
+  fingerprints and no raw IP address or user-agent value.
 - `workspaces`: unique slug, owner reference and default IANA timezone.
 - `workspace_members`: unique `(workspace_id, user_id)`, one role, membership status.
 - `brands`: unique normalized name per workspace and optional versioned response profile.

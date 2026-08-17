@@ -1,16 +1,40 @@
 import { loadApiServerConfig } from "@social-man/config";
+import {
+  Argon2idPasswordHasher,
+  SessionTokenCodec,
+  createAuthService,
+} from "@social-man/auth";
 
 import { createApi } from "./app.js";
 import { createInfrastructureProbes } from "./infrastructure-probes.js";
+import { PostgresAuthRepository } from "./postgres-auth-repository.js";
 
 const config = loadApiServerConfig();
 const infrastructure = createInfrastructureProbes(config);
+const tokenCodec = new SessionTokenCodec(config.SESSION_SECRET);
+const passwordHasher = new Argon2idPasswordHasher();
+const authService = await createAuthService({
+  repository: new PostgresAuthRepository(infrastructure.database),
+  passwordHasher,
+  tokenCodec,
+  sessionTtlMs: config.SESSION_TTL_SECONDS * 1_000,
+});
 const api = await createApi({
   config: {
     appBaseUrl: config.APP_BASE_URL,
     logLevel: config.LOG_LEVEL,
     readinessTimeoutMs: config.READINESS_TIMEOUT_MS,
     trustProxy: config.TRUST_PROXY,
+  },
+  auth: {
+    service: authService,
+    tokenCodec,
+    cookieName:
+      config.NODE_ENV === "production"
+        ? "__Host-socialman_session"
+        : "socialman_session",
+    cookieSecure: config.NODE_ENV === "production",
+    sessionTtlSeconds: config.SESSION_TTL_SECONDS,
   },
   readinessProbes: infrastructure.probes,
 });

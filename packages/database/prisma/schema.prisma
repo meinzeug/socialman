@@ -27,6 +27,13 @@ enum MemberStatus {
   SUSPENDED
 }
 
+enum AuthEventType {
+  LOGIN_SUCCEEDED
+  LOGIN_FAILED
+  LOGOUT
+  SESSION_REVOKED
+}
+
 enum AccountStatus {
   CONNECTING
   ACTIVE
@@ -195,6 +202,7 @@ enum NotificationStatus {
 model User {
   id                String             @id @default(uuid()) @db.Uuid
   email             String             @unique @db.VarChar(320)
+  normalizedEmail   String             @unique @db.VarChar(320)
   displayName       String             @db.VarChar(160)
   passwordHash      String?            @db.Text
   status            UserStatus         @default(PENDING)
@@ -202,6 +210,8 @@ model User {
   updatedAt         DateTime           @updatedAt @db.Timestamptz(3)
   ownedWorkspaces   Workspace[]        @relation("WorkspaceOwner")
   memberships       WorkspaceMember[]
+  sessions          UserSession[]
+  authEvents        AuthEvent[]
   uploadedMedia     MediaAsset[]       @relation("MediaUploader")
   createdContent    ContentItem[]      @relation("ContentCreator")
   requestedJobs     PublishingJob[]    @relation("PublishingRequester")
@@ -209,6 +219,44 @@ model User {
   auditLogs         AuditLog[]         @relation("AuditActor")
 
   @@map("users")
+}
+
+model UserSession {
+  id               String      @id @default(uuid()) @db.Uuid
+  userId           String      @db.Uuid
+  tokenHash        String      @unique @db.Char(64)
+  expiresAt        DateTime    @db.Timestamptz(3)
+  lastSeenAt       DateTime    @default(now()) @db.Timestamptz(3)
+  revokedAt        DateTime?   @db.Timestamptz(3)
+  revocationReason String?     @db.VarChar(80)
+  createdRequestId String      @db.VarChar(128)
+  createdAt        DateTime    @default(now()) @db.Timestamptz(3)
+  user             User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  authEvents       AuthEvent[]
+
+  @@index([userId, revokedAt, expiresAt])
+  @@index([expiresAt])
+  @@map("user_sessions")
+}
+
+model AuthEvent {
+  id             String        @id @default(uuid()) @db.Uuid
+  userId         String?       @db.Uuid
+  sessionId      String?       @db.Uuid
+  eventType      AuthEventType
+  success        Boolean
+  reasonCode     String?       @db.VarChar(80)
+  requestId      String        @db.VarChar(128)
+  ipAddressHash  String?       @db.Char(64)
+  userAgentHash  String?       @db.Char(64)
+  occurredAt     DateTime      @default(now()) @db.Timestamptz(3)
+  user           User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  session        UserSession?  @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+
+  @@index([userId, occurredAt(sort: Desc)])
+  @@index([eventType, occurredAt(sort: Desc)])
+  @@index([sessionId, occurredAt(sort: Desc)])
+  @@map("auth_events")
 }
 
 model Workspace {

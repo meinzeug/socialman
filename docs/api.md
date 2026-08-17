@@ -13,6 +13,21 @@ workspace ID is always treated as a resource selector and authorized.
 - `202 Accepted` for queued work, with a status resource URL.
 - Every response includes `X-Request-Id`; provider secrets/raw errors never appear.
 
+## Browser authentication
+
+- `POST /api/v1/auth/login` accepts email/password only from the exact configured app
+  origin and is throttled independently from the global API budget.
+- `GET /api/v1/auth/session` resolves the opaque cookie and returns the current user plus
+  active workspace memberships/roles from PostgreSQL.
+- `POST /api/v1/auth/logout` requires the same origin, revokes the server-side session,
+  appends an authentication event and clears the cookie.
+
+The session token is never returned in JSON or stored in plaintext. Production uses the
+`__Host-socialman_session` cookie with `Secure`, `HttpOnly`, `SameSite=Lax` and path `/`.
+All authentication responses use `Cache-Control: no-store`. Future protected mutation
+routes must perform the same origin check, resolve the session, authorize the selected
+workspace/permission and only then set transaction-local RLS context.
+
 Error shape:
 
 ```json
@@ -31,6 +46,7 @@ Error shape:
 
 | Route | Representative operations |
 | --- | --- |
+| `/auth` | login, current session/workspaces, logout |
 | `/accounts` | list, OAuth begin/callback, reauthorize, disconnect, capabilities/health |
 | `/media` | create upload session, complete, status, variants |
 | `/content` | create/update draft, variants, validate, archive |

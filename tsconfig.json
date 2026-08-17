@@ -4,6 +4,7 @@
     { "path": "./apps/api" },
     { "path": "./apps/worker" },
     { "path": "./packages/shared" },
+    { "path": "./packages/auth" },
     { "path": "./packages/config" },
     { "path": "./packages/platform-core" },
     { "path": "./packages/platform-mock" },

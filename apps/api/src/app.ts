@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import cors from "@fastify/cors";
+import cookie from "@fastify/cookie";
 import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
 import Fastify, {
@@ -12,6 +13,7 @@ import Fastify, {
 
 import { DomainError } from "@social-man/shared";
 
+import { registerAuthRoutes, type AuthRoutesOptions } from "./auth-routes.js";
 import { checkReadiness, type ReadinessProbe } from "./readiness.js";
 
 declare module "fastify" {
@@ -32,6 +34,7 @@ export interface ApiConfig {
 export interface CreateApiOptions {
   readonly config: ApiConfig;
   readonly readinessProbes: readonly ReadinessProbe[];
+  readonly auth?: Omit<AuthRoutesOptions, "allowedOrigin">;
   readonly logger?: FastifyServerOptions["logger"];
 }
 
@@ -117,6 +120,13 @@ export async function createApi(
     max: 300,
     timeWindow: "1 minute",
   });
+  if (options.auth !== undefined) {
+    await api.register(cookie);
+    registerAuthRoutes(api, {
+      ...options.auth,
+      allowedOrigin,
+    });
+  }
 
   api.addHook("onRequest", async (request, reply) => {
     request.correlationId =

@@ -95,6 +95,7 @@ describe("parseServerConfig", () => {
     const workerConfig = loadWorkerServerConfig(withoutSession);
     expect(workerConfig.WORKER_DATABASE_URL).toBeDefined();
     expect("SESSION_SECRET" in workerConfig).toBe(false);
+    expect("SESSION_TTL_SECONDS" in workerConfig).toBe(false);
     expect("DATABASE_URL" in workerConfig).toBe(false);
     expect(() => loadApiServerConfig(withoutSession)).toThrow("SESSION_SECRET");
   });

@@ -13,11 +13,13 @@ of provider approval.
   composite tenant keys and fail-closed RLS policies.
 - Implemented foundation: Task 4.1 outbox claims, stable ID-only BullMQ jobs, bounded
   failures/dead-letter state, lease recovery and graceful worker shutdown.
+- Implemented and unit/API-tested: Task 2.2 Argon2id login, opaque server-side sessions,
+  CSRF origin checks, append-only auth events and deny-by-default workspace RBAC.
 - Still requires a Docker-capable environment: migration from an empty PostgreSQL
-  database, negative RLS integration tests, Redis publication/reclaim integration and
-  MinIO readiness. These are not reported as complete.
-- Next vertical work: Task 2.2 authentication/workspace authorization, then the
-  storage/content/publishing path needed by Task 4.2.
+  database, auth/session and negative RLS integration tests, Redis publication/reclaim
+  integration and MinIO readiness. These are not reported as complete.
+- Next vertical work: secure demo seed/bootstrap followed by the storage/content/
+  publishing path needed by Task 4.2; live OAuth remains gated by provider credentials.
 
 ## Release gates
 

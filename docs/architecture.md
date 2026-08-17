@@ -29,6 +29,7 @@ platform-youtube ──► platform-core ──► shared
 platform-meta ─────► platform-core ──► shared
 platform-mock ─────► platform-core ──► shared
 provider adapters ─► ai-core ────────► shared
+api ───────────────► auth ───────────► shared
 ```
 
 Cycles are prohibited. UI DTOs are not database rows. Provider payloads do not cross
@@ -94,6 +95,7 @@ apps/
   worker/
 packages/
   ai-core/
+  auth/
   config/
   database/
   media/
@@ -131,3 +133,4 @@ packages are avoided.
 - [ADR 0002 — PostgreSQL outbox with BullMQ](decisions/0002-postgresql-outbox-bullmq.md)
 - [ADR 0003 — SSE for MVP realtime](decisions/0003-sse-realtime.md)
 - [ADR 0004 — Capability descriptors](decisions/0004-capability-descriptors.md)
+- [ADR 0005 — Server-side sessions and Argon2id](decisions/0005-server-side-sessions-argon2id.md)

@@ -6,6 +6,7 @@ import type { ApiServerConfig } from "@social-man/config";
 import type { ReadinessProbe } from "./readiness.js";
 
 export interface InfrastructureProbes {
+  readonly database: Pool;
   readonly probes: readonly ReadinessProbe[];
   close(): Promise<void>;
 }
@@ -71,6 +72,7 @@ export function createInfrastructureProbes(
   ];
 
   return {
+    database: postgres,
     probes,
     close: async () => {
       await postgres.end();

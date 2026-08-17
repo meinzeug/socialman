@@ -8,10 +8,10 @@ Social MAN is a planned social-media operations platform built around four princ
 - **One dashboard → complete control**
 
 The repository contains the architecture baseline, strict domain/provider contracts,
-the initial tenant-aware PostgreSQL schema, a hardened Fastify operational shell and a
-durable outbox dispatcher foundation. Platform differences are intentionally represented
-through capability-aware adapters; Social MAN never simulates unavailable APIs through
-scraping.
+the initial tenant-aware PostgreSQL schema, a hardened Fastify API with server-side
+authentication/RBAC and a durable outbox dispatcher foundation. Platform differences
+are intentionally represented through capability-aware adapters; Social MAN never
+simulates unavailable APIs through scraping.
 
 ## Current scope
 
@@ -52,7 +52,7 @@ No real social-media credentials are required for the mock-based foundation.
 
 ## Status
 
-This project is still in the foundation phase; authentication, application endpoints,
-the web UI and queue consumers are not implemented yet. A passing mock does **not**
-imply that a real platform integration has been approved or credential-tested. Live
-integration status and prerequisites are tracked in `docs/platform-capabilities.md`.
+This project is still in the foundation phase; demo seed data, business endpoints, the
+web UI and queue consumers are not implemented yet. A passing mock does **not** imply
+that a real platform integration has been approved or credential-tested. Live integration
+status and prerequisites are tracked in `docs/platform-capabilities.md`.

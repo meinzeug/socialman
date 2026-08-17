@@ -36,6 +36,20 @@ API and worker configuration loaders remove credentials that belong exclusively 
 other process. Local PostgreSQL uses separate owner, `NOBYPASSRLS` API and cross-tenant
 worker roles. The owner URL is used by migration tooling only.
 
+## Implemented session boundary
+
+Local passwords are hashed with Argon2id (64 MiB, three iterations, one lane). Unknown
+users are checked against a startup-generated dummy hash and all credential failures use
+one public error. Login has a separate rate budget and a 1 KiB password input ceiling.
+
+Sessions are 256-bit random opaque values. Only an HMAC-SHA-256 token digest is stored;
+logout and account disablement therefore take effect server-side without waiting for a
+signed client token to expire. Production cookies use the `__Host-` prefix plus
+`Secure`, `HttpOnly`, `SameSite=Lax` and path `/`. Login/logout require an exact Origin
+match, responses are non-cacheable, and audit events retain only HMAC fingerprints of
+IP/user agent. Workspace roles are loaded from active membership records on each
+authorization boundary and are not trusted from browser state.
+
 ## Webhook boundary
 
 Each platform route has a small raw-body limit and provider-specific verifier. JSON
