@@ -172,11 +172,17 @@ Workspace deletion is a state machine and deletion ledger, not one large synchro
 cascade. Foreign-key cascades are limited to safe dependent configuration; audit and
 external cleanup require explicit jobs.
 
-At this milestone, Prisma schema validation and migration/RLS source invariants pass.
-An actual empty-database migration and cross-role RLS test could not be executed on the
-development host because Docker was unavailable and no isolated PostgreSQL credentials
-were provided. Run `npm run db:migrate:deploy` against the Compose database, then execute
-the integration suite once that environment is available.
+At this milestone, Prisma validation and migration/RLS source invariants pass. All four
+migrations were also applied to a disposable empty PostgreSQL 16 cluster. The demo seed
+was executed twice without duplicates; the API role saw zero tenant rows without
+context, three brands with the correct workspace context and zero with a different
+workspace. Real login/session/logout persisted one success and one logout event. The
+target PostgreSQL 17 Compose image remains to be exercised when Docker/CI is available.
+
+`npm run db:seed` is explicit demo-only bootstrap. It requires `DEMO_MODE=true`, refuses
+`NODE_ENV=production`, uses `DATABASE_MIGRATION_URL`, stores an Argon2id password hash
+and never creates real provider credentials. Its deterministic records are upserted so
+reruns are safe.
 
 ## Backup and retention
 

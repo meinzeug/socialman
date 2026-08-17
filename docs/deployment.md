@@ -10,12 +10,16 @@ cp .env.example .env
 npm install
 docker compose up -d
 npm run db:migrate:deploy
+npm run db:seed
 npm run check
 ```
 
 The current Compose baseline starts PostgreSQL, Redis and MinIO. PostgreSQL initialization
 creates distinct migration-owner, RLS-constrained API and narrowly privileged
 cross-workspace worker roles. Role initialization only runs on a fresh database volume.
+The idempotent demo seed requires `DEMO_MODE=true`, refuses production and creates one
+owner/workspace, three brands, six Mock accounts, twenty posts, two hundred comments,
+analytics and twenty-five human-review moderation items.
 
 The API and outbox worker are real host processes, but application containers and the web
 app are not present yet. After `npm run build`, start them separately with:
@@ -26,11 +30,12 @@ node --env-file=.env apps/worker/dist/server.js
 ```
 
 At the 2026-08-17 implementation host, Node.js and FFmpeg were available, but the Docker
-CLI was not installed. Consequently Compose startup, the empty-database migration and
-live PostgreSQL/Redis/MinIO integration were not executable there. The built API was
-smoke-tested with unavailable dependencies: `/health` stayed `200`, `/ready` returned a
-sanitized `503`. The worker was smoke-tested for sanitized failure logs, exponential
-poll backoff and graceful shutdown. Live infrastructure tests remain release blockers.
+CLI was not installed. A disposable isolated PostgreSQL 16 cluster was therefore used
+to apply all migrations, run the seed twice, verify fail-closed/correct/wrong-workspace
+RLS behavior and execute real login/session/logout queries through `socialman_app`.
+The target PostgreSQL 17 Compose image, Redis and MinIO still require Docker/CI testing.
+With those dependencies unavailable, `/health` stayed `200`, `/ready` returned a
+sanitized `503`; the worker showed sanitized exponential backoff and graceful shutdown.
 
 ## Production topology
 

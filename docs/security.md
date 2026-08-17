@@ -50,6 +50,10 @@ match, responses are non-cacheable, and audit events retain only HMAC fingerprin
 IP/user agent. Workspace roles are loaded from active membership records on each
 authorization boundary and are not trusted from browser state.
 
+The demo bootstrap is a separate command, requires `DEMO_MODE=true`, refuses production
+and connects only through `DATABASE_MIGRATION_URL`. Its documented local password is a
+development fixture, never a production fallback; no real provider credential is seeded.
+
 ## Webhook boundary
 
 Each platform route has a small raw-body limit and provider-specific verifier. JSON

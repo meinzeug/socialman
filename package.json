@@ -19,6 +19,7 @@
     "clean": "tsc -b --clean && npm run clean --workspaces --if-present",
     "db:format": "npm run db:format --workspace @social-man/database",
     "db:migrate:deploy": "npm run db:migrate:deploy --workspace @social-man/database",
+    "db:seed": "npm run db:seed --workspace @social-man/database",
     "db:validate": "npm run db:validate --workspace @social-man/database",
     "format": "prettier --write \"**/*.{ts,json,yml,yaml}\"",
     "format:check": "prettier --check \"**/*.{ts,json,yml,yaml}\"",

@@ -1,6 +1,9 @@
-import "dotenv/config";
+import { resolve } from "node:path";
 
+import { config as loadDotenv } from "dotenv";
 import { defineConfig } from "prisma/config";
+
+loadDotenv({ path: resolve(import.meta.dirname, "../../.env"), quiet: true });
 
 const validationOnlyDatabaseUrl =
   "postgresql://socialman_owner:socialman_dev_owner_password@localhost:5432/socialman";

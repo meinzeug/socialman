@@ -15,11 +15,13 @@ of provider approval.
   failures/dead-letter state, lease recovery and graceful worker shutdown.
 - Implemented and unit/API-tested: Task 2.2 Argon2id login, opaque server-side sessions,
   CSRF origin checks, append-only auth events and deny-by-default workspace RBAC.
-- Still requires a Docker-capable environment: migration from an empty PostgreSQL
-  database, auth/session and negative RLS integration tests, Redis publication/reclaim
-  integration and MinIO readiness. These are not reported as complete.
-- Next vertical work: secure demo seed/bootstrap followed by the storage/content/
-  publishing path needed by Task 4.2; live OAuth remains gated by provider credentials.
+- Implemented and tested against disposable PostgreSQL: production-blocked, idempotent
+  demo seed with 3 brands, 6 Mock accounts, 20 posts, 200 comments, analytics and a
+  human-review moderation queue; real login/session/logout and negative RLS checks pass.
+- Still requires Docker/CI: target PostgreSQL 17, Redis publication/reclaim integration,
+  MinIO readiness and Compose validation. These are not reported as complete.
+- Next vertical work: the storage/content/publishing path needed by Task 4.2; live OAuth
+  remains gated by provider credentials and review access.
 
 ## Release gates
 

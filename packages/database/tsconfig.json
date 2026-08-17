@@ -7,5 +7,6 @@
     "tsBuildInfoFile": "tsconfig.tsbuildinfo"
   },
   "exclude": ["src/**/*.test.ts"],
-  "include": ["prisma.config.ts", "src/**/*.ts"]
+  "include": ["prisma.config.ts", "src/**/*.ts"],
+  "references": [{ "path": "../auth" }, { "path": "../platform-core" }]
 }

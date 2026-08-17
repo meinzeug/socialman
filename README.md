@@ -38,8 +38,10 @@ npm run check
 
 Infrastructure can be started with `docker compose up -d` once Docker is installed.
 On a fresh PostgreSQL volume, apply the committed migrations with
-`npm run db:migrate:deploy`. The local database bootstrap creates separate owner, API
-and cross-workspace worker roles; application traffic never uses the owner role.
+`npm run db:migrate:deploy`, then create the credential-free fixture with
+`npm run db:seed`. The local database bootstrap creates separate owner, API and
+cross-workspace worker roles; application traffic never uses the owner role. Demo login
+defaults are documented in `.env.example` and are rejected in production mode.
 
 The built operational processes can then be started in separate terminals:
 
@@ -52,7 +54,8 @@ No real social-media credentials are required for the mock-based foundation.
 
 ## Status
 
-This project is still in the foundation phase; demo seed data, business endpoints, the
-web UI and queue consumers are not implemented yet. A passing mock does **not** imply
-that a real platform integration has been approved or credential-tested. Live integration
-status and prerequisites are tracked in `docs/platform-capabilities.md`.
+This project is still in the foundation phase; business endpoints, the web UI and queue
+consumers are not implemented yet. Demo data is available, but a passing mock does
+**not** imply that a real platform integration has been approved or credential-tested.
+Live integration status and prerequisites are tracked in
+`docs/platform-capabilities.md`.
