@@ -11,14 +11,19 @@
     "apps/*",
     "packages/*"
   ],
+  "overrides": {
+    "deepmerge-ts": "8.0.1"
+  },
   "scripts": {
     "build": "tsc -b --pretty false",
     "clean": "tsc -b --clean && npm run clean --workspaces --if-present",
     "db:format": "npm run db:format --workspace @social-man/database",
+    "db:migrate:deploy": "npm run db:migrate:deploy --workspace @social-man/database",
     "db:validate": "npm run db:validate --workspace @social-man/database",
     "format": "prettier --write \"**/*.{ts,json,yml,yaml}\"",
     "format:check": "prettier --check \"**/*.{ts,json,yml,yaml}\"",
     "lint": "eslint .",
+    "pretest": "npm run build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit --pretty false -p tsconfig.check.json",
     "check": "npm run format:check && npm run lint && npm run typecheck && npm run test && npm run db:validate"
@@ -26,6 +31,7 @@
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@types/node": "22.20.1",
+    "deepmerge-ts": "8.0.1",
     "eslint": "10.0.1",
     "prettier": "3.9.6",
     "typescript": "6.0.3",

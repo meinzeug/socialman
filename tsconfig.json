@@ -1,10 +1,13 @@
 {
   "files": [],
   "references": [
+    { "path": "./apps/api" },
+    { "path": "./apps/worker" },
     { "path": "./packages/shared" },
     { "path": "./packages/config" },
     { "path": "./packages/platform-core" },
     { "path": "./packages/platform-mock" },
+    { "path": "./packages/queue" },
     { "path": "./packages/ai-core" },
     { "path": "./packages/database" }
   ]

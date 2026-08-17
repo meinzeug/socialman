@@ -1,10 +1,23 @@
 # Social MAN — Implementation Plan
 
-Status: 2026-08-15  
+Status: 2026-08-17
 Execution rule: every task is merged only with implementation, relevant tests,
 successful typecheck/lint and updated documentation. Live-provider completion requires
 approved credentials and recorded contract-test evidence; mock success is not evidence
 of provider approval.
+
+## Execution status
+
+- Completed and verified locally: Tasks 1.1, 1.3, 1.4, 1.6 and the Task 2.1 API shell.
+- Implemented with source-level verification: the Task 1.5 initial schema/migrations,
+  composite tenant keys and fail-closed RLS policies.
+- Implemented foundation: Task 4.1 outbox claims, stable ID-only BullMQ jobs, bounded
+  failures/dead-letter state, lease recovery and graceful worker shutdown.
+- Still requires a Docker-capable environment: migration from an empty PostgreSQL
+  database, negative RLS integration tests, Redis publication/reclaim integration and
+  MinIO readiness. These are not reported as complete.
+- Next vertical work: Task 2.2 authentication/workspace authorization, then the
+  storage/content/publishing path needed by Task 4.2.
 
 ## Release gates
 

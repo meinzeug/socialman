@@ -6,5 +6,10 @@
     "declarationMap": false,
     "noEmit": true
   },
-  "include": ["packages/*/src/**/*.ts", "packages/database/prisma.config.ts"]
+  "include": [
+    "apps/*/src/**/*.ts",
+    "packages/*/src/**/*.ts",
+    "packages/database/prisma.config.ts",
+    "vitest.config.ts"
+  ]
 }

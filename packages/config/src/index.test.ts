@@ -1,12 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import { parseServerConfig } from "./index.js";
+import {
+  loadApiServerConfig,
+  loadWorkerServerConfig,
+  parseServerConfig,
+} from "./index.js";
 
 const validEnvironment = {
   NODE_ENV: "test",
   DATABASE_URL: "postgresql://user:password@localhost:5432/socialman",
+  WORKER_DATABASE_URL: "postgresql://user:password@localhost:5432/socialman",
   REDIS_URL: "redis://localhost:6379",
   S3_ENDPOINT: "http://localhost:9000",
+  S3_HEALTH_URL: "http://localhost:9000/minio/health/ready",
   S3_REGION: "us-east-1",
   S3_BUCKET: "social-man-test",
   S3_ACCESS_KEY: "socialman",
@@ -29,7 +35,7 @@ describe("parseServerConfig", () => {
     expect(config.ENABLE_AI_AUTOMOD).toBe(false);
   });
 
-  it("does not permit unknown values that can hide misspelled secrets", () => {
+  it("does not permit unknown values in explicitly parsed configuration", () => {
     expect(() =>
       parseServerConfig({ ...validEnvironment, DATABSE_URL: "typo" }),
     ).toThrow();
@@ -39,5 +45,70 @@ describe("parseServerConfig", () => {
     expect(() =>
       parseServerConfig({ ...validEnvironment, SESSION_SECRET: "short" }),
     ).toThrow();
+  });
+
+  it("allows encrypted Redis URLs and rejects unrelated protocols", () => {
+    expect(
+      parseServerConfig({
+        ...validEnvironment,
+        REDIS_URL: "rediss://redis.test:6380",
+      }).REDIS_URL,
+    ).toBe("rediss://redis.test:6380");
+    expect(() =>
+      parseServerConfig({
+        ...validEnvironment,
+        REDIS_URL: "https://redis.test",
+      }),
+    ).toThrow();
+  });
+
+  it("reports invalid field names without including secret values", () => {
+    try {
+      parseServerConfig({
+        ...validEnvironment,
+        SESSION_SECRET: "this-secret-must-never-appear-in-errors",
+        TOKEN_ENCRYPTION_KEY: "short",
+      });
+      throw new Error("Expected configuration parsing to fail");
+    } catch (error) {
+      expect(error).toBeInstanceOf(Error);
+      expect(String(error)).toContain("TOKEN_ENCRYPTION_KEY");
+      expect(String(error)).not.toContain("this-secret-must-never-appear");
+    }
+  });
+
+  it("requires process-specific credentials only in the process that uses them", () => {
+    const withoutWorkerDatabase = { ...validEnvironment } as Record<
+      string,
+      string
+    >;
+    delete withoutWorkerDatabase["WORKER_DATABASE_URL"];
+    const apiConfig = loadApiServerConfig(withoutWorkerDatabase);
+    expect(apiConfig.SESSION_SECRET).toBeDefined();
+    expect("WORKER_DATABASE_URL" in apiConfig).toBe(false);
+    expect(() => loadWorkerServerConfig(withoutWorkerDatabase)).toThrow(
+      "WORKER_DATABASE_URL",
+    );
+
+    const withoutSession = { ...validEnvironment } as Record<string, string>;
+    delete withoutSession["SESSION_SECRET"];
+    const workerConfig = loadWorkerServerConfig(withoutSession);
+    expect(workerConfig.WORKER_DATABASE_URL).toBeDefined();
+    expect("SESSION_SECRET" in workerConfig).toBe(false);
+    expect("DATABASE_URL" in workerConfig).toBe(false);
+    expect(() => loadApiServerConfig(withoutSession)).toThrow("SESSION_SECRET");
+  });
+
+  it("rejects development placeholders and malformed encryption keys in production", () => {
+    expect(() =>
+      parseServerConfig({ ...validEnvironment, NODE_ENV: "production" }),
+    ).toThrow();
+    const production = parseServerConfig({
+      ...validEnvironment,
+      NODE_ENV: "production",
+      SESSION_SECRET: "s".repeat(64),
+      TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
+    });
+    expect(production.NODE_ENV).toBe("production");
   });
 });

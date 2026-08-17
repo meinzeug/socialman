@@ -1,0 +1,43 @@
+import { loadApiServerConfig } from "@social-man/config";
+
+import { createApi } from "./app.js";
+import { createInfrastructureProbes } from "./infrastructure-probes.js";
+
+const config = loadApiServerConfig();
+const infrastructure = createInfrastructureProbes(config);
+const api = await createApi({
+  config: {
+    appBaseUrl: config.APP_BASE_URL,
+    logLevel: config.LOG_LEVEL,
+    readinessTimeoutMs: config.READINESS_TIMEOUT_MS,
+    trustProxy: config.TRUST_PROXY,
+  },
+  readinessProbes: infrastructure.probes,
+});
+
+api.addHook("onClose", async () => {
+  await infrastructure.close();
+});
+
+const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
+  api.log.info({ signal }, "Graceful shutdown requested");
+  await api.close();
+};
+
+process.once("SIGINT", () => {
+  void shutdown("SIGINT");
+});
+process.once("SIGTERM", () => {
+  void shutdown("SIGTERM");
+});
+
+try {
+  await api.listen({ host: config.API_HOST, port: config.API_PORT });
+} catch (error) {
+  api.log.fatal(
+    { errorName: error instanceof Error ? error.name : "UnknownError" },
+    "API startup failed",
+  );
+  await infrastructure.close();
+  process.exitCode = 1;
+}

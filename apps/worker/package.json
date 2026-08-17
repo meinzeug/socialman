@@ -1,0 +1,24 @@
+{
+  "name": "@social-man/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -b",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "dev": "tsx watch src/server.ts",
+    "start": "node dist/server.js",
+    "typecheck": "tsc --noEmit --pretty false -p tsconfig.json"
+  },
+  "dependencies": {
+    "@social-man/config": "0.1.0",
+    "@social-man/queue": "0.1.0",
+    "bullmq": "6.1.1",
+    "pg": "8.23.0",
+    "pino": "10.3.1"
+  },
+  "devDependencies": {
+    "@types/pg": "8.21.0",
+    "tsx": "4.23.12"
+  }
+}

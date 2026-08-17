@@ -66,6 +66,19 @@ Backoff uses full jitter with configuration per adapter/operation, a hard attemp
 elapsed-time limit, and a dead-letter record after exhaustion. Manual retry appends an
 attempt and preserves all evidence.
 
+## Implemented outbox foundation
+
+The current dispatcher atomically claims eligible rows with `FOR UPDATE SKIP LOCKED`,
+recovers expired claims and compares lease ownership on every result write. It publishes
+only a validated `{ outboxEventId }` envelope to BullMQ with the event UUID as stable job
+ID. Business retry accounting remains in PostgreSQL; exhausted events move to
+`DEAD_LETTER` instead of looping forever. Shutdown stops new claims but finishes a
+claimed batch so leases are not abandoned halfway through publication.
+
+This is infrastructure, not a completed publishing workflow. PostgreSQL/Redis crash-window
+integration tests and the consumers that load aggregate state from an outbox ID are the
+remaining Task 4.1/4.2 work.
+
 ## Scheduling
 
 The requested local date/time, IANA timezone and calculated UTC instant are stored.

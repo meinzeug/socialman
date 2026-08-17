@@ -9,17 +9,28 @@ future media-worker tasks.
 cp .env.example .env
 npm install
 docker compose up -d
+npm run db:migrate:deploy
 npm run check
 ```
 
-The current Compose baseline starts PostgreSQL, Redis and MinIO. Application containers
-are introduced with their owning implementation tasks; the current repository does not
-pretend that placeholder web/API/worker services exist.
+The current Compose baseline starts PostgreSQL, Redis and MinIO. PostgreSQL initialization
+creates distinct migration-owner, RLS-constrained API and narrowly privileged
+cross-workspace worker roles. Role initialization only runs on a fresh database volume.
 
-At the 2026-08-15 audit host, Node.js 22.23.1 and FFmpeg 6.1.1 were available, but the
-Docker CLI was not installed. Consequently Compose syntax/image startup and live
-PostgreSQL/Redis/MinIO integration were not executable on that host. They must be tested
-in CI or on a Docker-capable developer machine before Task 1.2 is complete.
+The API and outbox worker are real host processes, but application containers and the web
+app are not present yet. After `npm run build`, start them separately with:
+
+```bash
+node --env-file=.env apps/api/dist/server.js
+node --env-file=.env apps/worker/dist/server.js
+```
+
+At the 2026-08-17 implementation host, Node.js and FFmpeg were available, but the Docker
+CLI was not installed. Consequently Compose startup, the empty-database migration and
+live PostgreSQL/Redis/MinIO integration were not executable there. The built API was
+smoke-tested with unavailable dependencies: `/health` stayed `200`, `/ready` returned a
+sanitized `503`. The worker was smoke-tested for sanitized failure logs, exponential
+poll backoff and graceful shutdown. Live infrastructure tests remain release blockers.
 
 ## Production topology
 

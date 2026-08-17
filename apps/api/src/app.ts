@@ -1,0 +1,221 @@
+import { randomUUID } from "node:crypto";
+
+import cors from "@fastify/cors";
+import helmet from "@fastify/helmet";
+import rateLimit from "@fastify/rate-limit";
+import Fastify, {
+  type FastifyInstance,
+  type FastifyRequest,
+  type FastifyServerOptions,
+  LogController,
+} from "fastify";
+
+import { DomainError } from "@social-man/shared";
+
+import { checkReadiness, type ReadinessProbe } from "./readiness.js";
+
+declare module "fastify" {
+  interface FastifyRequest {
+    correlationId: string;
+  }
+}
+
+const SAFE_REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/u;
+
+export interface ApiConfig {
+  readonly appBaseUrl: string;
+  readonly logLevel: "fatal" | "error" | "warn" | "info" | "debug" | "trace";
+  readonly readinessTimeoutMs: number;
+  readonly trustProxy: boolean;
+}
+
+export interface CreateApiOptions {
+  readonly config: ApiConfig;
+  readonly readinessProbes: readonly ReadinessProbe[];
+  readonly logger?: FastifyServerOptions["logger"];
+}
+
+function safeHeaderValue(
+  value: string | readonly string[] | undefined,
+): string | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  const candidate = typeof value === "string" ? value : value[0];
+  return candidate !== undefined && SAFE_REQUEST_ID.test(candidate)
+    ? candidate
+    : undefined;
+}
+
+function publicStatus(error: DomainError): number {
+  switch (error.category) {
+    case "AUTH_ERROR":
+    case "TOKEN_EXPIRED":
+      return 401;
+    case "PERMISSION_ERROR":
+      return 403;
+    case "VALIDATION_ERROR":
+      return 400;
+    case "MEDIA_ERROR":
+      return 422;
+    case "RATE_LIMIT":
+      return 429;
+    case "NETWORK_ERROR":
+    case "OUTCOME_UNKNOWN":
+    case "PLATFORM_ERROR":
+      return 502;
+    case "UNKNOWN_ERROR":
+      return 500;
+  }
+}
+
+function requestIdFrom(request: FastifyRequest): string {
+  return request.id;
+}
+
+export async function createApi(
+  options: CreateApiOptions,
+): Promise<FastifyInstance> {
+  const allowedOrigin = new URL(options.config.appBaseUrl).origin;
+  const logger = options.logger ?? {
+    level: options.config.logLevel,
+    redact: {
+      censor: "[REDACTED]",
+      paths: [
+        "req.headers.authorization",
+        "req.headers.cookie",
+        "req.headers.x-api-key",
+        "request.headers.authorization",
+        "request.headers.cookie",
+        "*.accessToken",
+        "*.refreshToken",
+        "*.secret",
+        "*.password",
+      ],
+    },
+  };
+  const api = Fastify({
+    bodyLimit: 1_048_576,
+    genReqId: (request) =>
+      safeHeaderValue(request.headers["x-request-id"]) ?? randomUUID(),
+    logController: new LogController({ disableRequestLogging: true }),
+    logger,
+    trustProxy: options.config.trustProxy,
+  });
+
+  await api.register(helmet, {
+    contentSecurityPolicy: false,
+  });
+  await api.register(cors, {
+    credentials: true,
+    methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    origin: (origin, callback) => {
+      callback(null, origin === undefined || origin === allowedOrigin);
+    },
+  });
+  await api.register(rateLimit, {
+    max: 300,
+    timeWindow: "1 minute",
+  });
+
+  api.addHook("onRequest", async (request, reply) => {
+    request.correlationId =
+      safeHeaderValue(request.headers["x-correlation-id"]) ??
+      requestIdFrom(request);
+    void reply.header("x-request-id", requestIdFrom(request));
+    void reply.header("x-correlation-id", request.correlationId);
+  });
+
+  api.addHook("onResponse", async (request, reply) => {
+    request.log.info({
+      correlationId: request.correlationId,
+      method: request.method,
+      requestId: requestIdFrom(request),
+      route: request.routeOptions.url,
+      statusCode: reply.statusCode,
+    });
+  });
+
+  api.get("/health", () => ({
+    service: "social-man-api",
+    status: "ok",
+    timestamp: new Date().toISOString(),
+  }));
+
+  api.get("/ready", async (_request, reply) => {
+    const readiness = await checkReadiness(
+      options.readinessProbes,
+      options.config.readinessTimeoutMs,
+    );
+    void reply.code(readiness.ready ? 200 : 503);
+    return {
+      checks: readiness.checks,
+      status: readiness.ready ? "ready" : "not_ready",
+      timestamp: new Date().toISOString(),
+    };
+  });
+
+  api.setNotFoundHandler(async (request, reply) => {
+    void reply.code(404);
+    return {
+      error: {
+        code: "NOT_FOUND",
+        message: "Resource not found",
+        requestId: requestIdFrom(request),
+        retryable: false,
+      },
+    };
+  });
+
+  api.setErrorHandler(async (error, request, reply) => {
+    if (error instanceof DomainError) {
+      request.log.warn({
+        category: error.category,
+        correlationId: request.correlationId,
+        requestId: requestIdFrom(request),
+        retryable: error.retryable,
+      });
+      void reply.code(publicStatus(error));
+      return reply.send({
+        error: {
+          code: error.category,
+          message: error.message,
+          requestId: requestIdFrom(request),
+          retryable: error.retryable,
+        },
+      });
+    }
+
+    const validationError =
+      typeof error === "object" &&
+      error !== null &&
+      "validation" in error &&
+      error.validation !== undefined;
+    const errorCode =
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      typeof error.code === "string"
+        ? error.code
+        : undefined;
+    request.log.error({
+      correlationId: request.correlationId,
+      errorCode,
+      errorName: error instanceof Error ? error.name : "UnknownError",
+      requestId: requestIdFrom(request),
+    });
+    void reply.code(validationError ? 400 : 500);
+    return reply.send({
+      error: {
+        code: validationError ? "VALIDATION_ERROR" : "UNKNOWN_ERROR",
+        message: validationError
+          ? "Request validation failed"
+          : "Internal server error",
+        requestId: requestIdFrom(request),
+        retryable: false,
+      },
+    });
+  });
+
+  return api;
+}

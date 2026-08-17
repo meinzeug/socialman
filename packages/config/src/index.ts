@@ -1,8 +1,49 @@
 import { z } from "zod";
 
+export const SERVER_CONFIG_KEYS = [
+  "NODE_ENV",
+  "LOG_LEVEL",
+  "DATABASE_URL",
+  "WORKER_DATABASE_URL",
+  "REDIS_URL",
+  "S3_ENDPOINT",
+  "S3_HEALTH_URL",
+  "S3_REGION",
+  "S3_BUCKET",
+  "S3_ACCESS_KEY",
+  "S3_SECRET_KEY",
+  "S3_FORCE_PATH_STYLE",
+  "APP_BASE_URL",
+  "API_BASE_URL",
+  "API_HOST",
+  "API_PORT",
+  "READINESS_TIMEOUT_MS",
+  "TRUST_PROXY",
+  "OUTBOX_POLL_INTERVAL_MS",
+  "OUTBOX_BATCH_SIZE",
+  "OUTBOX_CLAIM_TTL_MS",
+  "OUTBOX_MAX_ATTEMPTS",
+  "BULLMQ_PREFIX",
+  "SESSION_SECRET",
+  "TOKEN_ENCRYPTION_KEY",
+  "DEMO_MODE",
+  "ENABLE_YOUTUBE",
+  "ENABLE_META",
+  "ENABLE_TIKTOK",
+  "ENABLE_AI_AUTOMOD",
+] as const;
+
 const booleanString = z
   .enum(["true", "false"])
   .transform((value) => value === "true");
+
+const redisUrl = z.url().refine(
+  (value) => {
+    const protocol = new URL(value).protocol;
+    return protocol === "redis:" || protocol === "rediss:";
+  },
+  { message: "Must use redis:// or rediss://" },
+);
 
 const baseConfigSchema = z
   .object({
@@ -12,9 +53,11 @@ const baseConfigSchema = z
     LOG_LEVEL: z
       .enum(["fatal", "error", "warn", "info", "debug", "trace"])
       .default("info"),
-    DATABASE_URL: z.url().startsWith("postgresql://"),
-    REDIS_URL: z.url().startsWith("redis://"),
+    DATABASE_URL: z.url().startsWith("postgresql://").optional(),
+    WORKER_DATABASE_URL: z.url().startsWith("postgresql://").optional(),
+    REDIS_URL: redisUrl,
     S3_ENDPOINT: z.url(),
+    S3_HEALTH_URL: z.url(),
     S3_REGION: z.string().min(1),
     S3_BUCKET: z.string().min(3).max(63),
     S3_ACCESS_KEY: z.string().min(1),
@@ -22,7 +65,34 @@ const baseConfigSchema = z
     S3_FORCE_PATH_STYLE: booleanString.default(true),
     APP_BASE_URL: z.url(),
     API_BASE_URL: z.url(),
-    SESSION_SECRET: z.string().min(32),
+    API_HOST: z.string().min(1).default("127.0.0.1"),
+    API_PORT: z.coerce.number().int().min(1).max(65_535).default(3_001),
+    READINESS_TIMEOUT_MS: z.coerce
+      .number()
+      .int()
+      .min(100)
+      .max(30_000)
+      .default(1_500),
+    TRUST_PROXY: booleanString.default(false),
+    OUTBOX_POLL_INTERVAL_MS: z.coerce
+      .number()
+      .int()
+      .min(100)
+      .max(60_000)
+      .default(1_000),
+    OUTBOX_BATCH_SIZE: z.coerce.number().int().min(1).max(500).default(50),
+    OUTBOX_CLAIM_TTL_MS: z.coerce
+      .number()
+      .int()
+      .min(1_000)
+      .max(600_000)
+      .default(30_000),
+    OUTBOX_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(100).default(10),
+    BULLMQ_PREFIX: z
+      .string()
+      .regex(/^[A-Za-z0-9:_-]{1,80}$/u)
+      .default("social-man"),
+    SESSION_SECRET: z.string().min(32).optional(),
     TOKEN_ENCRYPTION_KEY: z.string().min(32),
     DEMO_MODE: booleanString.default(false),
     ENABLE_YOUTUBE: booleanString.default(false),
@@ -30,12 +100,131 @@ const baseConfigSchema = z
     ENABLE_TIKTOK: booleanString.default(false),
     ENABLE_AI_AUTOMOD: booleanString.default(false),
   })
-  .strict();
+  .strict()
+  .superRefine((config, context) => {
+    if (config.NODE_ENV !== "production") {
+      return;
+    }
+    if (
+      config.SESSION_SECRET !== undefined &&
+      (config.SESSION_SECRET.length < 64 ||
+        config.SESSION_SECRET.startsWith("replace-"))
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["SESSION_SECRET"],
+        message: "Production session secret is not strong enough",
+      });
+    }
+    const decodedEncryptionKey = Buffer.from(
+      config.TOKEN_ENCRYPTION_KEY,
+      "base64",
+    );
+    const canonicalEncryptionKey = decodedEncryptionKey.toString("base64");
+    if (
+      decodedEncryptionKey.length !== 32 ||
+      canonicalEncryptionKey !== config.TOKEN_ENCRYPTION_KEY
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["TOKEN_ENCRYPTION_KEY"],
+        message:
+          "Production token key must be canonical base64 for exactly 32 bytes",
+      });
+    }
+    if (config.DEMO_MODE) {
+      context.addIssue({
+        code: "custom",
+        path: ["DEMO_MODE"],
+        message: "Production demo mode is disabled",
+      });
+    }
+  });
 
 export type ServerConfig = z.output<typeof baseConfigSchema>;
+export type ApiServerConfig = Omit<ServerConfig, "WORKER_DATABASE_URL"> & {
+  readonly DATABASE_URL: string;
+  readonly SESSION_SECRET: string;
+};
+export type WorkerServerConfig = Omit<
+  ServerConfig,
+  "DATABASE_URL" | "SESSION_SECRET"
+> & {
+  readonly WORKER_DATABASE_URL: string;
+};
+
+export class ConfigurationError extends Error {
+  public readonly fields: readonly string[];
+
+  public constructor(fields: readonly string[]) {
+    super(`Invalid server configuration: ${fields.join(", ")}`);
+    this.name = "ConfigurationError";
+    this.fields = fields;
+  }
+}
 
 export function parseServerConfig(
   environment: Readonly<Record<string, string | undefined>>,
 ): ServerConfig {
-  return baseConfigSchema.parse(environment);
+  const result = baseConfigSchema.safeParse(environment);
+  if (!result.success) {
+    const fields = [
+      ...new Set(
+        result.error.issues.map((issue) =>
+          issue.path.length === 0 ? "environment" : issue.path.join("."),
+        ),
+      ),
+    ].sort();
+    throw new ConfigurationError(fields);
+  }
+  return result.data;
+}
+
+export function loadServerConfig(
+  environment: NodeJS.ProcessEnv = process.env,
+): ServerConfig {
+  const selectedEnvironment: Record<string, string | undefined> = {};
+  for (const key of SERVER_CONFIG_KEYS) {
+    selectedEnvironment[key] = environment[key];
+  }
+  return parseServerConfig(selectedEnvironment);
+}
+
+export function loadApiServerConfig(
+  environment: NodeJS.ProcessEnv = process.env,
+): ApiServerConfig {
+  const config = loadServerConfig(environment);
+  if (
+    config.DATABASE_URL === undefined ||
+    config.SESSION_SECRET === undefined
+  ) {
+    const missingFields = [
+      ...(config.DATABASE_URL === undefined ? ["DATABASE_URL"] : []),
+      ...(config.SESSION_SECRET === undefined ? ["SESSION_SECRET"] : []),
+    ];
+    throw new ConfigurationError(missingFields);
+  }
+  const apiConfig = { ...config };
+  delete apiConfig.WORKER_DATABASE_URL;
+  return {
+    ...apiConfig,
+    DATABASE_URL: config.DATABASE_URL,
+    SESSION_SECRET: config.SESSION_SECRET,
+  };
+}
+
+export function loadWorkerServerConfig(
+  environment: NodeJS.ProcessEnv = process.env,
+): WorkerServerConfig {
+  const config = loadServerConfig(environment);
+  if (config.WORKER_DATABASE_URL === undefined) {
+    throw new ConfigurationError(["WORKER_DATABASE_URL"]);
+  }
+  const workerConfig = { ...config };
+  delete workerConfig.DATABASE_URL;
+  delete workerConfig.SESSION_SECRET;
+  return {
+    ...workerConfig,
+    WORKER_DATABASE_URL: config.WORKER_DATABASE_URL,
+  };
 }

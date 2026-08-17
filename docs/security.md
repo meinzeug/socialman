@@ -32,6 +32,10 @@ never cached in Redis.
 Local development may load secrets from ignored `.env`; `.env.example` contains only
 non-production placeholders. Production startup rejects placeholder/weak values.
 
+API and worker configuration loaders remove credentials that belong exclusively to the
+other process. Local PostgreSQL uses separate owner, `NOBYPASSRLS` API and cross-tenant
+worker roles. The owner URL is used by migration tooling only.
+
 ## Webhook boundary
 
 Each platform route has a small raw-body limit and provider-specific verifier. JSON
@@ -61,6 +65,11 @@ authorization, cookie, secret, password, code verifier, webhook signature, signe
 and raw comment/content bodies. Provider error bodies are redacted before persistence.
 
 ## Review gates
+
+The dependency tree currently pins `deepmerge-ts` 8.0.1 through an npm override because
+the Prisma configuration dependency otherwise resolves a release with a high-severity
+advisory. Prisma schema validation, build/tests and `npm audit --omit=dev` must remain
+green until Prisma removes the need for that override.
 
 Before controlled beta: dependency/container/secret scans, tenant/IDOR tests, OAuth and
 webhook replay tests, malicious media corpus, SSRF suite, AI adversarial corpus, backup/

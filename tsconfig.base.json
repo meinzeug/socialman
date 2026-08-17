@@ -19,10 +19,12 @@
     "noPropertyAccessFromIndexSignature": true,
     "noUncheckedIndexedAccess": true,
     "paths": {
+      "@social-man/api": ["./apps/api/src/app.ts"],
       "@social-man/ai-core": ["./packages/ai-core/src/index.ts"],
       "@social-man/config": ["./packages/config/src/index.ts"],
       "@social-man/platform-core": ["./packages/platform-core/src/index.ts"],
       "@social-man/platform-mock": ["./packages/platform-mock/src/index.ts"],
+      "@social-man/queue": ["./packages/queue/src/index.ts"],
       "@social-man/shared": ["./packages/shared/src/index.ts"]
     },
     "resolveJsonModule": true,

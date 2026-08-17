@@ -7,9 +7,11 @@ Social MAN is a planned social-media operations platform built around four princ
 - **One AI layer → all accounts**
 - **One dashboard → complete control**
 
-The repository currently contains the architecture baseline and the first foundation
-packages. Platform differences are intentionally represented through capability-aware
-adapters; Social MAN never simulates unavailable APIs through scraping.
+The repository contains the architecture baseline, strict domain/provider contracts,
+the initial tenant-aware PostgreSQL schema, a hardened Fastify operational shell and a
+durable outbox dispatcher foundation. Platform differences are intentionally represented
+through capability-aware adapters; Social MAN never simulates unavailable APIs through
+scraping.
 
 ## Current scope
 
@@ -30,14 +32,27 @@ Start with:
 ```bash
 cp .env.example .env
 npm install
+npm run build
 npm run check
 ```
 
 Infrastructure can be started with `docker compose up -d` once Docker is installed.
+On a fresh PostgreSQL volume, apply the committed migrations with
+`npm run db:migrate:deploy`. The local database bootstrap creates separate owner, API
+and cross-workspace worker roles; application traffic never uses the owner role.
+
+The built operational processes can then be started in separate terminals:
+
+```bash
+node --env-file=.env apps/api/dist/server.js
+node --env-file=.env apps/worker/dist/server.js
+```
+
 No real social-media credentials are required for the mock-based foundation.
 
 ## Status
 
-This project is in the foundation phase. A passing mock does **not** imply that a
-real platform integration has been approved or credential-tested. Live integration
-status and prerequisites are tracked in `docs/platform-capabilities.md`.
+This project is still in the foundation phase; authentication, application endpoints,
+the web UI and queue consumers are not implemented yet. A passing mock does **not**
+imply that a real platform integration has been approved or credential-tested. Live
+integration status and prerequisites are tracked in `docs/platform-capabilities.md`.

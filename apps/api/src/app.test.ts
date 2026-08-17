@@ -1,0 +1,120 @@
+import { DomainError } from "@social-man/shared";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { createApi } from "./app.js";
+import type { ReadinessProbe } from "./readiness.js";
+
+const apps: Awaited<ReturnType<typeof createApi>>[] = [];
+
+async function testApi(probes: readonly ReadinessProbe[] = []) {
+  const api = await createApi({
+    config: {
+      appBaseUrl: "http://localhost:3000",
+      logLevel: "fatal",
+      readinessTimeoutMs: 100,
+      trustProxy: false,
+    },
+    logger: false,
+    readinessProbes: probes,
+  });
+  apps.push(api);
+  return api;
+}
+
+afterEach(async () => {
+  await Promise.all(apps.splice(0).map(async (api) => api.close()));
+});
+
+describe("Social MAN API shell", () => {
+  it("returns liveness with security and correlation headers", async () => {
+    const api = await testApi();
+    const response = await api.inject({
+      method: "GET",
+      url: "/health",
+      headers: {
+        "x-correlation-id": "test-correlation",
+        "x-request-id": "test-request",
+      },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["x-content-type-options"]).toBe("nosniff");
+    expect(response.headers["x-request-id"]).toBe("test-request");
+    expect(response.headers["x-correlation-id"]).toBe("test-correlation");
+    expect(response.json()).toMatchObject({
+      service: "social-man-api",
+      status: "ok",
+    });
+  });
+
+  it("returns 503 and redacted checks when a required dependency is down", async () => {
+    const api = await testApi([
+      {
+        name: "database",
+        critical: true,
+        check: () =>
+          Promise.reject(
+            new Error("postgresql://user:secret@localhost/socialman"),
+          ),
+      },
+    ]);
+    const response = await api.inject({ method: "GET", url: "/ready" });
+
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toMatchObject({
+      status: "not_ready",
+      checks: [{ name: "database", status: "DOWN" }],
+    });
+    expect(response.body).not.toContain("secret");
+  });
+
+  it("does not grant CORS to an unlisted origin", async () => {
+    const api = await testApi();
+    const response = await api.inject({
+      method: "GET",
+      url: "/health",
+      headers: { origin: "https://attacker.invalid" },
+    });
+
+    expect(response.headers["access-control-allow-origin"]).toBeUndefined();
+  });
+
+  it("maps safe domain errors without exposing causes", async () => {
+    const api = await testApi();
+    api.get("/test/domain-error", () => {
+      throw new DomainError("RATE_LIMIT", "Retry later", {
+        cause: new Error("provider-token-secret"),
+        retryable: true,
+      });
+    });
+
+    const response = await api.inject({
+      method: "GET",
+      url: "/test/domain-error",
+    });
+
+    expect(response.statusCode).toBe(429);
+    expect(response.json()).toMatchObject({
+      error: {
+        code: "RATE_LIMIT",
+        message: "Retry later",
+        retryable: true,
+      },
+    });
+    expect(response.body).not.toContain("provider-token-secret");
+  });
+
+  it("replaces an unsafe caller-controlled request ID", async () => {
+    const api = await testApi();
+    const response = await api.inject({
+      method: "GET",
+      url: "/health",
+      headers: { "x-request-id": "x".repeat(500) },
+    });
+
+    expect(response.headers["x-request-id"]).not.toBe("x".repeat(500));
+    expect(response.headers["x-request-id"]).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f-]{27}$/u,
+    );
+  });
+});
