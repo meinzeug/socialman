@@ -61,8 +61,10 @@ No real social-media credentials are required for the mock-based foundation.
 This project is in the demo vertical-slice phase. Login, dashboard projections,
 account/capability views, content creation, target-level MockPlatform publishing,
 Unified Inbox reads, persistent AI analysis, reply/moderation execution, secure direct
-media upload, FFprobe inspection and resumable realtime workspace events are
-implemented. The web UI exposes those real endpoints, updates live and supports
+media upload, FFprobe inspection, versioned YouTube/Meta/Instagram FFmpeg delivery
+outputs and resumable realtime workspace events are implemented. The publishing worker
+waits for the destination-specific validated artifact. The web UI exposes those real
+endpoints, updates live and supports
 dark/light/system display modes. Calendar, definition-safe analytics, AI usage,
 notifications, audit/system views and global Ctrl/Cmd-K search use tenant-isolated APIs.
 Versioned moderation automations use a bounded rule tree, a deduplicated evaluation

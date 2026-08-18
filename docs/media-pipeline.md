@@ -34,20 +34,35 @@ FFprobe JSON output and stream/container inspection use the documented
 [`-show_streams`, `-show_format` and JSON writer](https://www.ffmpeg.org/ffprobe-all.html).
 Invalid media becomes `REJECTED`; transient storage failures use bounded retry.
 
-Successful inspection atomically marks the asset `READY`, writes the immutable
-`original` media variant and emits `media.ready`. Content creation accepts only a ready
-asset whose media kind matches every account-specific content variant.
+After source inspection, the same leased worker creates deterministic, versioned
+delivery outputs with FFmpeg. Video inputs produce `youtube-video-v1` (up to 3840 px on
+either axis) and `meta-video-v1` (up to 1920 px on either axis), both MP4/H.264,
+YUV 4:2:0 and optional AAC audio. Image inputs produce an at-most-1440 px,
+at-most-8 MiB `instagram-feed-jpeg-v1`. FFmpeg runs without a shell or stdin, with two
+threads, a total asset-processing deadline, bounded output size/allocation, a local-only
+protocol allowlist, stripped metadata and server-generated absolute paths. Worker
+cancellation is retryable but bounded by the asset attempt limit.
 
-## Publishing handoff and future variants
+Every output is independently signature-checked, SHA-256 hashed and FFprobed. The
+worker rejects mismatched MIME, codec, dimensions or video duration, uploads outputs to
+deterministic private object keys and records the exact plan plus source hash. Only then
+does one database transaction mark the asset `READY`, upsert `original` and all delivery
+variants, and emit `media.ready`. Existing ready assets missing a current required plan
+are automatically leased for backfill. Content creation accepts only a ready asset
+whose media kind matches every account-specific content variant.
+
+## Publishing handoff
 
 Publishing stores object keys, never durable public URLs. Immediately before an adapter
 call, the worker creates a 15-minute signed `GetObject` URL and passes it with verified
 MIME, SHA-256, size and probe dimensions. The adapter receives no storage credential.
 
-The `media_variants` model and storage port already support additional FFmpeg output
-profiles. Platform-specific transcodes will be created from explicit, versioned plans;
-they must pass the same signature/hash/probe checks before use. The original object is
-retained according to workspace policy and never overwritten.
+The publishing lease waits until the exact profile required by its destination is
+ready. YouTube receives `youtube-video-v1`; Facebook and Instagram videos receive
+`meta-video-v1`; Instagram feed images receive `instagram-feed-jpeg-v1`. Other adapters
+continue to receive the inspected original until they define and test an explicit
+profile. A retry therefore cannot accidentally switch artifact versions. The original
+object is retained according to workspace policy and never overwritten.
 
 ## Local storage
 

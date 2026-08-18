@@ -27,8 +27,9 @@ of provider approval.
   publication, comment filters/search and audited human moderation decisions.
 - Implemented and disposable-PostgreSQL-tested: deterministic schema-validated AI
   analysis, policy-gated reply proposals, approved reply/hide/delete execution,
-  direct S3 upload sessions, quarantine, SHA-256/magic-byte/FFprobe inspection and
-  short-lived media handoff to publishing. The Composer exposes this complete flow.
+  direct S3 upload sessions, quarantine, SHA-256/magic-byte/FFprobe inspection,
+  versioned YouTube/Meta/Instagram FFmpeg outputs and destination-specific short-lived
+  media handoff to publishing. The Composer exposes this complete flow.
 - Still requires Docker/CI: target PostgreSQL 17, Redis publication/reclaim integration,
   MinIO readiness and Compose validation. These are not reported as complete.
 - Realtime workspace delivery is implemented and PostgreSQL/browser tested with SSE,
@@ -48,8 +49,8 @@ of provider approval.
 - Implemented and unit/PostgreSQL-tested: cross-workspace skip-locked OAuth refresh
   leases, encrypted atomic rotation, preservation of stable refresh tokens, bounded
   retry/backoff and audited `REAUTHORIZATION_REQUIRED` notifications.
-- Next vertical work: Facebook video/Page Insights, platform-specific transcode plans,
-  privacy lifecycle and production operations.
+- Next vertical work: Facebook Page Insights, privacy lifecycle and production
+  operations.
   Live OAuth remains gated by provider credentials, exact redirect registration and
   review access.
 
@@ -199,8 +200,10 @@ Docker-host release check.
 
 ### TASK 3.2 — FFprobe/FFmpeg processing
 
-**Status:** Original-asset inspection and provenance are implemented. Versioned
-platform transcode outputs and process/container resource isolation remain.
+**Status:** Original inspection plus versioned YouTube/Meta video and Instagram JPEG
+outputs are implemented and real-FFmpeg tested. The worker applies subprocess, thread,
+time and output bounds and validates every result. Container-level resource/egress
+isolation remains a deployment release check.
 
 - **Goal:** inspect assets and generate validated platform variants asynchronously.
 - **Files:** media worker, probe/plan/transcode modules.
@@ -446,8 +449,8 @@ official access and cost may reorder it.
 ## Current execution point
 
 The credential-free vertical slice now includes Tasks **1.1–1.6**, **2.1–2.2**,
-original-media portions of **3.1–3.2**, the core of **3.3**, **4.1–4.3**, and the
+**3.1–3.2**, the core of **3.3**, **4.1–4.3**, and the
 analysis/human-execution core of **5.2–5.4**. Operational calendar, analytics, AI usage,
 notifications, audit, search and system projections are also live. Remaining critical
-path: Facebook Page insights, platform transcodes, privacy lifecycle and
-production drills. YouTube and Meta still need provider-approved live validation.
+path: Facebook Page insights, privacy lifecycle and production drills. YouTube and Meta
+still need provider-approved live validation.

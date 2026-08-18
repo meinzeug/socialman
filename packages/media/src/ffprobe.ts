@@ -94,6 +94,8 @@ export async function probeMediaFile(
         [
           "-v",
           "error",
+          "-protocol_whitelist",
+          "file,pipe",
           "-print_format",
           "json",
           "-show_format",

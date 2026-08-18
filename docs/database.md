@@ -99,8 +99,9 @@ the local credential envelope transactionally while retaining a non-secret audit
 
 - `media_assets` contains immutable source metadata, quarantine/readiness state, hashes
   and storage key.
-- `media_variants` is unique by asset and variant key; probe/transcode settings and
-  output hash make processing reproducible.
+- `media_variants` is unique by asset and versioned variant key; original and generated
+  outputs store independent probe/hash evidence. `processingPlan` binds every FFmpeg
+  output to its source SHA-256 and immutable YouTube, Meta or Instagram plan.
 - `content_items` belongs to a brand and stores master state plus optimistic `version`.
 - `content_variants` belongs to a content item and account target; provider fields are
   JSON validated by the adapter-specific schema before publish. Its optional thumbnail

@@ -4,9 +4,12 @@ import { join } from "node:path";
 
 import {
   inspectFile,
+  planMediaTranscodes,
   probeMediaFile,
+  transcodeMediaFile,
   type InspectedFile,
   type MediaProbe,
+  type MediaTranscodePlan,
   type ObjectStorage,
 } from "@social-man/media";
 import { decideRetry } from "@social-man/queue";
@@ -25,6 +28,14 @@ export interface MediaLease {
 }
 
 export interface MediaInspectionResult {
+  readonly file: InspectedFile;
+  readonly probe: MediaProbe;
+  readonly variants: readonly ProcessedMediaVariant[];
+}
+
+export interface ProcessedMediaVariant {
+  readonly storageKey: string;
+  readonly plan: MediaTranscodePlan;
   readonly file: InspectedFile;
   readonly probe: MediaProbe;
 }
@@ -57,6 +68,7 @@ export interface MediaProcessorOptions {
   readonly staleAfterMs: number;
   readonly processingTimeoutMs: number;
   readonly maxFileSizeBytes: number;
+  readonly transcode?: typeof transcodeMediaFile;
   readonly now?: () => Date;
   readonly random?: () => number;
 }
@@ -88,6 +100,59 @@ function failureDetails(error: unknown): {
 
 function abortRequested(signal: AbortSignal): boolean {
   return signal.aborted;
+}
+
+function variantStorageKey(
+  sourceStorageKey: string,
+  plan: MediaTranscodePlan,
+): string {
+  const separator = sourceStorageKey.lastIndexOf("/");
+  if (separator <= 0) {
+    throw new DomainError("MEDIA_ERROR", "Media storage key is invalid");
+  }
+  return `${sourceStorageKey.slice(0, separator)}/variants/${plan.variantKey}.${plan.outputExtension}`;
+}
+
+function validateProcessedVariant(
+  plan: MediaTranscodePlan,
+  file: InspectedFile,
+  probe: MediaProbe,
+  sourceProbe: MediaProbe,
+): void {
+  if (
+    file.detectedMimeType !== plan.outputMimeType ||
+    file.sizeBytes > plan.maxOutputBytes ||
+    probe.width === null ||
+    probe.height === null ||
+    probe.width > plan.maxWidth ||
+    probe.height > plan.maxHeight
+  ) {
+    throw new DomainError(
+      "MEDIA_ERROR",
+      "Processed media does not satisfy its delivery plan",
+    );
+  }
+  if (
+    (plan.purpose === "YOUTUBE_VIDEO" || plan.purpose === "META_VIDEO") &&
+    (probe.videoCodec !== "h264" ||
+      (probe.audioCodec !== null && probe.audioCodec !== "aac"))
+  ) {
+    throw new DomainError(
+      "MEDIA_ERROR",
+      "Processed video codecs do not satisfy the delivery plan",
+    );
+  }
+  if (
+    plan.outputMimeType === "video/mp4" &&
+    sourceProbe.durationMs !== null &&
+    (probe.durationMs === null ||
+      Math.abs(probe.durationMs - sourceProbe.durationMs) > 1_000)
+  ) {
+    throw new DomainError(
+      "MEDIA_ERROR",
+      "Processed video duration differs from its source",
+    );
+  }
 }
 
 export class MediaProcessor {
@@ -180,9 +245,51 @@ export class MediaProcessor {
         timeoutMs: Math.min(this.options.processingTimeoutMs, 60_000),
         signal: controller.signal,
       });
+      const variants: ProcessedMediaVariant[] = [];
+      for (const plan of planMediaTranscodes(file, probe)) {
+        const outputPath = join(
+          directory,
+          `${plan.variantKey}.${plan.outputExtension}`,
+        );
+        await (this.options.transcode ?? transcodeMediaFile)(
+          localPath,
+          outputPath,
+          plan,
+          {
+            timeoutMs: this.options.processingTimeoutMs,
+            signal: controller.signal,
+          },
+        );
+        const outputFile = await inspectFile(outputPath);
+        const outputProbe = await probeMediaFile(outputPath, {
+          timeoutMs: Math.min(this.options.processingTimeoutMs, 60_000),
+          signal: controller.signal,
+        });
+        validateProcessedVariant(plan, outputFile, outputProbe, probe);
+        const outputStorageKey = variantStorageKey(lease.storageKey, plan);
+        await this.options.storage.uploadFile(
+          outputStorageKey,
+          outputPath,
+          plan.outputMimeType,
+          {
+            "workspace-id": lease.workspaceId,
+            "media-asset-id": lease.id,
+            "variant-key": plan.variantKey,
+            sha256: outputFile.sha256,
+          },
+          controller.signal,
+        );
+        variants.push({
+          storageKey: outputStorageKey,
+          plan,
+          file: outputFile,
+          probe: outputProbe,
+        });
+      }
       const applied = await this.options.repository.completeMedia(lease, {
         file,
         probe,
+        variants,
       });
       return { applied, outcome: "completed" };
     } catch (error) {

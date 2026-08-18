@@ -186,6 +186,41 @@ export class PostgresPublishingRepository implements PublishingRepository {
             )
               AND COALESCE(target."nextAttemptAt", target."scheduledAt", target."createdAt") <= NOW()
               AND target."attemptCount" < target."maxAttempts"
+              AND EXISTS (
+                SELECT 1
+                FROM "content_variants" AS candidate_variant
+                INNER JOIN "content_items" AS candidate_item
+                  ON candidate_item."id" = candidate_variant."contentItemId"
+                INNER JOIN "social_accounts" AS candidate_account
+                  ON candidate_account."id" = target."socialAccountId"
+                INNER JOIN "platforms" AS candidate_platform
+                  ON candidate_platform."id" = candidate_account."platformId"
+                WHERE candidate_variant."id" = target."contentVariantId"
+                  AND (
+                    candidate_item."sourceMediaId" IS NULL
+                    OR EXISTS (
+                      SELECT 1
+                      FROM "media_assets" AS ready_asset
+                      INNER JOIN "media_variants" AS ready_media
+                        ON ready_media."mediaAssetId" = ready_asset."id"
+                      WHERE ready_asset."id" = candidate_item."sourceMediaId"
+                        AND ready_asset."state" = 'READY'
+                        AND ready_media."variantKey" = CASE
+                          WHEN candidate_variant."kind" IN ('VIDEO', 'SHORT', 'STORY')
+                            AND candidate_platform."slug" = 'youtube'
+                            THEN 'youtube-video-v1'
+                          WHEN candidate_variant."kind" IN ('VIDEO', 'SHORT', 'STORY')
+                            AND candidate_platform."slug" IN ('facebook', 'instagram')
+                            THEN 'meta-video-v1'
+                          WHEN candidate_variant."kind" = 'IMAGE'
+                            AND candidate_platform."slug" = 'instagram'
+                            THEN 'instagram-feed-jpeg-v1'
+                          ELSE 'original'
+                        END
+                        AND ready_media."state" = 'READY'
+                    )
+                  )
+              )
             ORDER BY COALESCE(target."nextAttemptAt", target."scheduledAt", target."createdAt") ASC, target."id" ASC
             FOR UPDATE SKIP LOCKED
             LIMIT $1
@@ -249,7 +284,18 @@ export class PostgresPublishingRepository implements PublishingRepository {
           INNER JOIN "platforms" AS platform ON platform."id" = account."platformId"
           LEFT JOIN "media_assets" AS asset ON asset."id" = item."sourceMediaId" AND asset."state" = 'READY'
           LEFT JOIN "media_variants" AS media ON media."mediaAssetId" = asset."id"
-            AND media."variantKey" = 'original' AND media."state" = 'READY'
+            AND media."variantKey" = CASE
+              WHEN variant."kind" IN ('VIDEO', 'SHORT', 'STORY')
+                AND platform."slug" = 'youtube'
+                THEN 'youtube-video-v1'
+              WHEN variant."kind" IN ('VIDEO', 'SHORT', 'STORY')
+                AND platform."slug" IN ('facebook', 'instagram')
+                THEN 'meta-video-v1'
+              WHEN variant."kind" = 'IMAGE' AND platform."slug" = 'instagram'
+                THEN 'instagram-feed-jpeg-v1'
+              ELSE 'original'
+            END
+            AND media."state" = 'READY'
           LEFT JOIN "media_assets" AS thumbnail_asset
             ON thumbnail_asset."id" = variant."thumbnailMediaId"
             AND thumbnail_asset."state" = 'READY'

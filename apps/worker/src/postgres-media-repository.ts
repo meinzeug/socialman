@@ -66,16 +66,49 @@ export class PostgresMediaProcessingRepository implements MediaRepository {
                 asset."state" = 'INSPECTING'
                 AND asset."processingStartedAt" < NOW() - ($2::integer * INTERVAL '1 millisecond')
               )
+              OR (
+                asset."state" = 'READY'
+                AND (
+                  (
+                    asset."kind" = 'VIDEO'
+                    AND EXISTS (
+                      SELECT 1
+                      FROM (VALUES ('youtube-video-v1'), ('meta-video-v1')) AS required("variantKey")
+                      WHERE NOT EXISTS (
+                        SELECT 1
+                        FROM "media_variants" AS required_variant
+                        WHERE required_variant."mediaAssetId" = asset."id"
+                          AND required_variant."variantKey" = required."variantKey"
+                          AND required_variant."state" = 'READY'
+                      )
+                    )
+                  )
+                  OR (
+                    asset."kind" = 'IMAGE'
+                    AND NOT EXISTS (
+                      SELECT 1
+                      FROM "media_variants" AS required_variant
+                      WHERE required_variant."mediaAssetId" = asset."id"
+                        AND required_variant."variantKey" = 'instagram-feed-jpeg-v1'
+                        AND required_variant."state" = 'READY'
+                    )
+                  )
+                )
+              )
             )
               AND COALESCE(asset."nextAttemptAt", asset."uploadedAt", asset."createdAt") <= NOW()
-              AND asset."attemptCount" < asset."maxAttempts"
+              AND (asset."state" = 'READY' OR asset."attemptCount" < asset."maxAttempts")
             ORDER BY COALESCE(asset."nextAttemptAt", asset."uploadedAt", asset."createdAt") ASC, asset."id" ASC
             FOR UPDATE SKIP LOCKED
             LIMIT $1
           )
           UPDATE "media_assets" AS asset
           SET "state" = 'INSPECTING', "stateVersion" = asset."stateVersion" + 1,
-            "attemptCount" = asset."attemptCount" + 1, "processingStartedAt" = NOW(),
+            "attemptCount" = CASE
+              WHEN asset."state" = 'READY' THEN 1
+              ELSE asset."attemptCount" + 1
+            END,
+            "processingStartedAt" = NOW(),
             "lastErrorCategory" = NULL, "lastErrorMessage" = NULL,
             "rejectionReason" = NULL, "updatedAt" = NOW()
           FROM candidates
@@ -189,6 +222,50 @@ export class PostgresMediaProcessingRepository implements MediaRepository {
           JSON.stringify({ type: "ORIGINAL_INSPECTION", version: 1 }),
         ],
       );
+      for (const variant of inspection.variants) {
+        await client.query(
+          `
+            INSERT INTO "media_variants" (
+              "id", "workspaceId", "mediaAssetId", "variantKey", "state", "storageKey",
+              "mimeType", "sha256", "sizeBytes", "width", "height", "fps", "durationMs",
+              "videoCodec", "audioCodec", "processingPlan", "updatedAt"
+            ) VALUES (
+              $1::uuid, $2::uuid, $3::uuid, $4, 'READY', $5, $6, $7, $8::bigint,
+              $9, $10, $11, $12, $13, $14, $15::jsonb, NOW()
+            )
+            ON CONFLICT ("mediaAssetId", "variantKey") DO UPDATE SET
+              "state" = 'READY', "storageKey" = EXCLUDED."storageKey",
+              "mimeType" = EXCLUDED."mimeType", "sha256" = EXCLUDED."sha256",
+              "sizeBytes" = EXCLUDED."sizeBytes", "width" = EXCLUDED."width",
+              "height" = EXCLUDED."height", "fps" = EXCLUDED."fps",
+              "durationMs" = EXCLUDED."durationMs", "videoCodec" = EXCLUDED."videoCodec",
+              "audioCodec" = EXCLUDED."audioCodec", "processingPlan" = EXCLUDED."processingPlan",
+              "errorCode" = NULL, "errorMessage" = NULL, "updatedAt" = NOW()
+          `,
+          [
+            randomUUID(),
+            lease.workspaceId,
+            lease.id,
+            variant.plan.variantKey,
+            variant.storageKey,
+            variant.file.detectedMimeType,
+            variant.file.sha256,
+            variant.file.sizeBytes,
+            variant.probe.width,
+            variant.probe.height,
+            variant.probe.fps,
+            variant.probe.durationMs,
+            variant.probe.videoCodec,
+            variant.probe.audioCodec,
+            JSON.stringify({
+              type: "FFMPEG_TRANSCODE",
+              sourceVariantKey: "original",
+              sourceSha256: inspection.file.sha256,
+              ...variant.plan,
+            }),
+          ],
+        );
+      }
       await client.query(
         `
           INSERT INTO "outbox_events" (

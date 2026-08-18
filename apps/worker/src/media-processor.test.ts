@@ -5,6 +5,7 @@ import type { ObjectStorage } from "@social-man/media";
 import {
   MediaProcessor,
   type MediaFailure,
+  type MediaInspectionResult,
   type MediaLease,
   type MediaRepository,
 } from "./media-processor.js";
@@ -31,13 +32,18 @@ function lease(overrides: Partial<MediaLease> = {}): MediaLease {
 
 class FakeRepository implements MediaRepository {
   public completed = 0;
+  public inspection: MediaInspectionResult | undefined;
   public failure: MediaFailure | undefined;
   public constructor(private readonly leases: readonly MediaLease[]) {}
   public claimDueMedia(): Promise<readonly MediaLease[]> {
     return Promise.resolve(this.leases);
   }
-  public completeMedia(): Promise<boolean> {
+  public completeMedia(
+    _lease: MediaLease,
+    inspection: MediaInspectionResult,
+  ): Promise<boolean> {
     this.completed += 1;
+    this.inspection = inspection;
     return Promise.resolve(true);
   }
   public failMedia(
@@ -58,7 +64,7 @@ function storage(bytes: Buffer): ObjectStorage {
       const { writeFile } = await import("node:fs/promises");
       await writeFile(destination, bytes, { mode: 0o600 });
     },
-    uploadFile: () => Promise.reject(new Error("not used")),
+    uploadFile: () => Promise.resolve(),
   };
 }
 
@@ -79,6 +85,15 @@ describe("MediaProcessor", () => {
 
     expect(result.completed).toBe(1);
     expect(repository.completed).toBe(1);
+    expect(repository.inspection?.variants).toHaveLength(1);
+    expect(repository.inspection?.variants[0]).toMatchObject({
+      storageKey: "workspaces/w/media/a/variants/instagram-feed-jpeg-v1.jpg",
+      plan: {
+        variantKey: "instagram-feed-jpeg-v1",
+        outputMimeType: "image/jpeg",
+      },
+      file: { detectedMimeType: "image/jpeg", kind: "IMAGE" },
+    });
   });
 
   it("rejects content whose signature differs from its declaration", async () => {
