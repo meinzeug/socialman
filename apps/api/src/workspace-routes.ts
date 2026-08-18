@@ -28,6 +28,7 @@ const contentKindSchema = z.enum(["TEXT", "IMAGE", "VIDEO", "SHORT", "STORY"]);
 const createContentBodySchema = z
   .object({
     brandId: z.uuid(),
+    sourceMediaId: z.uuid().nullable().optional(),
     title: z.string().trim().min(1).max(500).nullable().optional(),
     text: z.string().max(100_000).default(""),
     variants: z
@@ -161,6 +162,7 @@ export interface ContentView {
   readonly id: string;
   readonly brandId: string;
   readonly brandName: string;
+  readonly sourceMediaId: string | null;
   readonly status: "DRAFT" | "READY" | "SCHEDULED" | "ARCHIVED";
   readonly title: string | null;
   readonly text: string;
@@ -271,6 +273,7 @@ export interface AIAnalysisRequestView {
 
 export interface CreateContentInput {
   readonly brandId: string;
+  readonly sourceMediaId?: string | null;
   readonly title?: string | null;
   readonly text: string;
   readonly variants: readonly {
@@ -468,6 +471,9 @@ export function registerWorkspaceRoutes(
     );
     const content = await options.repository.createContent(actor, {
       brandId: body.brandId,
+      ...(body.sourceMediaId === undefined
+        ? {}
+        : { sourceMediaId: body.sourceMediaId }),
       text: body.text,
       variants: body.variants.map((variant) => ({
         socialAccountId: variant.socialAccountId,

@@ -24,6 +24,14 @@ interface ClaimedTargetRow extends QueryResultRow {
   readonly title: string | null;
   readonly text: string;
   readonly platformFields: unknown;
+  readonly mediaAssetId: string | null;
+  readonly mediaStorageKey: string | null;
+  readonly mediaMimeType: string | null;
+  readonly mediaSha256: string | null;
+  readonly mediaSizeBytes: string | null;
+  readonly mediaWidth: number | null;
+  readonly mediaHeight: number | null;
+  readonly mediaDurationMs: number | null;
 }
 
 interface AggregateRow extends QueryResultRow {
@@ -61,6 +69,31 @@ function integer(value: string): number {
     throw new Error("Database returned an invalid aggregate count");
   }
   return parsed;
+}
+
+function media(row: ClaimedTargetRow): PublishingTargetLease["media"] {
+  if (row.mediaAssetId === null) return [];
+  if (
+    row.mediaStorageKey === null ||
+    row.mediaMimeType === null ||
+    row.mediaSha256 === null ||
+    row.mediaSizeBytes === null
+  ) {
+    throw new Error("Ready media is missing required publishing metadata");
+  }
+  return [
+    {
+      mediaAssetId: row.mediaAssetId,
+      storageKey: row.mediaStorageKey,
+      mimeType: row.mediaMimeType,
+      sha256: row.mediaSha256,
+      sizeBytes: integer(row.mediaSizeBytes),
+      width: row.mediaWidth,
+      height: row.mediaHeight,
+      durationSeconds:
+        row.mediaDurationMs === null ? null : row.mediaDurationMs / 1_000,
+    },
+  ];
 }
 
 async function rollback(client: PoolClient): Promise<void> {
@@ -134,12 +167,24 @@ export class PostgresPublishingRepository implements PublishingRepository {
             variant."kind"::text AS "kind",
             variant."title",
             variant."text",
-            variant."platformFields"
+            variant."platformFields",
+            asset."id"::text AS "mediaAssetId",
+            media."storageKey" AS "mediaStorageKey",
+            media."mimeType" AS "mediaMimeType",
+            media."sha256" AS "mediaSha256",
+            media."sizeBytes"::text AS "mediaSizeBytes",
+            media."width" AS "mediaWidth",
+            media."height" AS "mediaHeight",
+            media."durationMs" AS "mediaDurationMs"
           FROM "publishing_targets" AS target
           INNER JOIN "publishing_jobs" AS job ON job."id" = target."publishingJobId"
           INNER JOIN "content_variants" AS variant ON variant."id" = target."contentVariantId"
+          INNER JOIN "content_items" AS item ON item."id" = variant."contentItemId"
           INNER JOIN "social_accounts" AS account ON account."id" = target."socialAccountId"
           INNER JOIN "platforms" AS platform ON platform."id" = account."platformId"
+          LEFT JOIN "media_assets" AS asset ON asset."id" = item."sourceMediaId" AND asset."state" = 'READY'
+          LEFT JOIN "media_variants" AS media ON media."mediaAssetId" = asset."id"
+            AND media."variantKey" = 'original' AND media."state" = 'READY'
           WHERE target."id" = ANY($1::uuid[])
           ORDER BY target."id" ASC
         `,
@@ -182,6 +227,7 @@ export class PostgresPublishingRepository implements PublishingRepository {
         title: target.title,
         text: target.text,
         platformFields: parseRecord(target.platformFields),
+        media: media(target),
       }));
     } catch (error) {
       await rollback(client);

@@ -6,6 +6,7 @@
     { "path": "./packages/shared" },
     { "path": "./packages/auth" },
     { "path": "./packages/config" },
+    { "path": "./packages/media" },
     { "path": "./packages/platform-core" },
     { "path": "./packages/platform-mock" },
     { "path": "./packages/queue" },

@@ -25,11 +25,15 @@ of provider approval.
   endpoints, transactional content/outbox writes, optimistic content edits, publishing
   request creation, target capability checks, durable worker leases/retries, MockPlatform
   publication, comment filters/search and audited human moderation decisions.
+- Implemented and disposable-PostgreSQL-tested: deterministic schema-validated AI
+  analysis, policy-gated reply proposals, approved reply/hide/delete execution,
+  direct S3 upload sessions, quarantine, SHA-256/magic-byte/FFprobe inspection and
+  short-lived media handoff to publishing. The Composer exposes this complete flow.
 - Still requires Docker/CI: target PostgreSQL 17, Redis publication/reclaim integration,
   MinIO readiness and Compose validation. These are not reported as complete.
-- Next vertical work: secure object storage/media processing, moderation execution,
-  deterministic AI worker and reply assistant. Live OAuth remains gated by provider
-  credentials and review access.
+- Next vertical work: platform-specific transcode plans, realtime SSE, OAuth/live
+  adapters, analytics/calendar/automation surfaces and production operations. Live
+  OAuth remains gated by provider credentials and review access.
 
 ## Release gates
 
@@ -159,6 +163,9 @@ of provider approval.
 
 ### TASK 3.1 — Storage and secure upload
 
+**Status:** Implemented and unit/PostgreSQL tested; MinIO Compose integration remains a
+Docker-host release check.
+
 - **Goal:** persist immutable, quarantined source media through a replaceable storage port.
 - **Files:** `packages/media/**`, API media module, worker media queue.
 - **Dependencies:** Tasks 1.2, 1.5 and 2.2.
@@ -170,6 +177,9 @@ of provider approval.
 
 ### TASK 3.2 — FFprobe/FFmpeg processing
 
+**Status:** Original-asset inspection and provenance are implemented. Versioned
+platform transcode outputs and process/container resource isolation remain.
+
 - **Goal:** inspect assets and generate validated platform variants asynchronously.
 - **Files:** media worker, probe/plan/transcode modules.
 - **Dependencies:** Task 3.1 and platform media constraint contracts.
@@ -180,6 +190,9 @@ of provider approval.
 - **Tests:** fixture matrix, malicious/truncated input, timeout, cancellation and golden probe data.
 
 ### TASK 3.3 — Content composer domain and UI
+
+**Status:** Implemented for master content, account selection, capability gating and a
+ready inspected source asset. Per-account preview/edit and schedule controls remain.
 
 - **Goal:** author master content and editable variants for selected accounts.
 - **Files:** content API/application module, `apps/web` create/content routes, UI package.
@@ -204,6 +217,10 @@ of provider approval.
 - **Tests:** Redis/Postgres integration, dispatcher crash windows, reclaim and DLQ tests.
 
 ### TASK 4.2 — Publishing state machine and Mock execution
+
+**Status:** Implemented for immediate/scheduled due-time Mock execution, bounded retry,
+stable cross-restart idempotency, target attempts, partial aggregate status and media
+signing. Live-provider reconciliation remains adapter-specific work.
 
 - **Goal:** complete target-level immediate and scheduled publishing with MockPlatform.
 - **Files:** publishing domain/API/worker, dashboard projections.

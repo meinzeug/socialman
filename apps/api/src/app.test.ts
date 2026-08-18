@@ -34,7 +34,7 @@ describe("Social MAN API shell", () => {
     expect(response.headers["content-type"]).toContain("text/html");
     expect(response.body).toContain("Social MAN API");
     expect(response.body).toContain("/health");
-    expect(response.body).toContain("Port 3000");
+    expect(response.body).toContain("Web-Service");
   });
 
   it("returns liveness with security and correlation headers", async () => {

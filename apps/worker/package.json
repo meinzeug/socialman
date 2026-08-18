@@ -13,6 +13,7 @@
   "dependencies": {
     "@social-man/ai-core": "0.1.0",
     "@social-man/config": "0.1.0",
+    "@social-man/media": "0.1.0",
     "@social-man/platform-core": "0.1.0",
     "@social-man/platform-mock": "0.1.0",
     "@social-man/queue": "0.1.0",

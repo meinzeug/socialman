@@ -1,4 +1,8 @@
-import type { PlatformAdapter, PublishResult } from "@social-man/platform-core";
+import type {
+  PlatformAdapter,
+  PublishMedia,
+  PublishResult,
+} from "@social-man/platform-core";
 import { DomainError, ids, type ErrorCategory } from "@social-man/shared";
 import { decideRetry } from "@social-man/queue";
 
@@ -16,6 +20,25 @@ export interface PublishingTargetLease {
   readonly title: string | null;
   readonly text: string;
   readonly platformFields: Readonly<Record<string, unknown>>;
+  readonly media: readonly PublishingMediaLease[];
+}
+
+export interface PublishingMediaLease {
+  readonly mediaAssetId: string;
+  readonly storageKey: string;
+  readonly mimeType: string;
+  readonly sha256: string;
+  readonly sizeBytes: number;
+  readonly width: number | null;
+  readonly height: number | null;
+  readonly durationSeconds: number | null;
+}
+
+export interface MediaDownloadUrlSigner {
+  createDownloadUrl(
+    key: string,
+    expiresInSeconds: number,
+  ): Promise<{ readonly url: string; readonly expiresAt: Date }>;
 }
 
 export interface PublishingFailure {
@@ -59,6 +82,7 @@ export interface PublishingProcessorOptions {
   readonly batchSize: number;
   readonly staleAfterMs: number;
   readonly callTimeoutMs: number;
+  readonly mediaUrlSigner?: MediaDownloadUrlSigner;
   readonly now?: () => Date;
   readonly random?: () => number;
 }
@@ -170,6 +194,7 @@ export class PublishingProcessor {
     parentSignal.addEventListener("abort", abortFromParent, { once: true });
     let result: PublishResult;
     try {
+      const media = await this.resolveMedia(target);
       result = await adapter.publishing.publish(
         {
           workspaceId: ids.workspace(target.workspaceId),
@@ -185,7 +210,7 @@ export class PublishingProcessor {
           kind: target.kind,
           title: target.title,
           text: target.text,
-          media: [],
+          media,
           platformFields: target.platformFields,
         },
       );
@@ -212,6 +237,42 @@ export class PublishingProcessor {
       nextAttemptAt: new Date(this.now().getTime() + 30_000),
     });
     return { applied, outcome: "reconciling" };
+  }
+
+  private async resolveMedia(
+    target: PublishingTargetLease,
+  ): Promise<readonly PublishMedia[]> {
+    if (target.media.length === 0) return [];
+    if (this.options.mediaUrlSigner === undefined) {
+      throw new DomainError(
+        "MEDIA_ERROR",
+        "Media URL signing is unavailable in this worker",
+      );
+    }
+    return Promise.all(
+      target.media.map(async (media) => {
+        const signed = await this.options.mediaUrlSigner?.createDownloadUrl(
+          media.storageKey,
+          15 * 60,
+        );
+        if (signed === undefined) {
+          throw new DomainError(
+            "MEDIA_ERROR",
+            "Media URL signing is unavailable in this worker",
+          );
+        }
+        return {
+          mediaAssetId: media.mediaAssetId,
+          downloadUrl: signed.url,
+          mimeType: media.mimeType,
+          sha256: media.sha256,
+          sizeBytes: media.sizeBytes,
+          width: media.width,
+          height: media.height,
+          durationSeconds: media.durationSeconds,
+        };
+      }),
+    );
   }
 
   private async completeAdapterFailure(

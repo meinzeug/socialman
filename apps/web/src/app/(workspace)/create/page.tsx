@@ -9,6 +9,8 @@ import type {
   Brand,
   ContentItem,
   ContentKind,
+  MediaAsset,
+  MediaUploadSession,
   SocialAccount,
 } from "../../../lib/types";
 import { useAuth } from "../../providers";
@@ -26,6 +28,9 @@ export default function CreatePage() {
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [file, setFile] = useState<File | null>(null);
+  const [media, setMedia] = useState<MediaAsset | null>(null);
+  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -62,10 +67,17 @@ export default function CreatePage() {
   useEffect(() => {
     setSelected((current) =>
       current.filter((id) =>
-        availableAccounts.some((account) => account.id === id),
+        availableAccounts.some(
+          (account) =>
+            account.id === id &&
+            account.capabilities.some(
+              (capability) =>
+                capability.key === `PUBLISH_${kind}` && capability.available,
+            ),
+        ),
       ),
     );
-  }, [availableAccounts]);
+  }, [availableAccounts, kind]);
 
   function toggle(accountId: string): void {
     setSelected((current) =>
@@ -75,10 +87,108 @@ export default function CreatePage() {
     );
   }
 
+  function selectFile(nextFile: File | undefined): void {
+    setMedia(null);
+    if (nextFile === undefined) {
+      setFile(null);
+      return;
+    }
+    const isImage = ["image/jpeg", "image/png", "image/webp"].includes(
+      nextFile.type,
+    );
+    const isVideo = ["video/mp4", "video/quicktime", "video/webm"].includes(
+      nextFile.type,
+    );
+    if (!isImage && !isVideo) {
+      setFile(null);
+      setError("Erlaubt sind MP4, MOV, WEBM, JPG, PNG und WEBP.");
+      return;
+    }
+    if (nextFile.size <= 0 || nextFile.size > 5 * 1024 * 1024 * 1024) {
+      setFile(null);
+      setError("Die Datei muss zwischen 1 Byte und 5 GB groß sein.");
+      return;
+    }
+    setError(null);
+    setFile(nextFile);
+    setKind(isImage ? "IMAGE" : "VIDEO");
+  }
+
+  async function uploadMedia(): Promise<void> {
+    if (workspaceId === null || file === null) return;
+    setUploading(true);
+    setError(null);
+    try {
+      const session = await apiRequest<MediaUploadSession>(
+        workspacePath(workspaceId, "media/uploads"),
+        {
+          method: "POST",
+          body: JSON.stringify({
+            originalName: file.name,
+            contentType: file.type,
+            sizeBytes: file.size,
+          }),
+        },
+      );
+      setMedia(session.asset);
+      const uploaded = await fetch(session.upload.url, {
+        method: session.upload.method,
+        headers: session.upload.headers,
+        body: file,
+      });
+      if (!uploaded.ok) {
+        throw new Error(
+          `Object-Storage-Upload fehlgeschlagen (${String(uploaded.status)}).`,
+        );
+      }
+      let current = await apiRequest<MediaAsset>(
+        workspacePath(workspaceId, `media/${session.asset.id}/complete`),
+        { method: "POST", body: "{}" },
+      );
+      setMedia(current);
+      for (
+        let attempt = 0;
+        attempt < 120 && current.state !== "READY";
+        attempt += 1
+      ) {
+        if (current.state === "REJECTED") {
+          throw new Error(
+            current.rejectionReason ??
+              "Die Datei hat die Sicherheitsprüfung nicht bestanden.",
+          );
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 1_000));
+        current = await apiRequest<MediaAsset>(
+          workspacePath(workspaceId, `media/${session.asset.id}`),
+        );
+        setMedia(current);
+      }
+      if (current.state !== "READY") {
+        throw new Error(
+          "Die Medienprüfung dauert länger als erwartet. Der Status bleibt gespeichert.",
+        );
+      }
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Medien-Upload konnte nicht abgeschlossen werden.",
+      );
+    } finally {
+      setUploading(false);
+    }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     if (workspaceId === null || selected.length === 0) {
       setError("Wähle mindestens einen Ziel-Account aus.");
+      return;
+    }
+    if (kind !== "TEXT" && media?.state !== "READY") {
+      setError(
+        "Lade zuerst ein Medium hoch und warte auf die erfolgreiche Prüfung.",
+      );
       return;
     }
     setSubmitting(true);
@@ -88,6 +198,7 @@ export default function CreatePage() {
         method: "POST",
         body: JSON.stringify({
           brandId,
+          sourceMediaId: kind === "TEXT" ? null : media?.id,
           title: title.trim() || null,
           text,
           variants: selected.map((socialAccountId) => ({
@@ -181,16 +292,44 @@ export default function CreatePage() {
               )}
             </div>
           </div>
-          <div className="upload-drop">
-            <span>↑</span>
-            <div>
-              <strong>Medien-Upload folgt im Storage-Release-Gate</strong>
-              <p>
-                Dieser verifizierte Composer veröffentlicht aktuell
-                credential-frei über MockPlatform.
-              </p>
+          {kind === "TEXT" ? null : (
+            <div
+              className={`upload-drop ${media?.state === "READY" ? "ready" : ""}`}
+            >
+              <span>{media?.state === "READY" ? "✓" : "↑"}</span>
+              <div className="upload-copy">
+                <strong>
+                  {file === null ? "Medium auswählen" : file.name}
+                </strong>
+                <p>
+                  {media === null
+                    ? "MP4, MOV, WEBM, JPG, PNG oder WEBP · maximal 5 GB"
+                    : media.state === "READY"
+                      ? `Sicher geprüft · ${media.detectedMimeType ?? media.declaredMimeType ?? "Medium"}`
+                      : `Status: ${media.state}`}
+                </p>
+              </div>
+              <label className="secondary-button compact upload-picker">
+                Auswählen
+                <input
+                  type="file"
+                  accept="video/mp4,video/quicktime,video/webm,image/jpeg,image/png,image/webp"
+                  disabled={uploading}
+                  onChange={(event) => selectFile(event.target.files?.[0])}
+                />
+              </label>
+              <button
+                type="button"
+                className="primary-button compact"
+                disabled={
+                  file === null || uploading || media?.state === "READY"
+                }
+                onClick={() => void uploadMedia()}
+              >
+                {uploading ? "Prüfung läuft …" : "Hochladen"}
+              </button>
             </div>
-          </div>
+          )}
         </section>
         <aside className="panel composer-targets">
           <div className="composer-step">
@@ -246,7 +385,11 @@ export default function CreatePage() {
           <button
             className="primary-button full-button"
             type="submit"
-            disabled={submitting || selected.length === 0}
+            disabled={
+              submitting ||
+              selected.length === 0 ||
+              (kind !== "TEXT" && media?.state !== "READY")
+            }
           >
             {submitting ? "Speichern …" : "Als Entwurf speichern"}
             <span>→</span>

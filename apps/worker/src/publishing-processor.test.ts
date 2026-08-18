@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { PlatformAdapter, PublishResult } from "@social-man/platform-core";
 import { MockPlatformAdapter } from "@social-man/platform-mock";
+import { ids } from "@social-man/shared";
 
 import {
   PublishingProcessor,
@@ -24,6 +25,7 @@ const target: PublishingTargetLease = {
   title: "Demo video",
   text: "A platform-specific demo caption",
   platformFields: { mock: true },
+  media: [],
 };
 
 function createRepository(
@@ -39,6 +41,12 @@ function createRepository(
 function createProcessor(
   repository: ReturnType<typeof createRepository>,
   adapters: ReadonlyMap<string, PlatformAdapter>,
+  mediaUrlSigner?: {
+    createDownloadUrl(
+      key: string,
+      expiresInSeconds: number,
+    ): Promise<{ readonly url: string; readonly expiresAt: Date }>;
+  },
 ) {
   return new PublishingProcessor({
     repository,
@@ -49,6 +57,7 @@ function createProcessor(
     callTimeoutMs: 5_000,
     now: () => new Date("2026-08-18T12:00:00.000Z"),
     random: () => 0.5,
+    ...(mediaUrlSigner === undefined ? {} : { mediaUrlSigner }),
   });
 }
 
@@ -74,8 +83,12 @@ describe("publishing processor", () => {
       target,
       expect.objectContaining({
         status: "PUBLISHED",
-        platformPostId: "mock-post-1",
       }) as PublishResult,
+    );
+    const completionCalls = repository.completePublished.mock
+      .calls as unknown as [PublishingTargetLease, PublishResult][];
+    expect(completionCalls[0]?.[1].platformPostId).toMatch(
+      /^mock-post-[a-f0-9]{24}$/u,
     );
     expect(repository.completeFailed).not.toHaveBeenCalled();
   });
@@ -122,6 +135,58 @@ describe("publishing processor", () => {
       nextStatus: "FAILED",
       nextAttemptAt: null,
     });
+  });
+
+  it("creates a short-lived media URL immediately before adapter publishing", async () => {
+    const mediaTarget: PublishingTargetLease = {
+      ...target,
+      media: [
+        {
+          mediaAssetId: "4514d9d2-eb90-4fa8-b158-c180a9621d63",
+          storageKey: "workspaces/w/media/a/original",
+          mimeType: "video/mp4",
+          sha256: "a".repeat(64),
+          sizeBytes: 1_024,
+          width: 1080,
+          height: 1920,
+          durationSeconds: 12,
+        },
+      ],
+    };
+    const repository = createRepository([mediaTarget]);
+    const adapter = new MockPlatformAdapter({
+      now: () => new Date("2026-08-18T12:00:00.000Z"),
+    });
+    const signer = {
+      createDownloadUrl: vi.fn().mockResolvedValue({
+        url: "https://storage.example.test/signed-media",
+        expiresAt: new Date("2026-08-18T12:15:00.000Z"),
+      }),
+    };
+    const processor = createProcessor(
+      repository,
+      new Map([["mock", adapter]]),
+      signer,
+    );
+
+    await processor.processDue(new AbortController().signal);
+    const posts = await adapter.posts.list(
+      {
+        workspaceId: ids.workspace(target.workspaceId),
+        accountId: ids.account(target.socialAccountId),
+        requestId: "verify",
+        correlationId: "verify",
+        deadline: new Date("2026-08-18T12:01:00.000Z"),
+        signal: new AbortController().signal,
+      },
+      { limit: 10 },
+    );
+
+    expect(signer.createDownloadUrl).toHaveBeenCalledWith(
+      "workspaces/w/media/a/original",
+      900,
+    );
+    expect(posts.items[0]?.raw).toMatchObject({ mediaCount: 1 });
   });
 
   it("does not claim work after shutdown is requested", async () => {

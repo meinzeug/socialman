@@ -14,6 +14,10 @@ import Fastify, {
 import { DomainError } from "@social-man/shared";
 
 import { registerAuthRoutes, type AuthRoutesOptions } from "./auth-routes.js";
+import {
+  registerMediaRoutes,
+  type MediaRoutesOptions,
+} from "./media-routes.js";
 import { checkReadiness, type ReadinessProbe } from "./readiness.js";
 import {
   registerWorkspaceRoutes,
@@ -37,7 +41,7 @@ const API_LANDING_PAGE = `<!doctype html>
   <body>
     <main>
       <h1>Social MAN API</h1>
-      <p>Der API-Server läuft. Die grafische Weboberfläche auf Port 3000 ist noch nicht implementiert.</p>
+      <p>Der API-Server läuft. Die Social-MAN-Weboberfläche wird separat über den Web-Service bereitgestellt.</p>
       <ul>
         <li><a href="/health">Liveness prüfen</a></li>
         <li><a href="/ready">Abhängigkeiten prüfen</a></li>
@@ -57,6 +61,7 @@ export interface CreateApiOptions {
   readonly config: ApiConfig;
   readonly readinessProbes: readonly ReadinessProbe[];
   readonly auth?: Omit<AuthRoutesOptions, "allowedOrigin">;
+  readonly media?: Omit<MediaRoutesOptions, "allowedOrigin">;
   readonly workspace?: Omit<WorkspaceRoutesOptions, "allowedOrigin">;
   readonly logger?: FastifyServerOptions["logger"];
 }
@@ -156,6 +161,15 @@ export async function createApi(
     }
     registerWorkspaceRoutes(api, {
       ...options.workspace,
+      allowedOrigin,
+    });
+  }
+  if (options.media !== undefined) {
+    if (options.auth === undefined) {
+      throw new Error("Media routes require authentication routes");
+    }
+    registerMediaRoutes(api, {
+      ...options.media,
       allowedOrigin,
     });
   }

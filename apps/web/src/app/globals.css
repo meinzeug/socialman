@@ -1034,6 +1034,31 @@ select:focus-visible {
   gap: 12px;
   background: var(--surface-soft);
 }
+.upload-drop.ready {
+  border-color: color-mix(in srgb, var(--success) 45%, var(--line));
+  background: color-mix(in srgb, var(--success) 6%, var(--surface-soft));
+}
+.upload-copy {
+  min-width: 0;
+  flex: 1;
+}
+.upload-copy strong,
+.upload-copy p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.upload-picker {
+  position: relative;
+  cursor: pointer;
+}
+.upload-picker input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
 .upload-drop > span {
   width: 34px;
   height: 34px;

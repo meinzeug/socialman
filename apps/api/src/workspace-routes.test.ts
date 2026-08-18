@@ -30,6 +30,7 @@ const content = {
   id: contentId,
   brandId,
   brandName: "Demo Brand",
+  sourceMediaId: null,
   status: "DRAFT",
   title: "Demo",
   text: "Master text",

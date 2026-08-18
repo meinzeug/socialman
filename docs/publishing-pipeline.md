@@ -75,9 +75,11 @@ ID. Business retry accounting remains in PostgreSQL; exhausted events move to
 `DEAD_LETTER` instead of looping forever. Shutdown stops new claims but finishes a
 claimed batch so leases are not abandoned halfway through publication.
 
-This is infrastructure, not a completed publishing workflow. PostgreSQL/Redis crash-window
-integration tests and the consumers that load aggregate state from an outbox ID are the
-remaining Task 4.1/4.2 work.
+The target executor is implemented for the contract-tested MockPlatform path. It loads
+account variants, creates append-only attempts, uses stable target idempotency, derives
+partial job status and persists provider posts/outcome events atomically. Ready media
+is supplied through a short-lived signed URL with its verified hash/probe metadata.
+Redis crash-window testing and live-provider reconciliation remain release gates.
 
 ## Scheduling
 

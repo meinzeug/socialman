@@ -6,6 +6,7 @@ import pino from "pino";
 
 import { DeterministicAIProvider, type AIProvider } from "@social-man/ai-core";
 import { loadWorkerServerConfig } from "@social-man/config";
+import { S3ObjectStorage } from "@social-man/media";
 import type { PlatformAdapter } from "@social-man/platform-core";
 import { MockPlatformAdapter } from "@social-man/platform-mock";
 import { OutboxDispatcher } from "@social-man/queue";
@@ -13,8 +14,10 @@ import { OutboxDispatcher } from "@social-man/queue";
 import { abortableDelay } from "./abortable-delay.js";
 import { AIAnalysisProcessor } from "./ai-analysis-processor.js";
 import { createBullMqOutboxPublisher } from "./bullmq-outbox-publisher.js";
+import { MediaProcessor } from "./media-processor.js";
 import { ModerationProcessor } from "./moderation-processor.js";
 import { PostgresAIAnalysisRepository } from "./postgres-ai-analysis-repository.js";
+import { PostgresMediaProcessingRepository } from "./postgres-media-repository.js";
 import { PostgresModerationRepository } from "./postgres-moderation-repository.js";
 import { PostgresOutboxRepository } from "./postgres-outbox-repository.js";
 import { PostgresPublishingRepository } from "./postgres-publishing-repository.js";
@@ -47,6 +50,14 @@ const publisher = createBullMqOutboxPublisher(
   config.REDIS_URL,
   config.BULLMQ_PREFIX,
 );
+const storage = new S3ObjectStorage({
+  endpoint: config.S3_ENDPOINT,
+  region: config.S3_REGION,
+  bucket: config.S3_BUCKET,
+  accessKeyId: config.S3_ACCESS_KEY,
+  secretAccessKey: config.S3_SECRET_KEY,
+  forcePathStyle: config.S3_FORCE_PATH_STYLE,
+});
 const workerId = `${hostname()}:${String(process.pid)}:${randomUUID()}`;
 const dispatcher = new OutboxDispatcher({
   repository: new PostgresOutboxRepository(database),
@@ -72,6 +83,7 @@ const publishingProcessor = new PublishingProcessor({
   batchSize: config.OUTBOX_BATCH_SIZE,
   staleAfterMs: Math.max(config.OUTBOX_CLAIM_TTL_MS, 60_000),
   callTimeoutMs: 60_000,
+  mediaUrlSigner: storage,
 });
 const aiAnalysisProcessor = new AIAnalysisProcessor({
   repository: new PostgresAIAnalysisRepository(database),
@@ -87,6 +99,15 @@ const moderationProcessor = new ModerationProcessor({
   batchSize: config.OUTBOX_BATCH_SIZE,
   staleAfterMs: Math.max(config.OUTBOX_CLAIM_TTL_MS, 60_000),
   callTimeoutMs: 60_000,
+});
+const mediaProcessor = new MediaProcessor({
+  repository: new PostgresMediaProcessingRepository(database),
+  storage,
+  workerId,
+  batchSize: Math.min(config.OUTBOX_BATCH_SIZE, 4),
+  staleAfterMs: Math.max(config.OUTBOX_CLAIM_TTL_MS, 5 * 60_000),
+  processingTimeoutMs: 30 * 60_000,
+  maxFileSizeBytes: 5 * 1024 * 1024 * 1024,
 });
 const controller = new AbortController();
 
@@ -106,12 +127,14 @@ let consecutiveFailures = 0;
 while (!controller.signal.aborted) {
   let nextPollDelayMs = config.OUTBOX_POLL_INTERVAL_MS;
   try {
-    const [outbox, publishing, aiAnalysis, moderation] = await Promise.all([
-      dispatcher.dispatchOnce(controller.signal),
-      publishingProcessor.processDue(controller.signal),
-      aiAnalysisProcessor.processDue(controller.signal),
-      moderationProcessor.processDue(controller.signal),
-    ]);
+    const [outbox, publishing, aiAnalysis, moderation, media] =
+      await Promise.all([
+        dispatcher.dispatchOnce(controller.signal),
+        publishingProcessor.processDue(controller.signal),
+        aiAnalysisProcessor.processDue(controller.signal),
+        moderationProcessor.processDue(controller.signal),
+        mediaProcessor.processDue(controller.signal),
+      ]);
     consecutiveFailures = 0;
     if (outbox.claimed > 0) {
       logger.info({ ...outbox, workerId }, "Outbox batch dispatched");
@@ -124,6 +147,9 @@ while (!controller.signal.aborted) {
     }
     if (moderation.claimed > 0) {
       logger.info({ ...moderation, workerId }, "Moderation actions processed");
+    }
+    if (media.claimed > 0) {
+      logger.info({ ...media, workerId }, "Media assets processed");
     }
   } catch (error) {
     consecutiveFailures += 1;

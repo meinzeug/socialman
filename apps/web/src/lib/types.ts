@@ -74,6 +74,7 @@ export interface ContentItem {
   readonly id: string;
   readonly brandId: string;
   readonly brandName: string;
+  readonly sourceMediaId: string | null;
   readonly status: "DRAFT" | "READY" | "SCHEDULED" | "ARCHIVED";
   readonly title: string | null;
   readonly text: string;
@@ -159,4 +160,35 @@ export interface AIAnalysisRequest {
   readonly provider: string;
   readonly model: string;
   readonly createdAt: string;
+}
+
+export interface MediaAsset {
+  readonly id: string;
+  readonly kind: "IMAGE" | "VIDEO";
+  readonly state:
+    | "UPLOADING"
+    | "QUARANTINED"
+    | "INSPECTING"
+    | "READY"
+    | "REJECTED"
+    | "DELETED";
+  readonly originalName: string;
+  readonly declaredMimeType: string | null;
+  readonly detectedMimeType: string | null;
+  readonly sizeBytes: number | null;
+  readonly sha256: string | null;
+  readonly probeData: Readonly<Record<string, unknown>> | null;
+  readonly rejectionReason: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface MediaUploadSession {
+  readonly asset: MediaAsset;
+  readonly upload: {
+    readonly url: string;
+    readonly method: "PUT";
+    readonly headers: Readonly<Record<string, string>>;
+    readonly expiresAt: string;
+  };
 }

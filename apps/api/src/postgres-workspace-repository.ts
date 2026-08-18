@@ -58,6 +58,7 @@ interface ContentRow extends QueryResultRow {
   readonly id: string;
   readonly brandId: string;
   readonly brandName: string;
+  readonly sourceMediaId: string | null;
   readonly status: string;
   readonly title: string | null;
   readonly text: string;
@@ -376,6 +377,7 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
           SELECT
             item."id"::text AS "id",
             item."brandId"::text AS "brandId",
+            item."sourceMediaId"::text AS "sourceMediaId",
             brand."name" AS "brandName",
             item."status"::text AS "status",
             item."title",
@@ -404,18 +406,48 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
         input.brandId,
         input.variants.map((variant) => variant.socialAccountId),
       );
+      const requiresMedia = input.variants.some(
+        (variant) => variant.kind !== "TEXT",
+      );
+      if (
+        requiresMedia &&
+        (input.sourceMediaId === undefined || input.sourceMediaId === null)
+      ) {
+        throw new DomainError(
+          "VALIDATION_ERROR",
+          "Image and video content requires a ready source media asset",
+        );
+      }
+      if (
+        !requiresMedia &&
+        input.sourceMediaId !== undefined &&
+        input.sourceMediaId !== null
+      ) {
+        throw new DomainError(
+          "VALIDATION_ERROR",
+          "Text-only content cannot reference a source media asset",
+        );
+      }
+      if (input.sourceMediaId !== undefined && input.sourceMediaId !== null) {
+        await this.assertReadyMedia(
+          client,
+          input.sourceMediaId,
+          input.variants.map((variant) => variant.kind),
+        );
+      }
       const contentId = randomUUID();
       await client.query(
         `
           INSERT INTO "content_items" (
-            "id", "workspaceId", "brandId", "createdById", "status", "title", "text", "updatedAt"
-          ) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 'DRAFT', $5, $6, NOW())
+            "id", "workspaceId", "brandId", "createdById", "sourceMediaId", "status", "title", "text", "updatedAt"
+          ) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, 'DRAFT', $6, $7, NOW())
         `,
         [
           contentId,
           actor.workspaceId,
           input.brandId,
           actor.userId,
+          input.sourceMediaId ?? null,
           input.title ?? null,
           input.text,
         ],
@@ -1083,6 +1115,46 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
     }
   }
 
+  private async assertReadyMedia(
+    client: PoolClient,
+    mediaAssetId: string,
+    contentKinds: readonly ContentKind[],
+  ): Promise<void> {
+    const expectedKinds = new Set(
+      contentKinds
+        .filter((contentKind) => contentKind !== "TEXT")
+        .map((contentKind) => (contentKind === "IMAGE" ? "IMAGE" : "VIDEO")),
+    );
+    if (expectedKinds.size !== 1 || contentKinds.includes("TEXT")) {
+      throw new DomainError(
+        "VALIDATION_ERROR",
+        "One source media asset requires compatible non-text content variants",
+      );
+    }
+    const result = await client.query<
+      { readonly kind: string; readonly state: string } & QueryResultRow
+    >(
+      `SELECT "kind"::text AS "kind", "state"::text AS "state" FROM "media_assets" WHERE "id" = $1::uuid`,
+      [mediaAssetId],
+    );
+    const media = result.rows[0];
+    if (media?.state !== "READY") {
+      throw new DomainError(
+        "VALIDATION_ERROR",
+        "Source media is missing or has not passed inspection",
+      );
+    }
+    if (media.kind !== "IMAGE" && media.kind !== "VIDEO") {
+      throw new Error("Database returned an invalid media kind");
+    }
+    if (!expectedKinds.has(media.kind)) {
+      throw new DomainError(
+        "VALIDATION_ERROR",
+        "Source media kind does not match the content variants",
+      );
+    }
+  }
+
   private async requireContent(
     client: PoolClient,
     contentId: string,
@@ -1090,6 +1162,7 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
     const result = await client.query<ContentRow>(
       `
         SELECT item."id"::text AS "id", item."brandId"::text AS "brandId", brand."name" AS "brandName",
+          item."sourceMediaId"::text AS "sourceMediaId",
           item."status"::text AS "status", item."title", item."text", item."version", item."createdAt", item."updatedAt"
         FROM "content_items" AS item
         INNER JOIN "brands" AS brand ON brand."id" = item."brandId"
@@ -1146,6 +1219,7 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
       id: row.id,
       brandId: row.brandId,
       brandName: row.brandName,
+      sourceMediaId: row.sourceMediaId,
       status: parseContentStatus(row.status),
       title: row.title,
       text: row.text,

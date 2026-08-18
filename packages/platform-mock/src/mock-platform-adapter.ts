@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import {
   type AnalyticsMetric,
   type AnalyticsQuery,
@@ -106,8 +108,6 @@ export class MockPlatformAdapter implements PlatformAdapter {
   private readonly now: () => Date;
   private readonly allowUnknownCommentMutations: boolean;
   private publishFailuresRemaining: number;
-  private postSequence = 0;
-  private commentSequence = 1;
   private readonly postsById = new Map<string, PlatformPost>();
   private readonly postIdByIdempotencyKey = new Map<string, string>();
   private readonly commentsById = new Map<string, MutableMockComment>();
@@ -223,8 +223,7 @@ export class MockPlatformAdapter implements PlatformAdapter {
         );
       }
 
-      this.postSequence += 1;
-      const platformPostId = `mock-post-${String(this.postSequence)}`;
+      const platformPostId = `mock-post-${this.deterministicProviderId(idempotencyKey)}`;
       const post: PlatformPost = {
         platformPostId,
         url: `https://mock.social-man.invalid/posts/${platformPostId}`,
@@ -291,8 +290,7 @@ export class MockPlatformAdapter implements PlatformAdapter {
         return previousResult;
       }
       const parent = this.requireMutableComment(request.platformCommentId);
-      this.commentSequence += 1;
-      const platformCommentId = `mock-comment-${String(this.commentSequence)}`;
+      const platformCommentId = `mock-comment-${this.deterministicProviderId(idempotencyKey)}`;
       this.commentsById.set(platformCommentId, {
         platformCommentId,
         platformPostId: parent.platformPostId,
@@ -450,6 +448,13 @@ export class MockPlatformAdapter implements PlatformAdapter {
       );
     }
     return context.idempotencyKey;
+  }
+
+  private deterministicProviderId(idempotencyKey: string): string {
+    return createHash("sha256")
+      .update(idempotencyKey)
+      .digest("hex")
+      .slice(0, 24);
   }
 
   private requirePost(platformPostId: string): PlatformPost {

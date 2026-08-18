@@ -55,6 +55,22 @@ describe("MockPlatformAdapter contract", () => {
     expect(posts.items).toHaveLength(1);
   });
 
+  it("keeps provider IDs stable across demo worker restarts", async () => {
+    const firstWorker = new MockPlatformAdapter({ now: () => now });
+    const restartedWorker = new MockPlatformAdapter({ now: () => now });
+
+    const first = await firstWorker.publishing.publish(
+      context("restart-safe-target"),
+      publishRequest,
+    );
+    const afterRestart = await restartedWorker.publishing.publish(
+      context("restart-safe-target"),
+      publishRequest,
+    );
+
+    expect(afterRestart.platformPostId).toBe(first.platformPostId);
+  });
+
   it("requires idempotency on every external mutation", async () => {
     const adapter = new MockPlatformAdapter({ now: () => now });
 

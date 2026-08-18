@@ -1,4 +1,5 @@
 import { loadApiServerConfig } from "@social-man/config";
+import { S3ObjectStorage } from "@social-man/media";
 import {
   Argon2idPasswordHasher,
   SessionTokenCodec,
@@ -8,6 +9,7 @@ import {
 import { createApi } from "./app.js";
 import { createInfrastructureProbes } from "./infrastructure-probes.js";
 import { PostgresAuthRepository } from "./postgres-auth-repository.js";
+import { PostgresMediaRepository } from "./postgres-media-repository.js";
 import { PostgresWorkspaceRepository } from "./postgres-workspace-repository.js";
 
 const config = loadApiServerConfig();
@@ -20,6 +22,18 @@ const authService = await createAuthService({
   tokenCodec,
   sessionTtlMs: config.SESSION_TTL_SECONDS * 1_000,
 });
+const cookieName =
+  config.NODE_ENV === "production"
+    ? "__Host-socialman_session"
+    : "socialman_session";
+const storage = new S3ObjectStorage({
+  endpoint: config.S3_ENDPOINT,
+  region: config.S3_REGION,
+  bucket: config.S3_BUCKET,
+  accessKeyId: config.S3_ACCESS_KEY,
+  secretAccessKey: config.S3_SECRET_KEY,
+  forcePathStyle: config.S3_FORCE_PATH_STYLE,
+});
 const api = await createApi({
   config: {
     appBaseUrl: config.APP_BASE_URL,
@@ -30,20 +44,20 @@ const api = await createApi({
   auth: {
     service: authService,
     tokenCodec,
-    cookieName:
-      config.NODE_ENV === "production"
-        ? "__Host-socialman_session"
-        : "socialman_session",
+    cookieName,
     cookieSecure: config.NODE_ENV === "production",
     sessionTtlSeconds: config.SESSION_TTL_SECONDS,
   },
   workspace: {
     service: authService,
     repository: new PostgresWorkspaceRepository(infrastructure.database),
-    cookieName:
-      config.NODE_ENV === "production"
-        ? "__Host-socialman_session"
-        : "socialman_session",
+    cookieName,
+  },
+  media: {
+    service: authService,
+    repository: new PostgresMediaRepository(infrastructure.database),
+    storage,
+    cookieName,
   },
   readinessProbes: infrastructure.probes,
 });

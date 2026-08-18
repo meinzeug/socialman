@@ -11,6 +11,7 @@
   "references": [
     { "path": "../../packages/auth" },
     { "path": "../../packages/config" },
+    { "path": "../../packages/media" },
     { "path": "../../packages/shared" }
   ]
 }

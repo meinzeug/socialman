@@ -57,7 +57,12 @@ Implemented endpoints in the current vertical slice:
 | `POST` | `/api/v1/workspaces/:workspaceId/content/:contentId/publish` | `CONTENT_PUBLISH`; capability validation and `202` |
 | `GET` | `/api/v1/workspaces/:workspaceId/publishing/:publishingJobId` | `CONTENT_READ`; target-level status/errors |
 | `GET` | `/api/v1/workspaces/:workspaceId/comments` | `COMMENTS_READ`; search/platform/review/unanswered filters |
-| `POST` | `/api/v1/workspaces/:workspaceId/comments/:commentId/moderation` | `COMMENTS_MODERATE`; capability check, audit and queue intent |
+| `POST` | `/api/v1/workspaces/:workspaceId/comments/:commentId/analyze` | `COMMENTS_MODERATE`; deduplicated schema-validated AI job |
+| `POST` | `/api/v1/workspaces/:workspaceId/comments/:commentId/moderation` | `COMMENTS_MODERATE`; reply/hide/delete capability check, audit and queue intent |
+| `POST` | `/api/v1/workspaces/:workspaceId/media/uploads` | `MEDIA_WRITE`; exact-size direct S3 upload signature |
+| `POST` | `/api/v1/workspaces/:workspaceId/media/:mediaAssetId/complete` | `MEDIA_WRITE`; object metadata validation and quarantine |
+| `GET` | `/api/v1/workspaces/:workspaceId/media` | `WORKSPACE_READ`; bounded asset list |
+| `GET` | `/api/v1/workspaces/:workspaceId/media/:mediaAssetId` | `WORKSPACE_READ`; inspection status/result |
 
 The broader target resource surface remains:
 

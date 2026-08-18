@@ -456,8 +456,18 @@ model MediaAsset {
   detectedMimeType String?        @db.VarChar(255)
   sha256           String?        @db.Char(64)
   sizeBytes        BigInt?
+  declaredSizeBytes BigInt?
   probeData        Json?
   rejectionReason  String?        @db.Text
+  uploadExpiresAt  DateTime?      @db.Timestamptz(3)
+  uploadedAt       DateTime?      @db.Timestamptz(3)
+  stateVersion     Int            @default(1)
+  attemptCount     Int            @default(0)
+  maxAttempts      Int            @default(5)
+  nextAttemptAt    DateTime?      @db.Timestamptz(3)
+  processingStartedAt DateTime?   @db.Timestamptz(3)
+  lastErrorCategory String?       @db.VarChar(80)
+  lastErrorMessage String?        @db.Text
   createdAt        DateTime       @default(now()) @db.Timestamptz(3)
   updatedAt        DateTime       @updatedAt @db.Timestamptz(3)
   workspace        Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -466,7 +476,7 @@ model MediaAsset {
   contentItems     ContentItem[]
 
   @@unique([workspaceId, id])
-  @@index([workspaceId, state, createdAt(sort: Desc)])
+  @@index([workspaceId, state, nextAttemptAt, createdAt(sort: Desc)])
   @@map("media_assets")
 }
 
