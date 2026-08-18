@@ -266,3 +266,149 @@ describe("MetaPlatformAdapter publishing", () => {
     expect(request).not.toHaveBeenCalled();
   });
 });
+
+describe("MetaPlatformAdapter comments", () => {
+  it("walks Facebook posts, comments and replies with an opaque cursor", async () => {
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(json({ data: [{ id: "post-1" }] }))
+      .mockResolvedValueOnce(
+        json({
+          data: [
+            {
+              id: "comment-1",
+              message: "Top level",
+              from: { id: "user-1", name: "Ada" },
+              created_time: "2026-08-18T12:00:00Z",
+              like_count: 4,
+              is_hidden: false,
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        json({
+          data: [
+            {
+              id: "reply-1",
+              message: "A reply",
+              from: { id: "user-2", name: "Grace" },
+              created_time: "2026-08-18T12:01:00Z",
+              like_count: 1,
+            },
+          ],
+        }),
+      );
+    const adapter = new MetaPlatformAdapter({
+      platform: "facebook",
+      credentials: credentials("page-1"),
+      fetch: request,
+    });
+
+    const first = await adapter.comments.list(context(), { limit: 50 });
+    expect(first.items).toEqual([
+      expect.objectContaining({
+        platformCommentId: "comment-1",
+        platformPostId: "post-1",
+        parentPlatformCommentId: null,
+        authorPlatformId: "user-1",
+        likeCount: 4,
+      }),
+    ]);
+    expect(first.nextCursor).not.toBeNull();
+    if (first.nextCursor === null) throw new Error("Expected reply cursor");
+    const second = await adapter.comments.list(context(), {
+      limit: 50,
+      cursor: first.nextCursor,
+    });
+    expect(second).toEqual({
+      items: [
+        expect.objectContaining({
+          platformCommentId: "reply-1",
+          platformThreadId: "comment-1",
+          parentPlatformCommentId: "comment-1",
+          interactionType: "REPLY",
+        }),
+      ],
+      nextCursor: null,
+    });
+    const replyUrl = request.mock.calls[2]?.[0];
+    expect(replyUrl).toBeInstanceOf(URL);
+    expect(replyUrl instanceof URL ? replyUrl.pathname : "").toBe(
+      "/v26.0/comment-1/comments",
+    );
+  });
+
+  it("normalizes Instagram comments and advances provider cursors", async () => {
+    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      json({
+        data: [
+          {
+            id: "ig-comment-1",
+            text: "Question?",
+            username: "viewer",
+            timestamp: "2026-08-18T12:00:00Z",
+            hidden: true,
+          },
+        ],
+        paging: {
+          cursors: { after: "next-comments" },
+          next: "https://graph.facebook.com/v26.0/post-1/comments?after=next-comments",
+        },
+      }),
+    );
+    const adapter = new MetaPlatformAdapter({
+      platform: "instagram",
+      credentials: credentials("ig-1"),
+      fetch: request,
+    });
+
+    const page = await adapter.comments.list(context(), {
+      limit: 25,
+      platformPostId: "ig-post-1",
+    });
+
+    expect(page.items[0]).toMatchObject({
+      platformCommentId: "ig-comment-1",
+      authorName: "viewer",
+      text: "Question?",
+      providerState: "HIDDEN",
+    });
+    expect(page.nextCursor).not.toBeNull();
+  });
+
+  it("executes explicit reply/hide/delete mutations without blind retries", async () => {
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(json({ id: "reply-created" }))
+      .mockResolvedValueOnce(json({ success: true }))
+      .mockResolvedValueOnce(json({ success: true }));
+    const adapter = new MetaPlatformAdapter({
+      platform: "instagram",
+      credentials: credentials("ig-1"),
+      fetch: request,
+    });
+
+    await expect(
+      adapter.comments.reply(context(), {
+        platformCommentId: "comment-1",
+        text: "Thanks!",
+      }),
+    ).resolves.toMatchObject({
+      platformCommentId: "reply-created",
+      providerState: "PUBLISHED",
+    });
+    await expect(
+      adapter.comments.moderate(context(), "comment-1", "HIDE"),
+    ).resolves.toMatchObject({ providerState: "HIDDEN", reversible: true });
+    await expect(
+      adapter.comments.moderate(context(), "comment-1", "DELETE"),
+    ).resolves.toMatchObject({ providerState: "DELETED", reversible: false });
+    const hideBody = request.mock.calls[1]?.[1]?.body;
+    expect(hideBody).toBeInstanceOf(URLSearchParams);
+    expect(
+      hideBody instanceof URLSearchParams ? hideBody.get("hide") : null,
+    ).toBe("true");
+    expect(request.mock.calls[2]?.[1]?.method).toBe("DELETE");
+  });
+});

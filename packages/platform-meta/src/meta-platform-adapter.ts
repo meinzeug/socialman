@@ -2,11 +2,17 @@ import { z } from "zod";
 
 import {
   PlatformError,
+  type CommentModerationAction,
+  type CommentMutationResult,
+  type CursorPage,
+  type ListCommentsRequest,
   type PlatformAdapter,
   type PlatformCallContext,
   type PublishMedia,
   type PublishRequest,
   type PublishResult,
+  type ReplyToCommentRequest,
+  type UnifiedPlatformComment,
 } from "@social-man/platform-core";
 
 import {
@@ -17,6 +23,7 @@ import {
 const VERIFIED_AT = "2026-08-18";
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 const PULL_URL_TTL_SECONDS = 60 * 60;
+const CURSOR_MAX_BYTES = 32_768;
 
 const instagramFieldsSchema = z
   .object({
@@ -51,6 +58,84 @@ const providerErrorSchema = z.looseObject({
     })
     .optional(),
 });
+const pagingSchema = z
+  .looseObject({
+    cursors: z
+      .looseObject({ after: z.string().min(1).max(2_000).optional() })
+      .optional(),
+    next: z.url().max(8_192).optional(),
+  })
+  .optional();
+const postListSchema = z.looseObject({
+  data: z.array(z.looseObject({ id: z.string().min(1).max(500) })).max(100),
+  paging: pagingSchema,
+});
+const commentAuthorSchema = z.looseObject({
+  id: z.string().min(1).max(500).optional(),
+  name: z.string().max(500).optional(),
+  username: z.string().max(500).optional(),
+});
+const commentItemSchema = z.looseObject({
+  id: z.string().min(1).max(500),
+  message: z.string().max(100_000).optional(),
+  text: z.string().max(100_000).optional(),
+  username: z.string().max(500).optional(),
+  from: commentAuthorSchema.optional(),
+  created_time: z.iso.datetime({ offset: true }).optional(),
+  timestamp: z.iso.datetime({ offset: true }).optional(),
+  like_count: z
+    .number()
+    .int()
+    .nonnegative()
+    .max(Number.MAX_SAFE_INTEGER)
+    .optional(),
+  is_hidden: z.boolean().optional(),
+  hidden: z.boolean().optional(),
+  parent: z.looseObject({ id: z.string().min(1).max(500) }).optional(),
+});
+const commentListSchema = z.looseObject({
+  data: z.array(commentItemSchema).max(100),
+  paging: pagingSchema,
+});
+const mutationSchema = z.looseObject({
+  id: z.string().min(1).max(500).optional(),
+  success: z.boolean().optional(),
+});
+const commentCursorSchema = z.discriminatedUnion("mode", [
+  z
+    .object({
+      version: z.literal(1),
+      mode: z.literal("POSTS"),
+      after: z.string().min(1).max(2_000).nullable(),
+    })
+    .strict(),
+  z
+    .object({
+      version: z.literal(1),
+      mode: z.literal("COMMENTS"),
+      postId: z.string().min(1).max(500),
+      after: z.string().min(1).max(2_000).nullable(),
+      remainingPosts: z.array(z.string().min(1).max(500)).max(100),
+      postsAfter: z.string().min(1).max(2_000).nullable(),
+    })
+    .strict(),
+  z
+    .object({
+      version: z.literal(1),
+      mode: z.literal("REPLIES"),
+      postId: z.string().min(1).max(500),
+      parentId: z.string().min(1).max(500),
+      remainingParentIds: z.array(z.string().min(1).max(500)).max(100),
+      after: z.string().min(1).max(2_000).nullable(),
+      commentsAfter: z.string().min(1).max(2_000).nullable(),
+      remainingPosts: z.array(z.string().min(1).max(500)).max(100),
+      postsAfter: z.string().min(1).max(2_000).nullable(),
+    })
+    .strict(),
+]);
+
+type MetaCommentCursor = z.output<typeof commentCursorSchema>;
+type MetaComment = z.output<typeof commentItemSchema>;
 const instagramStateSchema = z.discriminatedUnion("phase", [
   z
     .object({
@@ -268,6 +353,107 @@ function requireCheckpoint(
   };
 }
 
+function decodeCommentCursor(value: string | undefined): MetaCommentCursor {
+  if (value === undefined) {
+    return { version: 1, mode: "POSTS", after: null };
+  }
+  if (Buffer.byteLength(value, "utf8") > CURSOR_MAX_BYTES) {
+    throw new PlatformError(
+      "VALIDATION_ERROR",
+      "Meta comment cursor is too large",
+    );
+  }
+  try {
+    const decoded = Buffer.from(value, "base64url").toString("utf8");
+    if (Buffer.byteLength(decoded, "utf8") > CURSOR_MAX_BYTES) {
+      throw new Error("decoded cursor is too large");
+    }
+    const parsed = commentCursorSchema.safeParse(JSON.parse(decoded));
+    if (parsed.success) return parsed.data;
+  } catch {
+    // Every malformed cursor receives the same public validation error.
+  }
+  throw new PlatformError("VALIDATION_ERROR", "Meta comment cursor is invalid");
+}
+
+function encodeCommentCursor(value: MetaCommentCursor | null): string | null {
+  if (value === null) return null;
+  const encoded = Buffer.from(JSON.stringify(value), "utf8").toString(
+    "base64url",
+  );
+  if (Buffer.byteLength(encoded, "utf8") > CURSOR_MAX_BYTES) {
+    throw new PlatformError(
+      "PLATFORM_ERROR",
+      "Meta comment cursor exceeded its size limit",
+    );
+  }
+  return encoded;
+}
+
+function nextAfter(paging: z.output<typeof pagingSchema>): string | null {
+  return paging?.next === undefined ? null : (paging.cursors?.after ?? null);
+}
+
+function nextPostState(
+  remainingPosts: readonly string[],
+  postsAfter: string | null,
+): MetaCommentCursor | null {
+  const [postId, ...rest] = remainingPosts;
+  if (postId !== undefined) {
+    return {
+      version: 1,
+      mode: "COMMENTS",
+      postId,
+      after: null,
+      remainingPosts: rest,
+      postsAfter,
+    };
+  }
+  return postsAfter === null
+    ? null
+    : { version: 1, mode: "POSTS", after: postsAfter };
+}
+
+function unifiedComment(
+  comment: MetaComment,
+  platform: "facebook" | "instagram",
+  postId: string,
+  parentId: string | null,
+): UnifiedPlatformComment {
+  const publishedAt = comment.created_time ?? comment.timestamp;
+  if (publishedAt === undefined) {
+    throw new PlatformError(
+      "PLATFORM_ERROR",
+      "Meta comment omitted its publication timestamp",
+    );
+  }
+  const authorName =
+    comment.from?.name ??
+    comment.from?.username ??
+    comment.username ??
+    `${platform} user`;
+  const actualParentId = comment.parent?.id ?? parentId;
+  const hidden = comment.is_hidden ?? comment.hidden ?? false;
+  return {
+    platformCommentId: comment.id,
+    platformPostId: postId,
+    platformThreadId: actualParentId ?? comment.id,
+    interactionType: actualParentId === null ? "COMMENT" : "REPLY",
+    authorPlatformId: comment.from?.id ?? `${platform}:unknown:${comment.id}`,
+    authorName,
+    text: comment.message ?? comment.text ?? "",
+    publishedAt,
+    updatedAt: null,
+    parentPlatformCommentId: actualParentId,
+    likeCount: comment.like_count ?? null,
+    providerState: hidden ? "HIDDEN" : "PUBLISHED",
+    raw: {
+      source: "meta-graph-api",
+      hidden,
+    },
+  };
+}
+
 export class MetaPlatformAdapter implements PlatformAdapter {
   public readonly metadata;
   public readonly capabilities;
@@ -346,6 +532,25 @@ export class MetaPlatformAdapter implements PlatformAdapter {
         },
       };
     },
+  } as const;
+
+  public readonly comments = {
+    list: async (
+      context: PlatformCallContext,
+      request: ListCommentsRequest,
+    ): Promise<CursorPage<UnifiedPlatformComment>> =>
+      await this.listComments(context, request),
+    reply: async (
+      context: PlatformCallContext,
+      request: ReplyToCommentRequest,
+    ): Promise<CommentMutationResult> =>
+      await this.replyToComment(context, request),
+    moderate: async (
+      context: PlatformCallContext,
+      platformCommentId: string,
+      action: CommentModerationAction,
+    ): Promise<CommentMutationResult> =>
+      await this.moderateComment(context, platformCommentId, action),
   } as const;
 
   private async publishFacebook(
@@ -619,6 +824,331 @@ export class MetaPlatformAdapter implements PlatformAdapter {
       throw new PlatformError(
         "MEDIA_ERROR",
         "Instagram video publishing requires an MP4 video",
+      );
+    }
+  }
+
+  private async listComments(
+    context: PlatformCallContext,
+    request: ListCommentsRequest,
+  ): Promise<CursorPage<UnifiedPlatformComment>> {
+    if (
+      !Number.isInteger(request.limit) ||
+      request.limit < 1 ||
+      request.limit > 100
+    ) {
+      throw new PlatformError(
+        "VALIDATION_ERROR",
+        "Meta comment page limit is invalid",
+      );
+    }
+    const credential = await this.options.credentials.getCredential(context);
+    const cursor: MetaCommentCursor =
+      request.cursor === undefined && request.platformPostId !== undefined
+        ? {
+            version: 1,
+            mode: "COMMENTS",
+            postId: request.platformPostId,
+            after: null,
+            remainingPosts: [],
+            postsAfter: null,
+          }
+        : decodeCommentCursor(request.cursor);
+    if (cursor.mode === "POSTS") {
+      const url = this.graphUrl(
+        `${credential.providerAccountId}/${this.options.platform === "facebook" ? "feed" : "media"}`,
+      );
+      url.searchParams.set("fields", "id");
+      url.searchParams.set("limit", String(Math.min(request.limit, 100)));
+      if (cursor.after !== null) url.searchParams.set("after", cursor.after);
+      if (request.since !== undefined) {
+        const since = new Date(request.since);
+        if (!Number.isFinite(since.getTime())) {
+          throw new PlatformError(
+            "VALIDATION_ERROR",
+            "Meta comment high-water mark is invalid",
+          );
+        }
+        url.searchParams.set(
+          "since",
+          String(Math.floor(since.getTime() / 1_000)),
+        );
+      }
+      const posts = await requestJson(
+        this.request,
+        url,
+        {
+          headers: { authorization: `Bearer ${credential.accessToken}` },
+          signal: context.signal,
+        },
+        postListSchema,
+        "Meta post discovery for comment sync",
+      );
+      const [post, ...remainingPosts] = posts.data.map((item) => item.id);
+      const postsAfter = nextAfter(posts.paging);
+      if (post === undefined) {
+        return {
+          items: [],
+          nextCursor: encodeCommentCursor(
+            postsAfter === null
+              ? null
+              : { version: 1, mode: "POSTS", after: postsAfter },
+          ),
+        };
+      }
+      return await this.listCommentPage(
+        context,
+        credential.accessToken,
+        {
+          version: 1,
+          mode: "COMMENTS",
+          postId: post,
+          after: null,
+          remainingPosts,
+          postsAfter,
+        },
+        request.limit,
+      );
+    }
+    if (cursor.mode === "COMMENTS") {
+      return await this.listCommentPage(
+        context,
+        credential.accessToken,
+        cursor,
+        request.limit,
+      );
+    }
+    return await this.listReplyPage(
+      context,
+      credential.accessToken,
+      cursor,
+      request.limit,
+    );
+  }
+
+  private async listCommentPage(
+    context: PlatformCallContext,
+    accessToken: string,
+    cursor: Extract<MetaCommentCursor, { readonly mode: "COMMENTS" }>,
+    limit: number,
+  ): Promise<CursorPage<UnifiedPlatformComment>> {
+    const url = this.graphUrl(`${cursor.postId}/comments`);
+    url.searchParams.set("fields", this.commentFields());
+    url.searchParams.set("limit", String(limit));
+    if (cursor.after !== null) url.searchParams.set("after", cursor.after);
+    if (this.options.platform === "facebook") {
+      url.searchParams.set("filter", "stream");
+    }
+    const comments = await requestJson(
+      this.request,
+      url,
+      {
+        headers: { authorization: `Bearer ${accessToken}` },
+        signal: context.signal,
+      },
+      commentListSchema,
+      "Meta comment synchronization",
+    );
+    const commentsAfter = nextAfter(comments.paging);
+    const parentIds = comments.data
+      .filter((comment) => comment.parent === undefined)
+      .map((comment) => comment.id);
+    const [parentId, ...remainingParentIds] = parentIds;
+    const nextState: MetaCommentCursor | null =
+      parentId === undefined
+        ? commentsAfter === null
+          ? nextPostState(cursor.remainingPosts, cursor.postsAfter)
+          : { ...cursor, after: commentsAfter }
+        : {
+            version: 1,
+            mode: "REPLIES",
+            postId: cursor.postId,
+            parentId,
+            remainingParentIds,
+            after: null,
+            commentsAfter,
+            remainingPosts: cursor.remainingPosts,
+            postsAfter: cursor.postsAfter,
+          };
+    return {
+      items: comments.data.map((comment) =>
+        unifiedComment(comment, this.options.platform, cursor.postId, null),
+      ),
+      nextCursor: encodeCommentCursor(nextState),
+    };
+  }
+
+  private async listReplyPage(
+    context: PlatformCallContext,
+    accessToken: string,
+    cursor: Extract<MetaCommentCursor, { readonly mode: "REPLIES" }>,
+    limit: number,
+  ): Promise<CursorPage<UnifiedPlatformComment>> {
+    const edge = this.options.platform === "facebook" ? "comments" : "replies";
+    const url = this.graphUrl(`${cursor.parentId}/${edge}`);
+    url.searchParams.set("fields", this.commentFields());
+    url.searchParams.set("limit", String(limit));
+    if (cursor.after !== null) url.searchParams.set("after", cursor.after);
+    const replies = await requestJson(
+      this.request,
+      url,
+      {
+        headers: { authorization: `Bearer ${accessToken}` },
+        signal: context.signal,
+      },
+      commentListSchema,
+      "Meta comment-reply synchronization",
+    );
+    const repliesAfter = nextAfter(replies.paging);
+    let nextState: MetaCommentCursor | null;
+    if (repliesAfter !== null) {
+      nextState = { ...cursor, after: repliesAfter };
+    } else {
+      const [parentId, ...remainingParentIds] = cursor.remainingParentIds;
+      if (parentId !== undefined) {
+        nextState = {
+          ...cursor,
+          parentId,
+          remainingParentIds,
+          after: null,
+        };
+      } else if (cursor.commentsAfter !== null) {
+        nextState = {
+          version: 1,
+          mode: "COMMENTS",
+          postId: cursor.postId,
+          after: cursor.commentsAfter,
+          remainingPosts: cursor.remainingPosts,
+          postsAfter: cursor.postsAfter,
+        };
+      } else {
+        nextState = nextPostState(cursor.remainingPosts, cursor.postsAfter);
+      }
+    }
+    return {
+      items: replies.data.map((comment) =>
+        unifiedComment(
+          comment,
+          this.options.platform,
+          cursor.postId,
+          cursor.parentId,
+        ),
+      ),
+      nextCursor: encodeCommentCursor(nextState),
+    };
+  }
+
+  private async replyToComment(
+    context: PlatformCallContext,
+    request: ReplyToCommentRequest,
+  ): Promise<CommentMutationResult> {
+    this.commentId(request.platformCommentId);
+    const text = request.text.trim();
+    if (text.length === 0 || text.length > 2_000) {
+      throw new PlatformError(
+        "VALIDATION_ERROR",
+        "Meta comment replies must contain 1 to 2000 characters",
+      );
+    }
+    const credential = await this.options.credentials.getCredential(context);
+    const response = await requestJson(
+      this.request,
+      this.graphUrl(`${request.platformCommentId}/comments`),
+      {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${credential.accessToken}`,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({ message: text }),
+        signal: context.signal,
+      },
+      mutationSchema,
+      "Meta comment reply",
+      true,
+    );
+    if (response.id === undefined) {
+      throw new PlatformError(
+        "OUTCOME_UNKNOWN",
+        "Meta comment reply returned no identifier",
+        { retryable: false },
+      );
+    }
+    return {
+      platformCommentId: response.id,
+      providerRequestId: null,
+      providerState: "PUBLISHED",
+      reversible: false,
+      raw: { source: "meta-graph-api", parentId: request.platformCommentId },
+    };
+  }
+
+  private async moderateComment(
+    context: PlatformCallContext,
+    platformCommentId: string,
+    action: CommentModerationAction,
+  ): Promise<CommentMutationResult> {
+    this.commentId(platformCommentId);
+    const credential = await this.options.credentials.getCredential(context);
+    const deleting = action === "DELETE";
+    const parameter =
+      this.options.platform === "facebook" ? "is_hidden" : "hide";
+    const response = await requestJson(
+      this.request,
+      this.graphUrl(platformCommentId),
+      {
+        method: deleting ? "DELETE" : "POST",
+        headers: {
+          authorization: `Bearer ${credential.accessToken}`,
+          ...(!deleting
+            ? { "content-type": "application/x-www-form-urlencoded" }
+            : {}),
+        },
+        ...(!deleting
+          ? {
+              body: new URLSearchParams({
+                [parameter]: String(action === "HIDE"),
+              }),
+            }
+          : {}),
+        signal: context.signal,
+      },
+      mutationSchema,
+      `Meta comment ${action.toLowerCase()}`,
+      true,
+    );
+    if (response.success !== true) {
+      throw new PlatformError(
+        "OUTCOME_UNKNOWN",
+        "Meta comment moderation returned no confirmation",
+        { retryable: false },
+      );
+    }
+    return {
+      platformCommentId,
+      providerRequestId: null,
+      providerState:
+        action === "DELETE"
+          ? "DELETED"
+          : action === "HIDE"
+            ? "HIDDEN"
+            : "PUBLISHED",
+      reversible: action !== "DELETE",
+      raw: { source: "meta-graph-api", action },
+    };
+  }
+
+  private commentFields(): string {
+    return this.options.platform === "facebook"
+      ? "id,message,from{id,name},created_time,like_count,is_hidden,parent{id}"
+      : "id,text,username,from{id,username},timestamp,like_count,hidden,parent{id}";
+  }
+
+  private commentId(value: string): void {
+    if (value.length === 0 || value.length > 500) {
+      throw new PlatformError(
+        "VALIDATION_ERROR",
+        "Meta comment identifier is invalid",
       );
     }
   }

@@ -388,8 +388,10 @@ Instagram Professional JPEG/Reel/video-Story content. Instagram container state 
 checkpointed and polled; Facebook mutations and Instagram `media_publish` are
 checkpointed before their non-idempotent request and never blindly repeated after an
 ambiguous outcome. Meta receives one-hour signed pull URLs without storage credentials.
-Facebook video/Reels, comments, webhooks, insights, dynamic usage-header projection and
-live reviewed-account validation remain open.
+Facebook video/Reels, webhooks, insights, dynamic usage-header projection and live
+reviewed-account validation remain open. Facebook/Instagram post→comment→reply cursor
+polling plus reply/hide/unhide/delete mutations are fixture-tested and wired to the
+existing leased sync/moderation workers; webhooks are still the intended primary path.
 
 - **Goal:** deliver official image/video/Reel publishing and unified comments.
 - **Files:** Meta operation modules, webhook fixtures, analytics mapping.

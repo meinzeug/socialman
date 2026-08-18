@@ -57,6 +57,14 @@ can be delayed until the full pass; the UI must show sync freshness. Quota is re
 per provider page before I/O, and an exhausted deployment budget defers the lease without
 advancing the cursor or failure count.
 
+Facebook and Instagram polling use a bounded opaque cursor with three explicit phases:
+account posts/media, top-level comments and each root's replies. Only provider cursors
+and IDs enter the cursor; comment text never does. Incremental scans filter the post
+edge by the stored high-water timestamp, while the existing daily full reconciliation
+catches late replies on older media. Graph replies, hide/unhide and deletes remain
+distinct mutations; transport-ambiguous writes fail for human reconciliation and are
+not automatically replayed.
+
 ## Query model
 
 The MVP uses PostgreSQL full-text search and keyset pagination by `(published_at, id)`.
