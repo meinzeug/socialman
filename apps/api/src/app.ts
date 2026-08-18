@@ -23,6 +23,24 @@ declare module "fastify" {
 }
 
 const SAFE_REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/u;
+const API_LANDING_PAGE = `<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Social MAN API</title>
+  </head>
+  <body>
+    <main>
+      <h1>Social MAN API</h1>
+      <p>Der API-Server läuft. Die grafische Weboberfläche auf Port 3000 ist noch nicht implementiert.</p>
+      <ul>
+        <li><a href="/health">Liveness prüfen</a></li>
+        <li><a href="/ready">Abhängigkeiten prüfen</a></li>
+      </ul>
+    </main>
+  </body>
+</html>`;
 
 export interface ApiConfig {
   readonly appBaseUrl: string;
@@ -144,6 +162,11 @@ export async function createApi(
       route: request.routeOptions.url,
       statusCode: reply.statusCode,
     });
+  });
+
+  api.get("/", async (_request, reply) => {
+    void reply.header("cache-control", "no-store");
+    return reply.type("text/html; charset=utf-8").send(API_LANDING_PAGE);
   });
 
   api.get("/health", () => ({

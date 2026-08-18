@@ -26,6 +26,17 @@ afterEach(async () => {
 });
 
 describe("Social MAN API shell", () => {
+  it("serves a clear browser landing page at the API root", async () => {
+    const api = await testApi();
+    const response = await api.inject({ method: "GET", url: "/" });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["content-type"]).toContain("text/html");
+    expect(response.body).toContain("Social MAN API");
+    expect(response.body).toContain("/health");
+    expect(response.body).toContain("Port 3000");
+  });
+
   it("returns liveness with security and correlation headers", async () => {
     const api = await testApi();
     const response = await api.inject({
