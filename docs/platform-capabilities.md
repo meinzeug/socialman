@@ -82,7 +82,7 @@ each, with daily reset at midnight Pacific Time.
 | Login/channel | ✅ | Google OAuth + Channels | `youtube.readonly` or operation-specific scope | OAuth consent/configuration; sensitive-scope verification as applicable; no service accounts. |
 | Video upload | ✅ | Data API `videos.insert` | `youtube.upload` | Unverified post-2020 API projects upload private until audit. Current default Video Upload bucket: 100 uploads/day; max upload 256 GB. |
 | Shorts | 🟨 | Same `videos.insert` | `youtube.upload` | No Shorts endpoint. YouTube classifies qualifying square/vertical videos (currently up to three minutes); normal upload/audit quota applies. |
-| Images | ❌ standalone | `thumbnails.set` only | `youtube.upload` | Custom thumbnail is attached to a video; it is not an image post. Thumbnail eligibility/policy applies. |
+| Images | ❌ standalone | `thumbnails.set` only | `youtube.upload` | Custom thumbnail is attached to a video; it is not an image post. JPEG/PNG up to 2 MB; channel thumbnail eligibility/policy applies; approximately 50 quota units. |
 | Read comments | ✅ | `commentThreads.list`, `comments.list` | public reads may use API key; managed/private context uses read/force-SSL scope | General quota applies; pagination and disabled comments must be handled. |
 | Reply | ✅ | `comments.insert` | `youtube.force-ssl` | Authorized user/channel context; documented cost 50 units. |
 | Delete / moderate / hide-like state | 🟨 | `comments.delete`, `comments.setModerationStatus` | `youtube.force-ssl` | Owner authorization. `heldForReview`, `published`, `rejected` are YouTube states—not generic reversible hide. Writes commonly cost 50 units. |

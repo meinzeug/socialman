@@ -25,6 +25,7 @@ const publishRequest = {
   title: "Demo",
   text: "A deterministic demo post",
   media: [],
+  thumbnail: null,
   platformFields: {},
 } as const;
 

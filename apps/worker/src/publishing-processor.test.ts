@@ -36,6 +36,7 @@ const target: PublishingTargetLease = {
   text: "A platform-specific demo caption",
   platformFields: { mock: true },
   media: [],
+  thumbnail: null,
   providerOperationState: null,
 };
 

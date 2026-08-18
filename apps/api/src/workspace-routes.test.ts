@@ -11,6 +11,7 @@ const workspaceId = ids.workspace("80e33247-6d86-443f-b8c5-06358af9700f");
 const contentId = "7ef82126-0ca6-4dee-aa9c-189c2661bc91";
 const brandId = "304f8692-f1cd-422d-8237-edfb566340cd";
 const accountId = "d10bd4f1-8a3f-4ac4-a90d-f63b0fc7bbf7";
+const thumbnailMediaId = "46a5ed07-b3b9-46ea-98f9-beb464854caa";
 const publishingJobId = "4f1261e8-b84f-4aad-a5b8-167542bc4fa5";
 const principal = {
   sessionId: "a2656e5a-3d8e-4286-a3f3-68e79062641b",
@@ -41,6 +42,7 @@ const content = {
     {
       id: "4849980f-351d-4574-83db-1eea1d5f17a1",
       socialAccountId: accountId,
+      thumbnailMediaId,
       accountDisplayName: "Mock Channel",
       platform: "mock",
       kind: "VIDEO",
@@ -181,6 +183,7 @@ describe("workspace routes", () => {
         variants: [
           {
             socialAccountId: accountId,
+            thumbnailMediaId,
             kind: "VIDEO",
             text: "Variant text",
           },
@@ -210,6 +213,7 @@ describe("workspace routes", () => {
         variants: [
           {
             socialAccountId: accountId,
+            thumbnailMediaId,
             kind: "VIDEO",
             title: "Demo variant",
             text: "Variant text",
@@ -232,6 +236,7 @@ describe("workspace routes", () => {
         variants: [
           expect.objectContaining({
             socialAccountId: accountId,
+            thumbnailMediaId,
             kind: "VIDEO",
           }),
         ],

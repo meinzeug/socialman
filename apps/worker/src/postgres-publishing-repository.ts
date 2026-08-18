@@ -33,6 +33,14 @@ interface ClaimedTargetRow extends QueryResultRow {
   readonly mediaWidth: number | null;
   readonly mediaHeight: number | null;
   readonly mediaDurationMs: number | null;
+  readonly requestedThumbnailMediaId: string | null;
+  readonly thumbnailAssetId: string | null;
+  readonly thumbnailStorageKey: string | null;
+  readonly thumbnailMimeType: string | null;
+  readonly thumbnailSha256: string | null;
+  readonly thumbnailSizeBytes: string | null;
+  readonly thumbnailWidth: number | null;
+  readonly thumbnailHeight: number | null;
   readonly providerStateCiphertext: Buffer | null;
   readonly providerStateNonce: Buffer | null;
   readonly providerStateTag: Buffer | null;
@@ -99,6 +107,29 @@ function media(row: ClaimedTargetRow): PublishingTargetLease["media"] {
         row.mediaDurationMs === null ? null : row.mediaDurationMs / 1_000,
     },
   ];
+}
+
+function thumbnail(row: ClaimedTargetRow): PublishingTargetLease["thumbnail"] {
+  if (row.requestedThumbnailMediaId === null) return null;
+  if (
+    row.thumbnailAssetId === null ||
+    row.thumbnailStorageKey === null ||
+    row.thumbnailMimeType === null ||
+    row.thumbnailSha256 === null ||
+    row.thumbnailSizeBytes === null
+  ) {
+    throw new Error("Ready thumbnail is missing required publishing metadata");
+  }
+  return {
+    mediaAssetId: row.thumbnailAssetId,
+    storageKey: row.thumbnailStorageKey,
+    mimeType: row.thumbnailMimeType,
+    sha256: row.thumbnailSha256,
+    sizeBytes: integer(row.thumbnailSizeBytes),
+    width: row.thumbnailWidth,
+    height: row.thumbnailHeight,
+    durationSeconds: null,
+  };
 }
 
 function providerOperationState(row: ClaimedTargetRow): EncryptedSecret | null {
@@ -200,6 +231,14 @@ export class PostgresPublishingRepository implements PublishingRepository {
             media."width" AS "mediaWidth",
             media."height" AS "mediaHeight",
             media."durationMs" AS "mediaDurationMs",
+            variant."thumbnailMediaId"::text AS "requestedThumbnailMediaId",
+            thumbnail_asset."id"::text AS "thumbnailAssetId",
+            thumbnail."storageKey" AS "thumbnailStorageKey",
+            thumbnail."mimeType" AS "thumbnailMimeType",
+            thumbnail."sha256" AS "thumbnailSha256",
+            thumbnail."sizeBytes"::text AS "thumbnailSizeBytes",
+            thumbnail."width" AS "thumbnailWidth",
+            thumbnail."height" AS "thumbnailHeight",
             target."providerStateCiphertext", target."providerStateNonce",
             target."providerStateTag", target."providerStateKeyVersion"
           FROM "publishing_targets" AS target
@@ -211,6 +250,12 @@ export class PostgresPublishingRepository implements PublishingRepository {
           LEFT JOIN "media_assets" AS asset ON asset."id" = item."sourceMediaId" AND asset."state" = 'READY'
           LEFT JOIN "media_variants" AS media ON media."mediaAssetId" = asset."id"
             AND media."variantKey" = 'original' AND media."state" = 'READY'
+          LEFT JOIN "media_assets" AS thumbnail_asset
+            ON thumbnail_asset."id" = variant."thumbnailMediaId"
+            AND thumbnail_asset."state" = 'READY'
+          LEFT JOIN "media_variants" AS thumbnail
+            ON thumbnail."mediaAssetId" = thumbnail_asset."id"
+            AND thumbnail."variantKey" = 'original' AND thumbnail."state" = 'READY'
           WHERE target."id" = ANY($1::uuid[])
           ORDER BY target."id" ASC
         `,
@@ -254,6 +299,7 @@ export class PostgresPublishingRepository implements PublishingRepository {
         text: target.text,
         platformFields: parseRecord(target.platformFields),
         media: media(target),
+        thumbnail: thumbnail(target),
         providerOperationState: providerOperationState(target),
       }));
     } catch (error) {

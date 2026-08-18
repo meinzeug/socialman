@@ -106,6 +106,8 @@ export interface PublishRequest {
   readonly title: string | null;
   readonly text: string;
   readonly media: readonly PublishMedia[];
+  /** Optional, separately inspected cover image for platforms that support it. */
+  readonly thumbnail: PublishMedia | null;
   readonly platformFields: Readonly<Record<string, unknown>>;
 }
 

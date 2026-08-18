@@ -24,6 +24,8 @@ Committed migrations are ordered as follows:
 15. `20260818010000_comment_review_sources` separates provider/AI/rule review causes.
 16. `20260818011000_comment_full_resync` tracks complete comment reconciliation.
 17. `20260818012000_live_sync_cursor_backfill` schedules eligible live integrations.
+18. `20260818013000_content_variant_thumbnails` adds a workspace-bound, inspected
+    thumbnail asset relation to account-specific content variants.
 
 ## Conventions
 
@@ -100,8 +102,10 @@ the local credential envelope transactionally while retaining a non-secret audit
 - `media_variants` is unique by asset and variant key; probe/transcode settings and
   output hash make processing reproducible.
 - `content_items` belongs to a brand and stores master state plus optimistic `version`.
-- `content_variants` belongs to a content item and optional account target; provider
-  fields are JSON validated by the adapter-specific schema before publish.
+- `content_variants` belongs to a content item and account target; provider fields are
+  JSON validated by the adapter-specific schema before publish. Its optional thumbnail
+  relation uses the same composite workspace key as all media references, so an ID from
+  another tenant can never be attached.
 
 ### Publishing
 

@@ -48,8 +48,8 @@ of provider approval.
 - Implemented and unit/PostgreSQL-tested: cross-workspace skip-locked OAuth refresh
   leases, encrypted atomic rotation, preservation of stable refresh tokens, bounded
   retry/backoff and audited `REAUTHORIZATION_REQUIRED` notifications.
-- Next vertical work: YouTube publishing/comment sync, platform-specific transcode
-  plans, Meta OAuth/adapters and production operations.
+- Next vertical work: Meta OAuth/adapters, platform-specific transcode plans, privacy
+  lifecycle and production operations.
   Live OAuth remains gated by provider credentials, exact redirect registration and
   review access.
 
@@ -323,10 +323,12 @@ fan-out remains an operational scale trigger; cursor recovery is already durable
 **Status:** OAuth authorization URL, PKCE exchange, leased refresh/revoke operations,
 authenticated channel discovery and resumable publishing are fixture/PostgreSQL-tested.
 The upload session is encrypted before transfer, retries reconcile the provider byte
-offset, and unaudited projects are forced to private visibility. Thumbnail operations
-and live approved-account validation remain open. Deployment-wide `videos.insert` quota
-is atomically reserved with per-attempt idempotency, Pacific-time reset windows and
-workspace-safe status projections.
+offset, and unaudited projects are forced to private visibility. Custom thumbnail
+assignment is fixture-tested with an inspected per-variant asset and a post-video
+checkpoint that prevents duplicate upload. Live approved-account validation remains
+open. Deployment-wide `videos.insert` and thumbnail quota is atomically reserved with
+per-attempt idempotency, Pacific-time reset windows and workspace-safe status
+projections.
 
 - **Goal:** publish normal/Short-eligible video through the official Data API.
 - **Files:** `packages/platform-youtube/**`, provider test configuration and docs.
@@ -422,5 +424,5 @@ The credential-free vertical slice now includes Tasks **1.1–1.6**, **2.1–2.2
 original-media portions of **3.1–3.2**, the core of **3.3**, **4.1–4.3**, and the
 analysis/human-execution core of **5.2–5.4**. Operational calendar, analytics, AI usage,
   notifications, audit, search and system projections are also live. Remaining critical
-  path: OAuth vault/lifecycle, live YouTube/Meta adapters, webhook/comment sync,
-  platform transcodes, privacy lifecycle and production drills.
+  path: live Meta adapters, platform transcodes, privacy lifecycle and production
+  drills. YouTube still needs provider-approved live validation.

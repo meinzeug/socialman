@@ -87,6 +87,11 @@ versions. Counts and estimated watch minutes may be summed within their YouTube
 definition; averages and percentages may not. The configured daily analytics ceiling is
 a Social MAN safety budget, not a claim about the Google Cloud project's live quota.
 
+Video publishing also supports official `thumbnails.set`. The image is a distinct,
+inspected content-variant asset (JPEG/PNG, at most 2 MB), never a path embedded in
+provider JSON. Social MAN checkpoints the published video identity before thumbnail
+transfer, making finalization retry-safe without duplicating the video.
+
 ## Error contract
 
 Adapters throw a typed `PlatformError` containing category, retryability, optional

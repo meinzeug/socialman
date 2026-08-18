@@ -84,6 +84,7 @@ interface ContentVariantRow extends QueryResultRow {
   readonly id: string;
   readonly contentItemId: string;
   readonly socialAccountId: string;
+  readonly thumbnailMediaId: string | null;
   readonly accountDisplayName: string;
   readonly platform: string;
   readonly kind: string;
@@ -491,6 +492,14 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
           input.variants.map((variant) => variant.kind),
         );
       }
+      for (const variant of input.variants) {
+        if (
+          variant.thumbnailMediaId !== undefined &&
+          variant.thumbnailMediaId !== null
+        ) {
+          await this.assertReadyThumbnail(client, variant.thumbnailMediaId);
+        }
+      }
       const contentId = randomUUID();
       await client.query(
         `
@@ -521,15 +530,16 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
         await client.query(
           `
             INSERT INTO "content_variants" (
-              "id", "workspaceId", "contentItemId", "socialAccountId", "kind",
+              "id", "workspaceId", "contentItemId", "socialAccountId", "thumbnailMediaId", "kind",
               "title", "text", "platformFields", "validationErrors", "updatedAt"
-            ) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::"ContentKind", $6, $7, $8::jsonb, '[]'::jsonb, NOW())
+            ) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::"ContentKind", $7, $8, $9::jsonb, '[]'::jsonb, NOW())
           `,
           [
             randomUUID(),
             actor.workspaceId,
             contentId,
             variant.socialAccountId,
+            variant.thumbnailMediaId ?? null,
             variant.kind,
             variant.title ?? null,
             variant.text,
@@ -1214,6 +1224,55 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
     }
   }
 
+  private async assertReadyThumbnail(
+    client: PoolClient,
+    mediaAssetId: string,
+  ): Promise<void> {
+    const result = await client.query<
+      {
+        readonly kind: string;
+        readonly state: string;
+        readonly mimeType: string | null;
+        readonly sizeBytes: string | null;
+      } & QueryResultRow
+    >(
+      `
+        SELECT asset."kind"::text AS "kind", asset."state"::text AS "state",
+          variant."mimeType", variant."sizeBytes"::text AS "sizeBytes"
+        FROM "media_assets" AS asset
+        LEFT JOIN "media_variants" AS variant
+          ON variant."mediaAssetId" = asset."id"
+          AND variant."variantKey" = 'original' AND variant."state" = 'READY'
+        WHERE asset."id" = $1::uuid
+      `,
+      [mediaAssetId],
+    );
+    const media = result.rows[0];
+    if (
+      media?.kind !== "IMAGE" ||
+      media.state !== "READY" ||
+      media.mimeType === null ||
+      media.sizeBytes === null
+    ) {
+      throw new DomainError(
+        "VALIDATION_ERROR",
+        "Thumbnail is missing or has not passed image inspection",
+      );
+    }
+    if (!new Set(["image/jpeg", "image/png"]).has(media.mimeType)) {
+      throw new DomainError(
+        "VALIDATION_ERROR",
+        "Thumbnail must be a JPEG or PNG image",
+      );
+    }
+    if (Number(media.sizeBytes) > 2 * 1024 * 1024) {
+      throw new DomainError(
+        "VALIDATION_ERROR",
+        "Thumbnail must not exceed 2 MB",
+      );
+    }
+  }
+
   private async requireContent(
     client: PoolClient,
     contentId: string,
@@ -1247,7 +1306,8 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
     const variants = await client.query<ContentVariantRow>(
       `
         SELECT variant."id"::text AS "id", variant."contentItemId"::text AS "contentItemId",
-          variant."socialAccountId"::text AS "socialAccountId", account."displayName" AS "accountDisplayName",
+          variant."socialAccountId"::text AS "socialAccountId", variant."thumbnailMediaId"::text AS "thumbnailMediaId",
+          account."displayName" AS "accountDisplayName",
           platform."slug" AS "platform", variant."kind"::text AS "kind", variant."title", variant."text",
           variant."platformFields", variant."version"
         FROM "content_variants" AS variant
@@ -1264,6 +1324,7 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
       values.push({
         id: variant.id,
         socialAccountId: variant.socialAccountId,
+        thumbnailMediaId: variant.thumbnailMediaId,
         accountDisplayName: variant.accountDisplayName,
         platform: variant.platform,
         kind: parseContentKind(variant.kind),

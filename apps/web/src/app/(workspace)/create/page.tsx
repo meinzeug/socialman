@@ -31,6 +31,9 @@ export default function CreatePage() {
   const [file, setFile] = useState<File | null>(null);
   const [media, setMedia] = useState<MediaAsset | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [thumbnailFile, setThumbnailFile] = useState<File | null>(null);
+  const [thumbnail, setThumbnail] = useState<MediaAsset | null>(null);
+  const [uploadingThumbnail, setUploadingThumbnail] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -62,6 +65,16 @@ export default function CreatePage() {
         (account) => account.brandId === brandId && account.status === "ACTIVE",
       ) ?? [],
     [accounts, brandId],
+  );
+  const hasYouTubeVideoTarget = useMemo(
+    () =>
+      (kind === "VIDEO" || kind === "SHORT") &&
+      selected.some(
+        (id) =>
+          availableAccounts.find((account) => account.id === id)?.platform ===
+          "youtube",
+      ),
+    [availableAccounts, kind, selected],
   );
 
   useEffect(() => {
@@ -179,6 +192,91 @@ export default function CreatePage() {
     }
   }
 
+  function selectThumbnail(nextFile: File | undefined): void {
+    setThumbnail(null);
+    if (nextFile === undefined) {
+      setThumbnailFile(null);
+      return;
+    }
+    if (!new Set(["image/jpeg", "image/png"]).has(nextFile.type)) {
+      setThumbnailFile(null);
+      setError("YouTube-Thumbnails müssen JPEG- oder PNG-Dateien sein.");
+      return;
+    }
+    if (nextFile.size <= 0 || nextFile.size > 2 * 1024 * 1024) {
+      setThumbnailFile(null);
+      setError("YouTube-Thumbnails dürfen maximal 2 MB groß sein.");
+      return;
+    }
+    setError(null);
+    setThumbnailFile(nextFile);
+  }
+
+  async function uploadThumbnail(): Promise<void> {
+    if (workspaceId === null || thumbnailFile === null) return;
+    setUploadingThumbnail(true);
+    setError(null);
+    try {
+      const session = await apiRequest<MediaUploadSession>(
+        workspacePath(workspaceId, "media/uploads"),
+        {
+          method: "POST",
+          body: JSON.stringify({
+            originalName: thumbnailFile.name,
+            contentType: thumbnailFile.type,
+            sizeBytes: thumbnailFile.size,
+          }),
+        },
+      );
+      setThumbnail(session.asset);
+      const uploaded = await fetch(session.upload.url, {
+        method: session.upload.method,
+        headers: session.upload.headers,
+        body: thumbnailFile,
+      });
+      if (!uploaded.ok) {
+        throw new Error(
+          `Thumbnail-Upload fehlgeschlagen (${String(uploaded.status)}).`,
+        );
+      }
+      let current = await apiRequest<MediaAsset>(
+        workspacePath(workspaceId, `media/${session.asset.id}/complete`),
+        { method: "POST", body: "{}" },
+      );
+      setThumbnail(current);
+      for (
+        let attempt = 0;
+        attempt < 120 && current.state !== "READY";
+        attempt += 1
+      ) {
+        if (current.state === "REJECTED") {
+          throw new Error(
+            current.rejectionReason ??
+              "Das Thumbnail hat die Sicherheitsprüfung nicht bestanden.",
+          );
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 1_000));
+        current = await apiRequest<MediaAsset>(
+          workspacePath(workspaceId, `media/${session.asset.id}`),
+        );
+        setThumbnail(current);
+      }
+      if (current.state !== "READY") {
+        throw new Error(
+          "Die Thumbnail-Prüfung dauert länger als erwartet. Der Status bleibt gespeichert.",
+        );
+      }
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Thumbnail konnte nicht hochgeladen werden.",
+      );
+    } finally {
+      setUploadingThumbnail(false);
+    }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     if (workspaceId === null || selected.length === 0) {
@@ -188,6 +286,16 @@ export default function CreatePage() {
     if (kind !== "TEXT" && media?.state !== "READY") {
       setError(
         "Lade zuerst ein Medium hoch und warte auf die erfolgreiche Prüfung.",
+      );
+      return;
+    }
+    if (
+      hasYouTubeVideoTarget &&
+      thumbnailFile !== null &&
+      thumbnail?.state !== "READY"
+    ) {
+      setError(
+        "Lade das ausgewählte Thumbnail hoch oder entferne die Auswahl.",
       );
       return;
     }
@@ -203,6 +311,13 @@ export default function CreatePage() {
           text,
           variants: selected.map((socialAccountId) => ({
             socialAccountId,
+            thumbnailMediaId:
+              (kind === "VIDEO" || kind === "SHORT") &&
+              availableAccounts.find(
+                (account) => account.id === socialAccountId,
+              )?.platform === "youtube"
+                ? (thumbnail?.id ?? null)
+                : null,
             kind,
             title: title.trim() || null,
             text,
@@ -330,6 +445,48 @@ export default function CreatePage() {
               </button>
             </div>
           )}
+          {!hasYouTubeVideoTarget ? null : (
+            <div
+              className={`upload-drop ${thumbnail?.state === "READY" ? "ready" : ""}`}
+            >
+              <span>{thumbnail?.state === "READY" ? "✓" : "▧"}</span>
+              <div className="upload-copy">
+                <strong>
+                  {thumbnailFile === null
+                    ? "YouTube-Thumbnail (optional)"
+                    : thumbnailFile.name}
+                </strong>
+                <p>
+                  {thumbnail === null
+                    ? "JPEG oder PNG · maximal 2 MB"
+                    : thumbnail.state === "READY"
+                      ? "Sicher geprüft · wird nach dem Video gesetzt"
+                      : `Status: ${thumbnail.state}`}
+                </p>
+              </div>
+              <label className="secondary-button compact upload-picker">
+                Auswählen
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png"
+                  disabled={uploadingThumbnail}
+                  onChange={(event) => selectThumbnail(event.target.files?.[0])}
+                />
+              </label>
+              <button
+                type="button"
+                className="primary-button compact"
+                disabled={
+                  thumbnailFile === null ||
+                  uploadingThumbnail ||
+                  thumbnail?.state === "READY"
+                }
+                onClick={() => void uploadThumbnail()}
+              >
+                {uploadingThumbnail ? "Prüfung läuft …" : "Hochladen"}
+              </button>
+            </div>
+          )}
         </section>
         <aside className="panel composer-targets">
           <div className="composer-step">
@@ -388,7 +545,10 @@ export default function CreatePage() {
             disabled={
               submitting ||
               selected.length === 0 ||
-              (kind !== "TEXT" && media?.state !== "READY")
+              (kind !== "TEXT" && media?.state !== "READY") ||
+              (hasYouTubeVideoTarget &&
+                thumbnailFile !== null &&
+                thumbnail?.state !== "READY")
             }
           >
             {submitting ? "Speichern …" : "Als Entwurf speichern"}

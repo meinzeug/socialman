@@ -27,6 +27,7 @@ export interface PublishingTargetLease {
   readonly text: string;
   readonly platformFields: Readonly<Record<string, unknown>>;
   readonly media: readonly PublishingMediaLease[];
+  readonly thumbnail: PublishingMediaLease | null;
   readonly providerOperationState: EncryptedSecret | null;
 }
 
@@ -243,6 +244,7 @@ export class PublishingProcessor {
         title: target.title,
         text: target.text,
         media,
+        thumbnail: await this.resolveThumbnail(target),
         platformFields: target.platformFields,
       };
       const quotaRequirements =
@@ -334,6 +336,17 @@ export class PublishingProcessor {
         };
       }),
     );
+  }
+
+  private async resolveThumbnail(
+    target: PublishingTargetLease,
+  ): Promise<PublishMedia | null> {
+    if (target.thumbnail === null) return null;
+    const [thumbnail] = await this.resolveMedia({
+      ...target,
+      media: [target.thumbnail],
+    });
+    return thumbnail ?? null;
   }
 
   private async readProviderOperationState(

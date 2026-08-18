@@ -64,6 +64,13 @@ responses, are limited to 64 KiB, are updated through the target lease compare-a
 and are erased after `PUBLISHED`. `RECONCILING` is itself leased and bounded by the
 target's hard attempt limit, so an unknown outcome cannot loop forever.
 
+YouTube custom thumbnails use a second checkpoint after `videos.insert` returns the
+immutable video ID and before `thumbnails.set` starts. A retry therefore resumes only
+the idempotent thumbnail assignment and cannot upload the video twice. The Composer and
+API accept only separately inspected JPEG/PNG assets up to the official 2 MB limit;
+the provider's channel-eligibility decision remains authoritative. Both upload costs
+are reserved before the first mutation.
+
 ## Retry classification
 
 | Category | Default |
@@ -96,8 +103,8 @@ append-only attempts, uses stable target idempotency, derives partial job status
 persists provider posts/outcome events atomically. Ready media is supplied through a
 short-lived signed URL with its verified hash/probe metadata. YouTube queries the
 provider-confirmed offset before every media transfer and resumes with an exact range.
-Redis crash-window testing, central quota reservation and live approved-account
-reconciliation remain release gates.
+Redis crash-window testing and live approved-account reconciliation remain release
+gates; central quota reservation is implemented for Data/Analytics operations.
 
 ## Scheduling
 

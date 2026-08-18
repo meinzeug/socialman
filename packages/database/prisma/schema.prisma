@@ -511,6 +511,7 @@ model MediaAsset {
   uploadedBy          User           @relation("MediaUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
   variants            MediaVariant[]
   contentItems        ContentItem[]
+  thumbnailVariants   ContentVariant[] @relation("ContentVariantThumbnail")
 
   @@unique([workspaceId, id])
   @@index([workspaceId, state, nextAttemptAt, createdAt(sort: Desc)])
@@ -575,6 +576,7 @@ model ContentVariant {
   workspaceId       String             @db.Uuid
   contentItemId     String             @db.Uuid
   socialAccountId   String             @db.Uuid
+  thumbnailMediaId  String?            @db.Uuid
   kind              ContentKind
   title             String?            @db.VarChar(500)
   text              String             @default("") @db.Text
@@ -586,11 +588,13 @@ model ContentVariant {
   workspace         Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   contentItem       ContentItem        @relation(fields: [workspaceId, contentItemId], references: [workspaceId, id], onDelete: Cascade)
   socialAccount     SocialAccount      @relation(fields: [workspaceId, socialAccountId], references: [workspaceId, id], onDelete: Restrict)
+  thumbnailMedia    MediaAsset?        @relation("ContentVariantThumbnail", fields: [workspaceId, thumbnailMediaId], references: [workspaceId, id], onDelete: Restrict)
   publishingTargets PublishingTarget[]
 
   @@unique([contentItemId, socialAccountId, kind])
   @@unique([workspaceId, id])
   @@index([workspaceId, socialAccountId, updatedAt(sort: Desc)])
+  @@index([workspaceId, thumbnailMediaId])
   @@map("content_variants")
 }
 

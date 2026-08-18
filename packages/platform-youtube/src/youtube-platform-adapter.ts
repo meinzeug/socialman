@@ -41,6 +41,8 @@ const COMMENT_MODERATION_SOURCE =
   "https://developers.google.com/youtube/v3/docs/comments/setModerationStatus";
 const ANALYTICS_SOURCE =
   "https://developers.google.com/youtube/analytics/reference/reports/query";
+const THUMBNAIL_SOURCE =
+  "https://developers.google.com/youtube/v3/docs/thumbnails/set";
 const COMMENT_CURSOR_MAX_BYTES = 32_768;
 const PROVIDER_RESPONSE_MAX_BYTES = 2 * 1024 * 1024;
 const UPLOAD_HOSTS = new Set(["www.googleapis.com", "youtube.googleapis.com"]);
@@ -56,6 +58,16 @@ const operationStateSchema = z
       .max(256 * 1024 ** 3),
     mimeType: z.string().min(1).max(200),
     createdAt: z.iso.datetime({ offset: true }),
+  })
+  .strict();
+
+const thumbnailStateSchema = z
+  .object({
+    kind: z.literal("youtube-thumbnail-v1"),
+    videoId: z.string().min(1).max(500),
+    platformUrl: z.url().max(4_096),
+    providerRequestId: z.string().max(1_000).nullable(),
+    publishedAt: z.iso.datetime({ offset: true }),
   })
   .strict();
 
@@ -285,6 +297,7 @@ export const YOUTUBE_OFFICIAL_CAPABILITIES = withCapabilities(
     TOKEN_REFRESH: supported([]),
     PUBLISH_VIDEO: supported([UPLOAD_SCOPE], API_SOURCE, [
       "Uploads from unaudited API projects are restricted to private visibility.",
+      "Custom thumbnails require an eligible channel and JPEG/PNG media no larger than 2 MB.",
     ]),
     PUBLISH_SHORT: supported([UPLOAD_SCOPE], SHORTS_SOURCE, [
       "Shorts use the normal video upload API and are classified by YouTube.",
@@ -726,6 +739,22 @@ function requireVideo(request: PublishRequest): PublishMedia {
   return media;
 }
 
+function validateThumbnail(thumbnail: PublishMedia | null): void {
+  if (thumbnail === null) return;
+  if (!new Set(["image/jpeg", "image/png"]).has(thumbnail.mimeType)) {
+    throw new PlatformError(
+      "MEDIA_ERROR",
+      "YouTube thumbnails must be JPEG or PNG images",
+    );
+  }
+  if (thumbnail.sizeBytes <= 0 || thumbnail.sizeBytes > 2 * 1024 * 1024) {
+    throw new PlatformError(
+      "MEDIA_ERROR",
+      "YouTube thumbnails must not exceed 2 MB",
+    );
+  }
+}
+
 export class YouTubePlatformAdapter implements PlatformAdapter {
   public readonly metadata = {
     slug: "youtube",
@@ -788,8 +817,12 @@ export class YouTubePlatformAdapter implements PlatformAdapter {
       const existingState = operationStateSchema.safeParse(
         context.providerOperationState,
       );
-      if (existingState.success) return [];
+      const thumbnailState = thumbnailStateSchema.safeParse(
+        context.providerOperationState,
+      );
+      if (existingState.success || thumbnailState.success) return [];
       requireVideo(request);
+      validateThumbnail(request.thumbnail);
       const fields = platformFieldsSchema.safeParse(request.platformFields);
       if (!fields.success) {
         throw new PlatformError(
@@ -810,6 +843,7 @@ export class YouTubePlatformAdapter implements PlatformAdapter {
           resetAt: quotaWindow.resetAt.toISOString(),
           sourceUrl: QUOTA_SOURCE,
         },
+        ...(request.thumbnail === null ? [] : this.generalQuota(50)),
       ];
     },
     publish: async (
@@ -817,6 +851,7 @@ export class YouTubePlatformAdapter implements PlatformAdapter {
       request: PublishRequest,
     ): Promise<PublishResult> => {
       const media = requireVideo(request);
+      validateThumbnail(request.thumbnail);
       const fields = platformFieldsSchema.safeParse(request.platformFields);
       if (!fields.success) {
         throw new PlatformError(
@@ -826,6 +861,17 @@ export class YouTubePlatformAdapter implements PlatformAdapter {
       }
       const { accessToken } =
         await this.options.credentials.getCredential(context);
+      const thumbnailState = thumbnailStateSchema.safeParse(
+        context.providerOperationState,
+      );
+      if (thumbnailState.success) {
+        return await this.finishThumbnail(
+          accessToken,
+          request.thumbnail,
+          thumbnailState.data,
+          context.signal,
+        );
+      }
       let state = operationStateSchema.safeParse(
         context.providerOperationState,
       );
@@ -858,10 +904,41 @@ export class YouTubePlatformAdapter implements PlatformAdapter {
           "YouTube upload state failed",
         );
       }
-      return await this.resumeUpload(
+      const published = await this.resumeUpload(
         accessToken,
         media,
         state.data,
+        context.signal,
+      );
+      if (published.status !== "PUBLISHED" || request.thumbnail === null) {
+        return published;
+      }
+      if (
+        published.platformPostId === null ||
+        published.platformUrl === null ||
+        context.checkpointProviderOperation === undefined
+      ) {
+        throw new PlatformError(
+          "OUTCOME_UNKNOWN",
+          "YouTube thumbnail finalization cannot be checkpointed",
+          { retryable: true },
+        );
+      }
+      const finalization = {
+        kind: "youtube-thumbnail-v1",
+        videoId: published.platformPostId,
+        platformUrl: published.platformUrl,
+        providerRequestId: published.providerRequestId,
+        publishedAt:
+          typeof published.raw["publishedAt"] === "string"
+            ? published.raw["publishedAt"]
+            : this.now().toISOString(),
+      } as const;
+      await context.checkpointProviderOperation(finalization);
+      return await this.finishThumbnail(
+        accessToken,
+        request.thumbnail,
+        finalization,
         context.signal,
       );
     },
@@ -1533,6 +1610,72 @@ export class YouTubePlatformAdapter implements PlatformAdapter {
       sizeBytes: media.sizeBytes,
       mimeType: media.mimeType,
       createdAt: this.now().toISOString(),
+    };
+  }
+
+  private async finishThumbnail(
+    accessToken: string,
+    thumbnail: PublishMedia | null,
+    state: z.output<typeof thumbnailStateSchema>,
+    signal: AbortSignal,
+  ): Promise<PublishResult> {
+    if (thumbnail === null) {
+      throw new PlatformError(
+        "MEDIA_ERROR",
+        "YouTube thumbnail checkpoint no longer matches the content variant",
+      );
+    }
+    const source = await this.request(thumbnail.downloadUrl, {
+      redirect: "error",
+      signal,
+    });
+    const body = validateMediaSource(source, 0, thumbnail.sizeBytes);
+    const url = new URL(
+      "https://www.googleapis.com/upload/youtube/v3/thumbnails/set",
+    );
+    url.search = new URLSearchParams({
+      uploadType: "media",
+      videoId: state.videoId,
+    }).toString();
+    const response = await fetchYouTube(
+      this.request,
+      url,
+      {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${accessToken}`,
+          "content-length": String(thumbnail.sizeBytes),
+          "content-type": thumbnail.mimeType,
+        },
+        body,
+        redirect: "error",
+        signal,
+        duplex: "half",
+      },
+      "YouTube thumbnail upload",
+      false,
+    );
+    if (!response.ok) {
+      throw await platformHttpError(
+        response,
+        "YouTube thumbnail upload",
+        false,
+      );
+    }
+    await providerJson(response, "YouTube thumbnail upload", false);
+    return {
+      status: "PUBLISHED",
+      platformPostId: state.videoId,
+      platformUrl: state.platformUrl,
+      providerRequestId: state.providerRequestId,
+      raw: {
+        publishedAt: state.publishedAt,
+        thumbnail: {
+          applied: true,
+          mediaAssetId: thumbnail.mediaAssetId,
+          source: THUMBNAIL_SOURCE,
+        },
+      },
     };
   }
 

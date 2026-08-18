@@ -52,6 +52,7 @@ const publishRequest: PublishRequest = {
       durationSeconds: 30,
     },
   ],
+  thumbnail: null,
   platformFields: { privacyStatus: "public" },
 };
 
@@ -248,6 +249,145 @@ describe("YouTubePlatformAdapter publishing", () => {
     expect(
       new Headers(request.mock.calls[2]?.[1]?.headers).get("content-range"),
     ).toBe("bytes 2-4/5");
+  });
+
+  it("checkpoints the published video before applying a custom thumbnail", async () => {
+    const uploadUrl =
+      "https://www.googleapis.com/upload/youtube/v3/videos?upload_id=session-thumbnail";
+    const thumbnail = {
+      mediaAssetId: "thumbnail-1",
+      downloadUrl: "https://storage.example.test/signed-thumbnail",
+      mimeType: "image/png",
+      sha256: "b".repeat(64),
+      sizeBytes: 4,
+      width: 1280,
+      height: 720,
+      durationSeconds: null,
+    } as const;
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        response(null, { status: 200, location: uploadUrl }),
+      )
+      .mockResolvedValueOnce(response(null, { status: 308 }))
+      .mockResolvedValueOnce(new Response("video", { status: 200 }))
+      .mockResolvedValueOnce(
+        response(
+          { id: "video-thumbnail" },
+          {
+            status: 200,
+            headers: { "x-guploader-uploadid": "video-request" },
+          },
+        ),
+      )
+      .mockResolvedValueOnce(new Response("image", { status: 200 }))
+      .mockResolvedValueOnce(response({ items: [] }, { status: 200 }));
+    const checkpoint = vi.fn().mockResolvedValue(undefined);
+    const adapter = new YouTubePlatformAdapter({
+      quotaProjectKey: "test-project",
+      dailyGeneralQuotaLimit: 123,
+      credentials: {
+        getCredential: vi.fn().mockResolvedValue({
+          accessToken: "access-token",
+          providerAccountId: "channel-1",
+        }),
+      },
+      fetch: request,
+      now: () => new Date("2026-08-18T18:00:00.000Z"),
+    });
+    const withThumbnail = { ...publishRequest, thumbnail };
+
+    expect(
+      adapter.publishing.getQuotaRequirements(context, withThumbnail),
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ quotaType: "videos.insert.daily", units: 1 }),
+        expect.objectContaining({
+          quotaType: "youtube-data-api.general.daily",
+          units: 50,
+          limit: 123,
+        }),
+      ]),
+    );
+    const result = await adapter.publishing.publish(
+      { ...context, checkpointProviderOperation: checkpoint },
+      withThumbnail,
+    );
+
+    expect(result).toMatchObject({
+      status: "PUBLISHED",
+      platformPostId: "video-thumbnail",
+      raw: { thumbnail: { applied: true, mediaAssetId: "thumbnail-1" } },
+    });
+    expect(checkpoint).toHaveBeenCalledTimes(2);
+    expect(checkpoint).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        kind: "youtube-thumbnail-v1",
+        videoId: "video-thumbnail",
+      }),
+    );
+    const thumbnailCall = request.mock.calls[5];
+    const thumbnailUrl = thumbnailCall?.[0];
+    expect(thumbnailUrl).toBeInstanceOf(URL);
+    expect(
+      thumbnailUrl instanceof URL ? thumbnailUrl.toString() : "",
+    ).toContain(
+      "/youtube/v3/thumbnails/set?uploadType=media&videoId=video-thumbnail",
+    );
+    expect(new Headers(thumbnailCall?.[1]?.headers).get("content-type")).toBe(
+      "image/png",
+    );
+  });
+
+  it("retries thumbnail finalization without uploading the video again", async () => {
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response("image", { status: 200 }))
+      .mockResolvedValueOnce(response({ items: [] }, { status: 200 }));
+    const adapter = new YouTubePlatformAdapter({
+      quotaProjectKey: "test-project",
+      credentials: {
+        getCredential: vi.fn().mockResolvedValue({
+          accessToken: "access-token",
+          providerAccountId: "channel-1",
+        }),
+      },
+      fetch: request,
+    });
+
+    const result = await adapter.publishing.publish(
+      {
+        ...context,
+        providerOperationState: {
+          kind: "youtube-thumbnail-v1",
+          videoId: "existing-video",
+          platformUrl: "https://www.youtube.com/watch?v=existing-video",
+          providerRequestId: "video-request",
+          publishedAt: "2026-08-18T18:00:00Z",
+        },
+      },
+      {
+        ...publishRequest,
+        thumbnail: {
+          mediaAssetId: "thumbnail-1",
+          downloadUrl: "https://storage.example.test/signed-thumbnail",
+          mimeType: "image/jpeg",
+          sha256: "b".repeat(64),
+          sizeBytes: 5,
+          width: 1280,
+          height: 720,
+          durationSeconds: null,
+        },
+      },
+    );
+
+    expect(result.platformPostId).toBe("existing-video");
+    expect(request).toHaveBeenCalledTimes(2);
+    const thumbnailUrl = request.mock.calls[1]?.[0];
+    expect(thumbnailUrl).toBeInstanceOf(URL);
+    expect(
+      thumbnailUrl instanceof URL ? thumbnailUrl.toString() : "",
+    ).toContain("thumbnails/set");
   });
 
   it("rejects an untrusted provider upload redirect before media transfer", async () => {

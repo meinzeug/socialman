@@ -81,6 +81,7 @@ export type ContentKind = "TEXT" | "IMAGE" | "VIDEO" | "SHORT" | "STORY";
 export interface ContentVariant {
   readonly id: string;
   readonly socialAccountId: string;
+  readonly thumbnailMediaId: string | null;
   readonly accountDisplayName: string;
   readonly platform: string;
   readonly kind: ContentKind;

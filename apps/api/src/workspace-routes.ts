@@ -36,6 +36,7 @@ const createContentBodySchema = z
         z
           .object({
             socialAccountId: z.uuid(),
+            thumbnailMediaId: z.uuid().nullable().optional(),
             kind: contentKindSchema,
             title: z.string().trim().min(1).max(500).nullable().optional(),
             text: z.string().max(100_000).default(""),
@@ -163,6 +164,7 @@ export interface AccountSummary {
 export interface ContentVariantView {
   readonly id: string;
   readonly socialAccountId: string;
+  readonly thumbnailMediaId: string | null;
   readonly accountDisplayName: string;
   readonly platform: string;
   readonly kind: ContentKind;
@@ -292,6 +294,7 @@ export interface CreateContentInput {
   readonly text: string;
   readonly variants: readonly {
     readonly socialAccountId: string;
+    readonly thumbnailMediaId?: string | null;
     readonly kind: ContentKind;
     readonly title?: string | null;
     readonly text: string;
@@ -491,6 +494,9 @@ export function registerWorkspaceRoutes(
       text: body.text,
       variants: body.variants.map((variant) => ({
         socialAccountId: variant.socialAccountId,
+        ...(variant.thumbnailMediaId === undefined
+          ? {}
+          : { thumbnailMediaId: variant.thumbnailMediaId }),
         kind: variant.kind,
         text: variant.text,
         platformFields: variant.platformFields,
