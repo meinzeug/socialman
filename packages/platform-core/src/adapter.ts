@@ -74,20 +74,33 @@ export interface PostOperations {
 }
 
 export interface CommentOperations {
-  list(
+  getListQuotaRequirements?(
+    context: PlatformCallContext,
+    request: ListCommentsRequest,
+  ): readonly ProviderQuotaRequirement[];
+  list?(
     context: PlatformCallContext,
     request: ListCommentsRequest,
   ): Promise<CursorPage<UnifiedPlatformComment>>;
-  reply(
+  getReplyQuotaRequirements?(
+    context: PlatformCallContext,
+    request: ReplyToCommentRequest,
+  ): readonly ProviderQuotaRequirement[];
+  reply?(
     context: PlatformCallContext,
     request: ReplyToCommentRequest,
   ): Promise<CommentMutationResult>;
-  moderate(
+  getModerationQuotaRequirements?(
+    context: PlatformCallContext,
+    platformCommentId: string,
+    action: CommentModerationAction,
+  ): readonly ProviderQuotaRequirement[];
+  moderate?(
     context: PlatformCallContext,
     platformCommentId: string,
     action: CommentModerationAction,
   ): Promise<CommentMutationResult>;
-  setLike(
+  setLike?(
     context: PlatformCallContext,
     platformCommentId: string,
     liked: boolean,

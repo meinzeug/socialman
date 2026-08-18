@@ -286,7 +286,30 @@ export default function AccountsPage() {
                     <small>Letzte Synchronisierung</small>
                     <strong>{formatDate(account.lastSyncedAt)}</strong>
                   </span>
+                  {account.capabilities.some(
+                    (capability) =>
+                      account.platform !== "mock" &&
+                      capability.key === "COMMENTS_READ" &&
+                      capability.available,
+                  ) ? (
+                    <span>
+                      <small>Kommentar-Sync / nächster Lauf</small>
+                      <strong>
+                        {formatDate(account.commentLastSyncedAt)} /{" "}
+                        {formatDate(account.commentNextSyncAt)}
+                      </strong>
+                    </span>
+                  ) : null}
                 </div>
+                {account.commentSyncError === null ? null : (
+                  <div className="info-note warning-note" role="status">
+                    <span>!</span>
+                    <p>
+                      Kommentar-Sync: {account.commentSyncError} (Fehler{" "}
+                      {account.commentSyncFailureCount})
+                    </p>
+                  </div>
+                )}
                 <div className="capability-list">
                   <p className="eyebrow">CAPABILITIES · {supported.length}</p>
                   <div>
@@ -300,6 +323,10 @@ export default function AccountsPage() {
                 <details className="account-technical-details">
                   <summary>Technische Details</summary>
                   <p>{account.grantedScopes.length} OAuth-Scopes gewährt</p>
+                  <p>
+                    Letzter vollständiger Kommentarabgleich:{" "}
+                    {formatDate(account.commentLastFullSyncedAt)}
+                  </p>
                   <ul>
                     {account.grantedScopes.map((scope) => (
                       <li key={scope}>{scope}</li>

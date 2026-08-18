@@ -21,6 +21,30 @@ const operationGroupByCapability: Readonly<
   RATE_LIMIT_STATUS: "rateLimits",
 };
 
+function hasCapabilityOperation(
+  adapter: PlatformAdapter,
+  capability: CapabilityKey,
+): boolean {
+  switch (capability) {
+    case "COMMENTS_READ":
+      return adapter.comments?.list !== undefined;
+    case "COMMENTS_REPLY":
+      return adapter.comments?.reply !== undefined;
+    case "COMMENTS_DELETE":
+    case "COMMENTS_HIDE":
+    case "USER_BLOCK":
+      return adapter.comments?.moderate !== undefined;
+    case "COMMENT_LIKE_WRITE":
+      return adapter.comments?.setLike !== undefined;
+    default: {
+      const operationGroup = operationGroupByCapability[capability];
+      return (
+        operationGroup === undefined || adapter[operationGroup] !== undefined
+      );
+    }
+  }
+}
+
 export interface ContractViolation {
   readonly capability: CapabilityKey | null;
   readonly message: string;
@@ -52,17 +76,13 @@ export function inspectAdapterContract(
       continue;
     }
 
-    const operationGroup = operationGroupByCapability[capability];
     const potentiallyAvailable =
       descriptor.status === "SUPPORTED" || descriptor.status === "RESTRICTED";
-    if (
-      potentiallyAvailable &&
-      operationGroup !== undefined &&
-      adapter[operationGroup] === undefined
-    ) {
+    if (potentiallyAvailable && !hasCapabilityOperation(adapter, capability)) {
+      const operationGroup = operationGroupByCapability[capability];
       violations.push({
         capability,
-        message: `reported ${descriptor.status} without ${operationGroup} operations`,
+        message: `reported ${descriptor.status} without ${operationGroup ?? "required"} operations`,
       });
     }
   }

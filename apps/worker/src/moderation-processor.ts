@@ -5,6 +5,8 @@ import type {
 import { decideRetry } from "@social-man/queue";
 import { DomainError, ids, type ErrorCategory } from "@social-man/shared";
 
+import type { RateLimitManager } from "./rate-limit-manager.js";
+
 export interface ModerationLease {
   readonly id: string;
   readonly workspaceId: string;
@@ -41,6 +43,7 @@ export interface ModerationRepository {
     lease: ModerationLease,
     failure: ModerationFailure,
   ): Promise<boolean>;
+  deferForRateLimit(lease: ModerationLease, resetAt: Date): Promise<boolean>;
 }
 
 export interface ModerationCycleResult {
@@ -48,6 +51,7 @@ export interface ModerationCycleResult {
   readonly completed: number;
   readonly retried: number;
   readonly failed: number;
+  readonly rateLimited: number;
   readonly staleCompletions: number;
 }
 
@@ -58,6 +62,7 @@ export interface ModerationProcessorOptions {
   readonly batchSize: number;
   readonly staleAfterMs: number;
   readonly callTimeoutMs: number;
+  readonly rateLimitManager: RateLimitManager;
   readonly now?: () => Date;
   readonly random?: () => number;
 }
@@ -110,6 +115,7 @@ export class ModerationProcessor {
         completed: 0,
         retried: 0,
         failed: 0,
+        rateLimited: 0,
         staleCompletions: 0,
       };
     }
@@ -123,6 +129,7 @@ export class ModerationProcessor {
       completed: 0,
       retried: 0,
       failed: 0,
+      rateLimited: 0,
       staleCompletions: 0,
     };
     for (const lease of leases) {
@@ -144,10 +151,14 @@ export class ModerationProcessor {
     parentSignal: AbortSignal,
   ): Promise<{
     readonly applied: boolean;
-    readonly outcome: "completed" | "retried" | "failed";
+    readonly outcome: "completed" | "retried" | "failed" | "rateLimited";
   }> {
     const adapter = this.options.adapters.get(lease.platform);
-    if (adapter?.comments === undefined) {
+    const commentOperationAvailable =
+      lease.action === "REPLY"
+        ? adapter?.comments?.reply !== undefined
+        : adapter?.comments?.moderate !== undefined;
+    if (!commentOperationAvailable || adapter?.comments === undefined) {
       const applied = await this.options.repository.failAction(lease, {
         status: "FAILED",
         category: "PLATFORM_ERROR",
@@ -174,17 +185,73 @@ export class ModerationProcessor {
         signal: controller.signal,
         idempotencyKey: lease.idempotencyKey,
       };
-      const result =
+      const replyRequest =
         lease.action === "REPLY"
-          ? await adapter.comments.reply(context, {
+          ? {
               platformCommentId: lease.platformCommentId,
               text: replyText(lease),
-            })
-          : await adapter.comments.moderate(
+            }
+          : undefined;
+      const requirements =
+        lease.action === "REPLY"
+          ? (adapter.comments.getReplyQuotaRequirements?.(
+              context,
+              replyRequest ?? {
+                platformCommentId: lease.platformCommentId,
+                text: replyText(lease),
+              },
+            ) ?? [])
+          : (adapter.comments.getModerationQuotaRequirements?.(
               context,
               lease.platformCommentId,
               lease.action,
-            );
+            ) ?? []);
+      if (requirements.length > 0) {
+        const reservation = await this.options.rateLimitManager.reserve({
+          workspaceId: lease.workspaceId,
+          socialAccountId: lease.socialAccountId,
+          subjectType: "MODERATION_ACTION",
+          subjectId: lease.id,
+          platform: lease.platform,
+          operationKey: `moderation:${String(lease.stateVersion)}`,
+          requirements,
+        });
+        if (!reservation.allowed) {
+          const applied = await this.options.repository.deferForRateLimit(
+            lease,
+            reservation.resetAt,
+          );
+          return { applied, outcome: "rateLimited" };
+        }
+      }
+      let result: CommentMutationResult;
+      if (lease.action === "REPLY") {
+        if (adapter.comments.reply === undefined) {
+          throw new DomainError(
+            "PLATFORM_ERROR",
+            "Comment reply operation is unavailable",
+          );
+        }
+        if (replyRequest === undefined) {
+          throw new DomainError(
+            "VALIDATION_ERROR",
+            "Reply action is missing validated reply text",
+          );
+        }
+        result = await adapter.comments.reply(context, replyRequest);
+      } else {
+        if (adapter.comments.moderate === undefined) {
+          throw new DomainError(
+            "PLATFORM_ERROR",
+            "Comment moderation operation is unavailable",
+          );
+        }
+        result = await adapter.comments.moderate(
+          context,
+          lease.platformCommentId,
+          lease.action,
+        );
+      }
       const applied = await this.options.repository.completeAction(
         lease,
         result,

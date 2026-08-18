@@ -741,6 +741,9 @@ model Comment {
   providerState        String?            @db.VarChar(100)
   answeredAt           DateTime?          @db.Timestamptz(3)
   manuallyFlagged      Boolean            @default(false)
+  providerNeedsReview  Boolean            @default(false)
+  aiNeedsReview        Boolean            @default(false)
+  ruleNeedsReview      Boolean            @default(false)
   needsReview          Boolean            @default(false)
   rawPlatformPayload   Json?
   payloadVersion       Int                @default(1)
@@ -1013,23 +1016,29 @@ model WebhookEvent {
 }
 
 model SyncCursor {
-  id              String        @id @default(uuid()) @db.Uuid
-  workspaceId     String        @db.Uuid
-  socialAccountId String        @db.Uuid
-  resource        String        @db.VarChar(100)
-  cursor          String?       @db.Text
-  highWaterAt     DateTime?     @db.Timestamptz(3)
-  lastSyncedAt    DateTime?     @db.Timestamptz(3)
-  nextSyncAt      DateTime?     @db.Timestamptz(3)
-  failureCount    Int           @default(0)
-  lastError       String?       @db.Text
-  createdAt       DateTime      @default(now()) @db.Timestamptz(3)
-  updatedAt       DateTime      @updatedAt @db.Timestamptz(3)
-  workspace       Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  socialAccount   SocialAccount @relation(fields: [workspaceId, socialAccountId], references: [workspaceId, id], onDelete: Cascade)
+  id               String        @id @default(uuid()) @db.Uuid
+  workspaceId      String        @db.Uuid
+  socialAccountId  String        @db.Uuid
+  resource         String        @db.VarChar(100)
+  cursor           String?       @db.Text
+  highWaterAt      DateTime?     @db.Timestamptz(3)
+  lastSyncedAt     DateTime?     @db.Timestamptz(3)
+  lastFullSyncedAt DateTime?     @db.Timestamptz(3)
+  nextSyncAt       DateTime?     @db.Timestamptz(3)
+  failureCount     Int           @default(0)
+  lastError        String?       @db.Text
+  stateVersion     Int           @default(1)
+  cycleStartedAt   DateTime?     @db.Timestamptz(3)
+  syncClaimedAt    DateTime?     @db.Timestamptz(3)
+  syncClaimedBy    String?       @db.VarChar(200)
+  createdAt        DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime      @updatedAt @db.Timestamptz(3)
+  workspace        Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  socialAccount    SocialAccount @relation(fields: [workspaceId, socialAccountId], references: [workspaceId, id], onDelete: Cascade)
 
   @@unique([socialAccountId, resource])
   @@index([nextSyncAt, failureCount])
+  @@index([syncClaimedAt])
   @@map("sync_cursors")
 }
 
@@ -1139,16 +1148,18 @@ model ProviderQuotaBucket {
 model ProviderQuotaDebit {
   id                    String              @id @default(uuid()) @db.Uuid
   workspaceId           String              @db.Uuid
-  publishingTargetId    String              @db.Uuid
+  subjectType           String              @db.VarChar(60)
+  subjectId             String              @db.Uuid
+  publishingTargetId    String?             @db.Uuid
   providerQuotaBucketId String              @db.Uuid
   operationKey          String              @db.VarChar(240)
   units                 BigInt
   createdAt             DateTime            @default(now()) @db.Timestamptz(3)
   workspace             Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  publishingTarget      PublishingTarget    @relation(fields: [workspaceId, publishingTargetId], references: [workspaceId, id], onDelete: Cascade)
+  publishingTarget      PublishingTarget?   @relation(fields: [workspaceId, publishingTargetId], references: [workspaceId, id], onDelete: Cascade)
   providerQuotaBucket   ProviderQuotaBucket @relation(fields: [providerQuotaBucketId], references: [id], onDelete: Restrict)
 
-  @@unique([publishingTargetId, operationKey])
+  @@unique([workspaceId, subjectType, subjectId, operationKey])
   @@index([workspaceId, createdAt(sort: Desc)])
   @@index([providerQuotaBucketId, createdAt(sort: Desc)])
   @@map("provider_quota_debits")

@@ -23,6 +23,8 @@ export const SERVER_CONFIG_KEYS = [
   "OUTBOX_BATCH_SIZE",
   "OUTBOX_CLAIM_TTL_MS",
   "OUTBOX_MAX_ATTEMPTS",
+  "COMMENT_SYNC_INTERVAL_MS",
+  "COMMENT_FULL_RESYNC_INTERVAL_MS",
   "BULLMQ_PREFIX",
   "SESSION_SECRET",
   "SESSION_TTL_SECONDS",
@@ -36,6 +38,7 @@ export const SERVER_CONFIG_KEYS = [
   "YOUTUBE_CLIENT_SECRET",
   "YOUTUBE_ALLOW_PUBLIC_UPLOADS",
   "YOUTUBE_UPLOAD_DAILY_LIMIT",
+  "YOUTUBE_GENERAL_DAILY_LIMIT",
 ] as const;
 
 const booleanString = z
@@ -99,6 +102,18 @@ const baseConfigSchema = z
       .max(600_000)
       .default(30_000),
     OUTBOX_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(100).default(10),
+    COMMENT_SYNC_INTERVAL_MS: z.coerce
+      .number()
+      .int()
+      .min(60_000)
+      .max(86_400_000)
+      .default(300_000),
+    COMMENT_FULL_RESYNC_INTERVAL_MS: z.coerce
+      .number()
+      .int()
+      .min(3_600_000)
+      .max(604_800_000)
+      .default(86_400_000),
     BULLMQ_PREFIX: z
       .string()
       .regex(/^[A-Za-z0-9:_-]{1,80}$/u)
@@ -120,6 +135,11 @@ const baseConfigSchema = z
     YOUTUBE_CLIENT_SECRET: optionalString(8),
     YOUTUBE_ALLOW_PUBLIC_UPLOADS: booleanString.default(false),
     YOUTUBE_UPLOAD_DAILY_LIMIT: z.coerce.number().int().positive().default(100),
+    YOUTUBE_GENERAL_DAILY_LIMIT: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(10_000),
   })
   .strict()
   .superRefine((config, context) => {

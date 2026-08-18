@@ -73,7 +73,10 @@ describe("YouTubePlatformAdapter publishing", () => {
     const adapter = new YouTubePlatformAdapter({
       quotaProjectKey: "test-project",
       credentials: {
-        getAccessToken: vi.fn().mockResolvedValue("access-token"),
+        getCredential: vi.fn().mockResolvedValue({
+          accessToken: "access-token",
+          providerAccountId: "channel-1",
+        }),
       },
     });
 
@@ -91,7 +94,7 @@ describe("YouTubePlatformAdapter publishing", () => {
     expect(
       effective.find((capability) => capability.key === "COMMENTS_READ")
         ?.available,
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it("reserves one deployment upload call only before session creation", () => {
@@ -99,7 +102,10 @@ describe("YouTubePlatformAdapter publishing", () => {
       quotaProjectKey: "project-fingerprint",
       dailyUploadLimit: 17,
       credentials: {
-        getAccessToken: vi.fn().mockResolvedValue("access-token"),
+        getCredential: vi.fn().mockResolvedValue({
+          accessToken: "access-token",
+          providerAccountId: "channel-1",
+        }),
       },
       now: () => new Date("2026-08-18T18:00:00.000Z"),
     });
@@ -160,7 +166,10 @@ describe("YouTubePlatformAdapter publishing", () => {
     const adapter = new YouTubePlatformAdapter({
       quotaProjectKey: "test-project",
       credentials: {
-        getAccessToken: vi.fn().mockResolvedValue("access-token"),
+        getCredential: vi.fn().mockResolvedValue({
+          accessToken: "access-token",
+          providerAccountId: "channel-1",
+        }),
       },
       fetch: request,
       now: () => new Date("2026-08-18T18:00:00.000Z"),
@@ -208,7 +217,10 @@ describe("YouTubePlatformAdapter publishing", () => {
     const adapter = new YouTubePlatformAdapter({
       quotaProjectKey: "test-project",
       credentials: {
-        getAccessToken: vi.fn().mockResolvedValue("access-token"),
+        getCredential: vi.fn().mockResolvedValue({
+          accessToken: "access-token",
+          providerAccountId: "channel-1",
+        }),
       },
       fetch: request,
       allowPublicUploads: true,
@@ -248,7 +260,10 @@ describe("YouTubePlatformAdapter publishing", () => {
     const adapter = new YouTubePlatformAdapter({
       quotaProjectKey: "test-project",
       credentials: {
-        getAccessToken: vi.fn().mockResolvedValue("access-token"),
+        getCredential: vi.fn().mockResolvedValue({
+          accessToken: "access-token",
+          providerAccountId: "channel-1",
+        }),
       },
       fetch: request,
     });
@@ -274,7 +289,10 @@ describe("YouTubePlatformAdapter publishing", () => {
     const adapter = new YouTubePlatformAdapter({
       quotaProjectKey: "test-project",
       credentials: {
-        getAccessToken: vi.fn().mockResolvedValue("access-token"),
+        getCredential: vi.fn().mockResolvedValue({
+          accessToken: "access-token",
+          providerAccountId: "channel-1",
+        }),
       },
       fetch: request,
     });

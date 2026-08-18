@@ -258,6 +258,8 @@ export class PublishingProcessor {
         const reservation = await this.options.rateLimitManager.reserve({
           workspaceId: target.workspaceId,
           socialAccountId: target.socialAccountId,
+          subjectType: "PUBLISHING_TARGET",
+          subjectId: target.id,
           publishingTargetId: target.id,
           platform: target.platform,
           operationKey: `publish:${String(target.attemptNumber)}`,

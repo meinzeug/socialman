@@ -289,14 +289,14 @@ async function seedDatabase(
         "id", "workspaceId", "socialAccountId", "platformPostRecordId", "commentThreadId",
         "platformCommentId", "interactionType", "authorPlatformId", "authorName", "text",
         "publishedAt", "likeCount", "status", "answeredAt", "manuallyFlagged",
-        "needsReview", "rawPlatformPayload", "updatedAt"
+        "aiNeedsReview", "needsReview", "rawPlatformPayload", "updatedAt"
       )
       SELECT
         seed."id", $1::uuid, seed."socialAccountId", seed."platformPostRecordId",
         seed."commentThreadId", seed."providerCommentId", 'COMMENT',
         seed."authorPlatformId", seed."authorName", seed."text", seed."publishedAt",
         seed."likeCount", 'VISIBLE', seed."answeredAt", seed."manuallyFlagged",
-        seed."needsReview", seed."rawPayload", NOW()
+        seed."needsReview", seed."needsReview", seed."rawPayload", NOW()
       FROM jsonb_to_recordset($2::jsonb) AS seed(
         "id" uuid, "socialAccountId" uuid, "platformPostRecordId" uuid,
         "commentThreadId" uuid, "providerCommentId" text, "authorPlatformId" text,
@@ -307,7 +307,7 @@ async function seedDatabase(
       ON CONFLICT ("id") DO UPDATE SET
         "text" = EXCLUDED."text", "likeCount" = EXCLUDED."likeCount",
         "answeredAt" = EXCLUDED."answeredAt", "manuallyFlagged" = EXCLUDED."manuallyFlagged",
-        "needsReview" = EXCLUDED."needsReview",
+        "aiNeedsReview" = EXCLUDED."aiNeedsReview", "needsReview" = EXCLUDED."needsReview",
         "rawPlatformPayload" = EXCLUDED."rawPlatformPayload", "updatedAt" = NOW()
     `,
     [data.workspaceId, json(data.comments)],

@@ -307,6 +307,26 @@ export class PostgresOAuthRepository implements OAuthRepository {
               ],
             );
           }
+          if (
+            identity.capabilities.some(
+              (capability) =>
+                capability.key === "COMMENTS_READ" && capability.available,
+            )
+          ) {
+            await client.query(
+              `
+                INSERT INTO "sync_cursors" (
+                  "id", "workspaceId", "socialAccountId", "resource", "nextSyncAt"
+                ) VALUES ($1::uuid, $2::uuid, $3::uuid, 'comments', NOW())
+                ON CONFLICT ("socialAccountId", "resource") DO UPDATE SET
+                  "nextSyncAt" = LEAST(
+                    COALESCE("sync_cursors"."nextSyncAt", NOW()), NOW()
+                  ),
+                  "lastError" = NULL, "updatedAt" = NOW()
+              `,
+              [randomUUID(), input.workspaceId, accountId],
+            );
+          }
         }
         await client.query(
           `

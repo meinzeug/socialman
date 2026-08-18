@@ -339,6 +339,14 @@ workspace-safe status projections.
 
 ### TASK 6.2 — YouTube comments and analytics
 
+**Status:** Comment read/reply/delete/moderation is fixture- and PostgreSQL-tested.
+Cursor leases traverse thread and reply pages across YouTube moderation states,
+incremental scans use a high-water mark, and a daily configurable full pass reconciles
+late replies. Provider/AI/rule/manual review causes remain independent. General Data API
+quota is reserved for sync and moderation without consuming attempts while deferred.
+Analytics reports, provider-retention deletion and live approved-channel validation are
+still open.
+
 - **Goal:** sync/reply/moderate comments and fetch correctly labelled metrics.
 - **Files:** YouTube comment/analytics operations and sync jobs.
 - **Dependencies:** Task 6.1.

@@ -74,6 +74,12 @@ interaction types are explicitly tagged.
 An adapter never maps one to another merely to satisfy a generic UI action. Undo is a
 separate capability. Batch application operates item-by-item and returns each outcome.
 
+The deployed YouTube adapter implements channel-wide comment/thread pagination, reply,
+delete and explicit `published`/`rejected` moderation transitions. It does not call a
+generic hide endpoint because YouTube has none. Writes with an ambiguous network or 5xx
+outcome are not automatically replayed. Read and write quota requirements are declared
+by the adapter and atomically reserved by workers before calling Google.
+
 ## Error contract
 
 Adapters throw a typed `PlatformError` containing category, retryability, optional

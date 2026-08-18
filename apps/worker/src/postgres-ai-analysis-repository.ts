@@ -198,7 +198,10 @@ export class PostgresAIAnalysisRepository implements AIAnalysisRepository {
         return false;
       }
       await client.query(
-        `UPDATE "comments" SET "needsReview" = $2, "updatedAt" = NOW() WHERE "id" = $1::uuid`,
+        `UPDATE "comments" SET "aiNeedsReview" = $2,
+          "needsReview" = "manuallyFlagged" OR "providerNeedsReview"
+            OR "ruleNeedsReview" OR $2,
+          "updatedAt" = NOW() WHERE "id" = $1::uuid`,
         [lease.commentId, result.output.needsReview],
       );
       await client.query(

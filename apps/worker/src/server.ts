@@ -24,12 +24,14 @@ import { OutboxDispatcher } from "@social-man/queue";
 import { abortableDelay } from "./abortable-delay.js";
 import { AIAnalysisProcessor } from "./ai-analysis-processor.js";
 import { AutomationProcessor } from "./automation-processor.js";
+import { CommentSyncProcessor } from "./comment-sync-processor.js";
 import { createBullMqOutboxPublisher } from "./bullmq-outbox-publisher.js";
 import { MediaProcessor } from "./media-processor.js";
 import { ModerationProcessor } from "./moderation-processor.js";
 import { OAuthRefreshProcessor } from "./oauth-refresh-processor.js";
 import { PostgresAIAnalysisRepository } from "./postgres-ai-analysis-repository.js";
 import { PostgresAutomationRepository } from "./postgres-automation-repository.js";
+import { PostgresCommentSyncRepository } from "./postgres-comment-sync-repository.js";
 import { PostgresMediaProcessingRepository } from "./postgres-media-repository.js";
 import { PostgresModerationRepository } from "./postgres-moderation-repository.js";
 import { PostgresOAuthRefreshRepository } from "./postgres-oauth-refresh-repository.js";
@@ -110,6 +112,7 @@ const oauthKeys = new LocalKeyEncryptionKeyProvider(
   config.TOKEN_ENCRYPTION_KEY,
 );
 const credentialVault = new CredentialVault(oauthKeys);
+const rateLimitManager = new PostgresRateLimitManager(database);
 if (
   config.ENABLE_YOUTUBE &&
   config.YOUTUBE_CLIENT_ID !== undefined &&
@@ -128,6 +131,7 @@ if (
       ),
       allowPublicUploads: config.YOUTUBE_ALLOW_PUBLIC_UPLOADS,
       dailyUploadLimit: config.YOUTUBE_UPLOAD_DAILY_LIMIT,
+      dailyGeneralQuotaLimit: config.YOUTUBE_GENERAL_DAILY_LIMIT,
     }),
   );
 }
@@ -150,7 +154,19 @@ const publishingProcessor = new PublishingProcessor({
   callTimeoutMs: 60_000,
   mediaUrlSigner: storage,
   operationStateVault: new TransientSecretVault(oauthKeys),
-  rateLimitManager: new PostgresRateLimitManager(database),
+  rateLimitManager,
+});
+const commentSyncProcessor = new CommentSyncProcessor({
+  repository: new PostgresCommentSyncRepository(database),
+  adapters,
+  rateLimitManager,
+  workerId,
+  batchSize: Math.min(config.OUTBOX_BATCH_SIZE, 10),
+  pageSize: 50,
+  staleAfterMs: Math.max(config.OUTBOX_CLAIM_TTL_MS, 60_000),
+  callTimeoutMs: 30_000,
+  syncIntervalMs: config.COMMENT_SYNC_INTERVAL_MS,
+  fullResyncAfterMs: config.COMMENT_FULL_RESYNC_INTERVAL_MS,
 });
 const aiAnalysisProcessor = new AIAnalysisProcessor({
   repository: new PostgresAIAnalysisRepository(database),
@@ -167,6 +183,7 @@ const automationProcessor = new AutomationProcessor({
 const moderationProcessor = new ModerationProcessor({
   repository: new PostgresModerationRepository(database),
   adapters,
+  rateLimitManager,
   workerId,
   batchSize: config.OUTBOX_BATCH_SIZE,
   staleAfterMs: Math.max(config.OUTBOX_CLAIM_TTL_MS, 60_000),
@@ -207,6 +224,7 @@ while (!controller.signal.aborted) {
       moderation,
       media,
       oauthRefresh,
+      commentSync,
     ] = await Promise.all([
       dispatcher.dispatchOnce(controller.signal),
       publishingProcessor.processDue(controller.signal),
@@ -215,6 +233,7 @@ while (!controller.signal.aborted) {
       moderationProcessor.processDue(controller.signal),
       mediaProcessor.processDue(controller.signal),
       oauthRefreshProcessor.processDue(controller.signal),
+      commentSyncProcessor.processDue(controller.signal),
     ]);
     consecutiveFailures = 0;
     if (outbox.claimed > 0) {
@@ -237,6 +256,12 @@ while (!controller.signal.aborted) {
     }
     if (oauthRefresh.claimed > 0) {
       logger.info({ ...oauthRefresh, workerId }, "OAuth credentials refreshed");
+    }
+    if (commentSync.claimed > 0) {
+      logger.info(
+        { ...commentSync, workerId },
+        "Comment synchronization pages processed",
+      );
     }
   } catch (error) {
     consecutiveFailures += 1;

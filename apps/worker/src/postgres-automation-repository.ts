@@ -182,10 +182,13 @@ export class PostgresAutomationRepository implements AutomationRepository {
         await client.query(
           `
             UPDATE "comments" SET
-              "needsReview" = CASE
-                WHEN $2 = 'AUTOMATIC_INTERNAL' AND $3 = 'IGNORE' THEN false
-                ELSE true
-              END,
+              "ruleNeedsReview" = NOT (
+                $2 = 'AUTOMATIC_INTERNAL' AND $3 = 'IGNORE'
+              ),
+              "needsReview" = "manuallyFlagged" OR "providerNeedsReview"
+                OR "aiNeedsReview" OR NOT (
+                  $2 = 'AUTOMATIC_INTERNAL' AND $3 = 'IGNORE'
+                ),
               "updatedAt" = NOW()
             WHERE "id" = $1::uuid
           `,
@@ -213,7 +216,8 @@ export class PostgresAutomationRepository implements AutomationRepository {
         );
       } else if (decision.matched) {
         await client.query(
-          `UPDATE "comments" SET "needsReview" = true, "updatedAt" = NOW() WHERE "id" = $1::uuid`,
+          `UPDATE "comments" SET "ruleNeedsReview" = true,
+            "needsReview" = true, "updatedAt" = NOW() WHERE "id" = $1::uuid`,
           [candidate.commentId],
         );
       }

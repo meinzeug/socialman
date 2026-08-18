@@ -3,13 +3,19 @@ import { z } from "zod";
 import {
   PlatformError,
   CAPABILITY_KEYS,
+  type CommentModerationAction,
+  type CommentMutationResult,
   type CapabilityDescriptor,
+  type CursorPage,
+  type ListCommentsRequest,
   type PlatformAdapter,
   type PlatformCallContext,
   type PublishMedia,
   type PublishRequest,
   type PublishResult,
   type ProviderQuotaRequirement,
+  type ReplyToCommentRequest,
+  type UnifiedPlatformComment,
   evaluateCapability,
   unsupportedCapabilities,
   withCapabilities,
@@ -23,6 +29,16 @@ const API_SOURCE =
 const SHORTS_SOURCE = "https://support.google.com/youtube/answer/15424877";
 const QUOTA_SOURCE =
   "https://developers.google.com/youtube/v3/determine_quota_cost";
+const COMMENTS_SOURCE =
+  "https://developers.google.com/youtube/v3/docs/commentThreads/list";
+const COMMENT_REPLY_SOURCE =
+  "https://developers.google.com/youtube/v3/docs/comments/insert";
+const COMMENT_DELETE_SOURCE =
+  "https://developers.google.com/youtube/v3/docs/comments/delete";
+const COMMENT_MODERATION_SOURCE =
+  "https://developers.google.com/youtube/v3/docs/comments/setModerationStatus";
+const COMMENT_CURSOR_MAX_BYTES = 32_768;
+const PROVIDER_RESPONSE_MAX_BYTES = 2 * 1024 * 1024;
 const UPLOAD_HOSTS = new Set(["www.googleapis.com", "youtube.googleapis.com"]);
 
 const operationStateSchema = z
@@ -69,6 +85,83 @@ const providerErrorSchema = z.looseObject({
     .optional(),
 });
 
+const commentSnippetSchema = z.looseObject({
+  authorDisplayName: z.string().max(500).optional(),
+  authorChannelId: z.looseObject({ value: z.string().max(500) }).optional(),
+  textOriginal: z.string().max(100_000).optional(),
+  likeCount: z
+    .number()
+    .int()
+    .nonnegative()
+    .max(Number.MAX_SAFE_INTEGER)
+    .optional(),
+  publishedAt: z.iso.datetime({ offset: true }),
+  updatedAt: z.iso.datetime({ offset: true }).optional(),
+  moderationStatus: z
+    .enum(["published", "heldForReview", "likelySpam", "rejected"])
+    .optional(),
+});
+
+const commentResourceSchema = z.looseObject({
+  id: z.string().min(1).max(500),
+  snippet: commentSnippetSchema.extend({
+    parentId: z.string().min(1).max(500).optional(),
+  }),
+});
+
+const commentThreadSchema = z.looseObject({
+  id: z.string().min(1).max(500),
+  snippet: z.looseObject({
+    videoId: z.string().min(1).max(500).optional(),
+    totalReplyCount: z.number().int().nonnegative().max(100_000).default(0),
+    topLevelComment: commentResourceSchema,
+  }),
+});
+
+const commentThreadListSchema = z.looseObject({
+  nextPageToken: z.string().max(2_000).optional(),
+  items: z.array(commentThreadSchema).max(100),
+});
+
+const commentListSchema = z.looseObject({
+  nextPageToken: z.string().max(2_000).optional(),
+  items: z.array(commentResourceSchema).max(100),
+});
+
+const pendingReplySchema = z
+  .object({
+    parentId: z.string().min(1).max(500),
+    threadId: z.string().min(1).max(500),
+    videoId: z.string().min(1).max(500).nullable(),
+  })
+  .strict();
+
+const commentCursorSchema = z.discriminatedUnion("mode", [
+  z
+    .object({
+      version: z.literal(1),
+      mode: z.literal("THREADS"),
+      moderationIndex: z.number().int().min(0).max(2),
+      pageToken: z.string().min(1).max(2_000).nullable(),
+    })
+    .strict(),
+  z
+    .object({
+      version: z.literal(1),
+      mode: z.literal("REPLIES"),
+      moderationIndex: z.number().int().min(0).max(2),
+      current: pendingReplySchema,
+      remaining: z.array(pendingReplySchema).max(100),
+      replyPageToken: z.string().min(1).max(2_000).nullable(),
+      nextThreadPageToken: z.string().min(1).max(2_000).nullable(),
+    })
+    .strict(),
+]);
+
+type CommentCursor = z.output<typeof commentCursorSchema>;
+type CommentResource = z.output<typeof commentResourceSchema>;
+const MODERATION_STATES = ["published", "heldForReview", "likelySpam"] as const;
+
 const supported = (
   requiredScopes: readonly string[],
   sourceUrl = API_SOURCE,
@@ -96,15 +189,15 @@ export const YOUTUBE_OFFICIAL_CAPABILITIES = withCapabilities(
     PUBLISH_SHORT: supported([UPLOAD_SCOPE], SHORTS_SOURCE, [
       "Shorts use the normal video upload API and are classified by YouTube.",
     ]),
-    COMMENTS_READ: supported([READ_SCOPE]),
-    COMMENTS_REPLY: supported([FORCE_SSL_SCOPE]),
-    COMMENTS_DELETE: supported([FORCE_SSL_SCOPE], API_SOURCE, [
+    COMMENTS_READ: supported([READ_SCOPE], COMMENTS_SOURCE),
+    COMMENTS_REPLY: supported([FORCE_SSL_SCOPE], COMMENT_REPLY_SOURCE),
+    COMMENTS_DELETE: supported([FORCE_SSL_SCOPE], COMMENT_DELETE_SOURCE, [
       "YouTube delete and moderation-state operations have distinct semantics.",
     ]),
-    COMMENTS_HIDE: supported([FORCE_SSL_SCOPE], API_SOURCE, [
-      "Mapped to supported held-for-review/rejected moderation states, not a generic hide flag.",
+    COMMENTS_HIDE: supported([FORCE_SSL_SCOPE], COMMENT_MODERATION_SOURCE, [
+      "Hide maps to rejected and unhide maps to published; YouTube does not expose a generic hide flag.",
     ]),
-    COMMENT_LIKES_READ: supported([READ_SCOPE], API_SOURCE, [
+    COMMENT_LIKES_READ: supported([READ_SCOPE], COMMENTS_SOURCE, [
       "Read counts are distinct from changing viewer ratings.",
     ]),
     ANALYTICS_READ: supported([READ_SCOPE, ANALYTICS_SCOPE]),
@@ -128,17 +221,6 @@ function notYetDeployed(
 export const YOUTUBE_CAPABILITIES = withCapabilities(
   YOUTUBE_OFFICIAL_CAPABILITIES,
   {
-    COMMENTS_READ: notYetDeployed(YOUTUBE_OFFICIAL_CAPABILITIES.COMMENTS_READ),
-    COMMENTS_REPLY: notYetDeployed(
-      YOUTUBE_OFFICIAL_CAPABILITIES.COMMENTS_REPLY,
-    ),
-    COMMENTS_DELETE: notYetDeployed(
-      YOUTUBE_OFFICIAL_CAPABILITIES.COMMENTS_DELETE,
-    ),
-    COMMENTS_HIDE: notYetDeployed(YOUTUBE_OFFICIAL_CAPABILITIES.COMMENTS_HIDE),
-    COMMENT_LIKES_READ: notYetDeployed(
-      YOUTUBE_OFFICIAL_CAPABILITIES.COMMENT_LIKES_READ,
-    ),
     ANALYTICS_READ: notYetDeployed(
       YOUTUBE_OFFICIAL_CAPABILITIES.ANALYTICS_READ,
     ),
@@ -163,16 +245,20 @@ export function youtubeCapabilitiesForScopes(grantedScopes: readonly string[]) {
   });
 }
 
-export interface YouTubeAccessTokenProvider {
-  getAccessToken(context: PlatformCallContext): Promise<string>;
+export interface YouTubeCredentialProvider {
+  getCredential(context: PlatformCallContext): Promise<{
+    readonly accessToken: string;
+    readonly providerAccountId: string;
+  }>;
 }
 
 export interface YouTubePlatformAdapterOptions {
-  readonly credentials: YouTubeAccessTokenProvider;
+  readonly credentials: YouTubeCredentialProvider;
   readonly quotaProjectKey: string;
   readonly fetch?: typeof fetch;
   readonly allowPublicUploads?: boolean;
   readonly dailyUploadLimit?: number;
+  readonly dailyGeneralQuotaLimit?: number;
   readonly now?: () => Date;
 }
 
@@ -255,6 +341,57 @@ function retryAfter(response: Response): Date | undefined {
     : undefined;
 }
 
+async function boundedJson(response: Response): Promise<unknown> {
+  const advertisedLength = Number(response.headers.get("content-length"));
+  if (
+    Number.isFinite(advertisedLength) &&
+    advertisedLength > PROVIDER_RESPONSE_MAX_BYTES
+  ) {
+    throw new Error("provider response exceeded its advertised size limit");
+  }
+  if (response.body === null) {
+    throw new Error("provider response body is missing");
+  }
+  const reader: ReadableStreamDefaultReader<Uint8Array> = (
+    response.body as ReadableStream<Uint8Array>
+  ).getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const part = await reader.read();
+    if (part.done) break;
+    total += part.value.byteLength;
+    if (total > PROVIDER_RESPONSE_MAX_BYTES) {
+      await reader.cancel();
+      throw new Error("provider response exceeded its size limit");
+    }
+    chunks.push(part.value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+}
+
+async function providerJson(
+  response: Response,
+  operation: string,
+  outcomeMayBeUnknown: boolean,
+): Promise<unknown> {
+  try {
+    return await boundedJson(response);
+  } catch (error) {
+    throw new PlatformError(
+      outcomeMayBeUnknown ? "OUTCOME_UNKNOWN" : "PLATFORM_ERROR",
+      `${operation} returned an invalid response`,
+      { cause: error, retryable: false },
+    );
+  }
+}
+
 async function platformHttpError(
   response: Response,
   operation: string,
@@ -262,7 +399,7 @@ async function platformHttpError(
 ): Promise<PlatformError> {
   let reason: string | undefined;
   try {
-    const parsed = providerErrorSchema.safeParse(await response.json());
+    const parsed = providerErrorSchema.safeParse(await boundedJson(response));
     reason = parsed.success
       ? parsed.data.error?.errors?.[0]?.reason
       : undefined;
@@ -283,7 +420,9 @@ async function platformHttpError(
   if (
     response.status === 429 ||
     reason === "quotaExceeded" ||
-    reason === "dailyLimitExceeded"
+    reason === "dailyLimitExceeded" ||
+    reason === "rateLimitExceeded" ||
+    reason === "userRateLimitExceeded"
   ) {
     const retryAt = retryAfter(response);
     return new PlatformError(
@@ -296,11 +435,23 @@ async function platformHttpError(
       },
     );
   }
+  if (
+    response.status === 403 &&
+    (reason === "forbidden" ||
+      reason === "insufficientPermissions" ||
+      reason === "accessNotConfigured")
+  ) {
+    return new PlatformError(
+      "PERMISSION_ERROR",
+      `${operation} is not permitted`,
+      { providerCode, retryable: false },
+    );
+  }
   if (outcomeMayBeUnknown && response.status >= 500) {
     return new PlatformError(
       "OUTCOME_UNKNOWN",
       `${operation} outcome requires reconciliation`,
-      { providerCode, retryable: true },
+      { providerCode, retryable: false },
     );
   }
   return new PlatformError(
@@ -308,6 +459,154 @@ async function platformHttpError(
     `${operation} failed with HTTP ${String(response.status)}`,
     { providerCode, retryable: response.status >= 500 },
   );
+}
+
+function decodeCommentCursor(value: string | undefined): CommentCursor {
+  if (value === undefined) {
+    return {
+      version: 1,
+      mode: "THREADS",
+      moderationIndex: 0,
+      pageToken: null,
+    };
+  }
+  if (Buffer.byteLength(value, "utf8") > COMMENT_CURSOR_MAX_BYTES) {
+    throw new PlatformError(
+      "VALIDATION_ERROR",
+      "YouTube comment cursor is too large",
+    );
+  }
+  try {
+    const decoded = Buffer.from(value, "base64url").toString("utf8");
+    if (Buffer.byteLength(decoded, "utf8") > COMMENT_CURSOR_MAX_BYTES) {
+      throw new Error("decoded cursor is too large");
+    }
+    const parsed = commentCursorSchema.safeParse(JSON.parse(decoded));
+    if (parsed.success) return parsed.data;
+  } catch {
+    // Return the same public validation error for every malformed cursor.
+  }
+  throw new PlatformError(
+    "VALIDATION_ERROR",
+    "YouTube comment cursor is invalid",
+  );
+}
+
+function encodeCommentCursor(value: CommentCursor | null): string | null {
+  if (value === null) return null;
+  const encoded = Buffer.from(JSON.stringify(value), "utf8").toString(
+    "base64url",
+  );
+  if (Buffer.byteLength(encoded, "utf8") > COMMENT_CURSOR_MAX_BYTES) {
+    throw new PlatformError(
+      "PLATFORM_ERROR",
+      "YouTube comment cursor exceeded its limit",
+    );
+  }
+  return encoded;
+}
+
+function nextThreadCursor(
+  moderationIndex: number,
+  pageToken: string | null,
+): CommentCursor | null {
+  if (pageToken !== null) {
+    return { version: 1, mode: "THREADS", moderationIndex, pageToken };
+  }
+  return moderationIndex < MODERATION_STATES.length - 1
+    ? {
+        version: 1,
+        mode: "THREADS",
+        moderationIndex: moderationIndex + 1,
+        pageToken: null,
+      }
+    : null;
+}
+
+function providerCommentState(value: string | undefined): string | null {
+  switch (value) {
+    case "published":
+      return "PUBLISHED";
+    case "heldForReview":
+      return "HELD_FOR_REVIEW";
+    case "likelySpam":
+      return "LIKELY_SPAM";
+    case "rejected":
+      return "REJECTED";
+    default:
+      return null;
+  }
+}
+
+function commentSince(value: string | undefined): number | null {
+  if (value === undefined) return null;
+  const parsed = new Date(value).getTime();
+  if (!Number.isFinite(parsed)) {
+    throw new PlatformError(
+      "VALIDATION_ERROR",
+      "YouTube comment high-water mark is invalid",
+    );
+  }
+  return parsed;
+}
+
+function changedAfter(
+  resource: CommentResource,
+  since: number | null,
+): boolean {
+  if (since === null) return true;
+  const updatedAt = resource.snippet.updatedAt ?? resource.snippet.publishedAt;
+  return new Date(updatedAt).getTime() > since;
+}
+
+function unifiedComment(
+  resource: CommentResource,
+  context: {
+    readonly videoId: string | null;
+    readonly threadId: string;
+    readonly parentId: string | null;
+  },
+): UnifiedPlatformComment {
+  const snippet = resource.snippet;
+  return {
+    platformCommentId: resource.id,
+    platformPostId: context.videoId,
+    platformThreadId: context.threadId,
+    interactionType: context.parentId === null ? "COMMENT" : "REPLY",
+    authorPlatformId:
+      snippet.authorChannelId?.value ?? `youtube:unknown:${resource.id}`,
+    authorName: snippet.authorDisplayName ?? "YouTube user",
+    text: snippet.textOriginal ?? "",
+    publishedAt: snippet.publishedAt,
+    updatedAt: snippet.updatedAt ?? null,
+    parentPlatformCommentId: context.parentId,
+    likeCount: snippet.likeCount ?? null,
+    providerState: providerCommentState(snippet.moderationStatus),
+    raw: {
+      moderationStatus: snippet.moderationStatus ?? null,
+      source: "youtube-data-api-v3",
+    },
+  };
+}
+
+async function fetchYouTube(
+  request: typeof fetch,
+  input: URL,
+  init: RequestInit,
+  operation: string,
+  outcomeMayBeUnknown: boolean,
+): Promise<Response> {
+  try {
+    return await request(input, init);
+  } catch (error) {
+    throw new PlatformError(
+      outcomeMayBeUnknown ? "OUTCOME_UNKNOWN" : "NETWORK_ERROR",
+      outcomeMayBeUnknown
+        ? `${operation} outcome requires manual reconciliation`
+        : `${operation} request failed`,
+      { cause: error, retryable: !outcomeMayBeUnknown },
+    );
+  }
 }
 
 function title(request: PublishRequest): string {
@@ -356,6 +655,7 @@ export class YouTubePlatformAdapter implements PlatformAdapter {
   private readonly request: typeof fetch;
   private readonly now: () => Date;
   private readonly dailyUploadLimit: number;
+  private readonly dailyGeneralQuotaLimit: number;
 
   public constructor(private readonly options: YouTubePlatformAdapterOptions) {
     if (!/^[a-zA-Z0-9._:-]{1,120}$/u.test(options.quotaProjectKey)) {
@@ -368,9 +668,17 @@ export class YouTubePlatformAdapter implements PlatformAdapter {
     ) {
       throw new Error("YouTube daily upload limit is invalid");
     }
+    if (
+      options.dailyGeneralQuotaLimit !== undefined &&
+      (!Number.isSafeInteger(options.dailyGeneralQuotaLimit) ||
+        options.dailyGeneralQuotaLimit <= 0)
+    ) {
+      throw new Error("YouTube daily general quota limit is invalid");
+    }
     this.request = options.fetch ?? fetch;
     this.now = options.now ?? (() => new Date());
     this.dailyUploadLimit = options.dailyUploadLimit ?? 100;
+    this.dailyGeneralQuotaLimit = options.dailyGeneralQuotaLimit ?? 10_000;
   }
 
   public getCapabilities(
@@ -423,8 +731,8 @@ export class YouTubePlatformAdapter implements PlatformAdapter {
           "YouTube platform fields are invalid",
         );
       }
-      const accessToken =
-        await this.options.credentials.getAccessToken(context);
+      const { accessToken } =
+        await this.options.credentials.getCredential(context);
       let state = operationStateSchema.safeParse(
         context.providerOperationState,
       );
@@ -468,23 +776,29 @@ export class YouTubePlatformAdapter implements PlatformAdapter {
       context: PlatformCallContext,
       platformPostId: string,
     ): Promise<PublishResult> => {
-      const accessToken =
-        await this.options.credentials.getAccessToken(context);
+      const { accessToken } =
+        await this.options.credentials.getCredential(context);
       const url = new URL("https://www.googleapis.com/youtube/v3/videos");
       url.search = new URLSearchParams({
         id: platformPostId,
         part: "id,snippet",
       }).toString();
-      const response = await this.request(url, {
-        headers: { authorization: `Bearer ${accessToken}` },
-        redirect: "error",
-        signal: context.signal,
-      });
+      const response = await fetchYouTube(
+        this.request,
+        url,
+        {
+          headers: { authorization: `Bearer ${accessToken}` },
+          redirect: "error",
+          signal: context.signal,
+        },
+        "YouTube status",
+        false,
+      );
       if (!response.ok)
         throw await platformHttpError(response, "YouTube status", false);
       const payload = z
         .looseObject({ items: z.array(videoResponseSchema).max(1) })
-        .safeParse(await response.json());
+        .safeParse(await providerJson(response, "YouTube status", false));
       const video = payload.success ? payload.data.items[0] : undefined;
       return video === undefined
         ? {
@@ -497,6 +811,369 @@ export class YouTubePlatformAdapter implements PlatformAdapter {
         : this.published(video, response);
     },
   };
+
+  public readonly comments = {
+    getListQuotaRequirements: (
+      _context: PlatformCallContext,
+      request: ListCommentsRequest,
+    ): readonly ProviderQuotaRequirement[] => {
+      this.commentPageLimit(request.limit);
+      decodeCommentCursor(request.cursor);
+      commentSince(request.since);
+      return this.generalQuota(1);
+    },
+    list: async (
+      context: PlatformCallContext,
+      request: ListCommentsRequest,
+    ): Promise<CursorPage<UnifiedPlatformComment>> => {
+      this.commentPageLimit(request.limit);
+      commentSince(request.since);
+      const credentials = await this.options.credentials.getCredential(context);
+      const cursor = decodeCommentCursor(request.cursor);
+      return cursor.mode === "THREADS"
+        ? await this.listCommentThreads(
+            credentials.accessToken,
+            credentials.providerAccountId,
+            context.signal,
+            request,
+            cursor,
+          )
+        : await this.listCommentReplies(
+            credentials.accessToken,
+            context.signal,
+            request,
+            cursor,
+          );
+    },
+    getReplyQuotaRequirements: (
+      _context: PlatformCallContext,
+      request: ReplyToCommentRequest,
+    ): readonly ProviderQuotaRequirement[] => {
+      this.commentId(request.platformCommentId);
+      const text = request.text.trim();
+      if (text.length === 0 || text.length > 10_000) {
+        throw new PlatformError(
+          "VALIDATION_ERROR",
+          "YouTube reply text is invalid",
+        );
+      }
+      return this.generalQuota(50);
+    },
+    reply: async (
+      context: PlatformCallContext,
+      request: ReplyToCommentRequest,
+    ): Promise<CommentMutationResult> => {
+      const parentId = this.commentId(request.platformCommentId);
+      const text = request.text.trim();
+      if (text.length === 0 || text.length > 10_000) {
+        throw new PlatformError(
+          "VALIDATION_ERROR",
+          "YouTube reply text is invalid",
+        );
+      }
+      const { accessToken } =
+        await this.options.credentials.getCredential(context);
+      const url = new URL("https://www.googleapis.com/youtube/v3/comments");
+      url.searchParams.set("part", "snippet");
+      const response = await fetchYouTube(
+        this.request,
+        url,
+        {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${accessToken}`,
+            "content-type": "application/json; charset=UTF-8",
+          },
+          body: JSON.stringify({ snippet: { parentId, textOriginal: text } }),
+          redirect: "error",
+          signal: context.signal,
+        },
+        "YouTube comment reply",
+        true,
+      );
+      if (!response.ok) {
+        throw await platformHttpError(response, "YouTube comment reply", true);
+      }
+      const parsed = commentResourceSchema.safeParse(
+        await providerJson(response, "YouTube comment reply", true),
+      );
+      if (!parsed.success) {
+        throw new PlatformError(
+          "OUTCOME_UNKNOWN",
+          "YouTube comment reply returned an invalid result",
+        );
+      }
+      return {
+        platformCommentId: parsed.data.id,
+        providerRequestId: response.headers.get("x-goog-request-id"),
+        providerState:
+          providerCommentState(parsed.data.snippet.moderationStatus) ??
+          "PUBLISHED",
+        reversible: false,
+        raw: { parentId, source: "youtube-data-api-v3" },
+      };
+    },
+    getModerationQuotaRequirements: (
+      _context: PlatformCallContext,
+      platformCommentId: string,
+      _action: CommentModerationAction,
+    ): readonly ProviderQuotaRequirement[] => {
+      this.commentId(platformCommentId);
+      return this.generalQuota(50);
+    },
+    moderate: async (
+      context: PlatformCallContext,
+      platformCommentId: string,
+      action: CommentModerationAction,
+    ): Promise<CommentMutationResult> => {
+      const commentId = this.commentId(platformCommentId);
+      const { accessToken } =
+        await this.options.credentials.getCredential(context);
+      const deleting = action === "DELETE";
+      const url = new URL(
+        deleting
+          ? "https://www.googleapis.com/youtube/v3/comments"
+          : "https://www.googleapis.com/youtube/v3/comments/setModerationStatus",
+      );
+      url.searchParams.set("id", commentId);
+      if (!deleting) {
+        url.searchParams.set(
+          "moderationStatus",
+          action === "HIDE" ? "rejected" : "published",
+        );
+      }
+      const response = await fetchYouTube(
+        this.request,
+        url,
+        {
+          method: deleting ? "DELETE" : "POST",
+          headers: { authorization: `Bearer ${accessToken}` },
+          redirect: "error",
+          signal: context.signal,
+        },
+        "YouTube comment moderation",
+        true,
+      );
+      if (!response.ok) {
+        throw await platformHttpError(
+          response,
+          "YouTube comment moderation",
+          true,
+        );
+      }
+      return {
+        platformCommentId: commentId,
+        providerRequestId: response.headers.get("x-goog-request-id"),
+        providerState: deleting
+          ? "DELETED"
+          : action === "HIDE"
+            ? "REJECTED"
+            : "PUBLISHED",
+        reversible: !deleting,
+        raw: {
+          youtubeModerationStatus: deleting
+            ? null
+            : action === "HIDE"
+              ? "rejected"
+              : "published",
+        },
+      };
+    },
+  };
+
+  private async listCommentThreads(
+    accessToken: string,
+    providerAccountId: string,
+    signal: AbortSignal,
+    request: ListCommentsRequest,
+    cursor: Extract<CommentCursor, { readonly mode: "THREADS" }>,
+  ): Promise<CursorPage<UnifiedPlatformComment>> {
+    const moderationStatus = MODERATION_STATES[cursor.moderationIndex];
+    if (moderationStatus === undefined) {
+      throw new PlatformError(
+        "VALIDATION_ERROR",
+        "YouTube moderation cursor is invalid",
+      );
+    }
+    const url = new URL("https://www.googleapis.com/youtube/v3/commentThreads");
+    url.searchParams.set("part", "snippet");
+    url.searchParams.set("maxResults", String(request.limit));
+    url.searchParams.set("moderationStatus", moderationStatus);
+    url.searchParams.set("order", "time");
+    url.searchParams.set("textFormat", "plainText");
+    if (request.platformPostId === undefined) {
+      url.searchParams.set("allThreadsRelatedToChannelId", providerAccountId);
+    } else {
+      url.searchParams.set("videoId", request.platformPostId);
+    }
+    if (cursor.pageToken !== null) {
+      url.searchParams.set("pageToken", cursor.pageToken);
+    }
+    const response = await fetchYouTube(
+      this.request,
+      url,
+      {
+        headers: { authorization: `Bearer ${accessToken}` },
+        redirect: "error",
+        signal,
+      },
+      "YouTube comment sync",
+      false,
+    );
+    if (!response.ok) {
+      throw await platformHttpError(response, "YouTube comment sync", false);
+    }
+    const parsed = commentThreadListSchema.safeParse(
+      await providerJson(response, "YouTube comment sync", false),
+    );
+    if (!parsed.success) {
+      throw new PlatformError(
+        "PLATFORM_ERROR",
+        "YouTube comment page is invalid",
+      );
+    }
+    const since = commentSince(request.since);
+    const changedThreads = parsed.data.items.filter((thread) =>
+      changedAfter(thread.snippet.topLevelComment, since),
+    );
+    const reachedHighWater =
+      since !== null && changedThreads.length < parsed.data.items.length;
+    const items = changedThreads.map((thread) =>
+      unifiedComment(thread.snippet.topLevelComment, {
+        videoId: thread.snippet.videoId ?? request.platformPostId ?? null,
+        threadId: thread.id,
+        parentId: null,
+      }),
+    );
+    const pending = changedThreads
+      .filter((thread) => thread.snippet.totalReplyCount > 0)
+      .map((thread) => ({
+        parentId: thread.snippet.topLevelComment.id,
+        threadId: thread.id,
+        videoId: thread.snippet.videoId ?? request.platformPostId ?? null,
+      }));
+    const nextThreadPageToken = reachedHighWater
+      ? null
+      : (parsed.data.nextPageToken ?? null);
+    const firstPending = pending[0];
+    const nextCursor =
+      firstPending === undefined
+        ? nextThreadCursor(cursor.moderationIndex, nextThreadPageToken)
+        : {
+            version: 1 as const,
+            mode: "REPLIES" as const,
+            moderationIndex: cursor.moderationIndex,
+            current: firstPending,
+            remaining: pending.slice(1),
+            replyPageToken: null,
+            nextThreadPageToken,
+          };
+    return { items, nextCursor: encodeCommentCursor(nextCursor) };
+  }
+
+  private async listCommentReplies(
+    accessToken: string,
+    signal: AbortSignal,
+    request: ListCommentsRequest,
+    cursor: Extract<CommentCursor, { readonly mode: "REPLIES" }>,
+  ): Promise<CursorPage<UnifiedPlatformComment>> {
+    const url = new URL("https://www.googleapis.com/youtube/v3/comments");
+    url.searchParams.set("part", "snippet");
+    url.searchParams.set("parentId", cursor.current.parentId);
+    url.searchParams.set("maxResults", String(request.limit));
+    url.searchParams.set("textFormat", "plainText");
+    if (cursor.replyPageToken !== null) {
+      url.searchParams.set("pageToken", cursor.replyPageToken);
+    }
+    const response = await fetchYouTube(
+      this.request,
+      url,
+      {
+        headers: { authorization: `Bearer ${accessToken}` },
+        redirect: "error",
+        signal,
+      },
+      "YouTube comment reply sync",
+      false,
+    );
+    if (!response.ok) {
+      throw await platformHttpError(
+        response,
+        "YouTube comment reply sync",
+        false,
+      );
+    }
+    const parsed = commentListSchema.safeParse(
+      await providerJson(response, "YouTube comment reply sync", false),
+    );
+    if (!parsed.success) {
+      throw new PlatformError(
+        "PLATFORM_ERROR",
+        "YouTube comment reply page is invalid",
+      );
+    }
+    const items = parsed.data.items.map((comment) =>
+      unifiedComment(comment, {
+        videoId: cursor.current.videoId,
+        threadId: cursor.current.threadId,
+        parentId: cursor.current.parentId,
+      }),
+    );
+    let nextCursor: CommentCursor | null;
+    if (parsed.data.nextPageToken !== undefined) {
+      nextCursor = {
+        ...cursor,
+        replyPageToken: parsed.data.nextPageToken,
+      };
+    } else {
+      const nextParent = cursor.remaining[0];
+      nextCursor =
+        nextParent === undefined
+          ? nextThreadCursor(cursor.moderationIndex, cursor.nextThreadPageToken)
+          : {
+              ...cursor,
+              current: nextParent,
+              remaining: cursor.remaining.slice(1),
+              replyPageToken: null,
+            };
+    }
+    return { items, nextCursor: encodeCommentCursor(nextCursor) };
+  }
+
+  private commentId(value: string): string {
+    if (value.length === 0 || value.length > 500) {
+      throw new PlatformError(
+        "VALIDATION_ERROR",
+        "YouTube comment ID is invalid",
+      );
+    }
+    return value;
+  }
+
+  private commentPageLimit(value: number): void {
+    if (!Number.isInteger(value) || value < 1 || value > 100) {
+      throw new PlatformError(
+        "VALIDATION_ERROR",
+        "YouTube comment page limit is invalid",
+      );
+    }
+  }
+
+  private generalQuota(units: number): readonly ProviderQuotaRequirement[] {
+    const quotaWindow = pacificDailyQuotaWindow(this.now());
+    return [
+      {
+        bucketKey: `youtube:${this.options.quotaProjectKey}:general`,
+        quotaType: "youtube-data-api.general.daily",
+        scope: "DEPLOYMENT",
+        units,
+        limit: this.dailyGeneralQuotaLimit,
+        windowStartedAt: quotaWindow.windowStartedAt.toISOString(),
+        resetAt: quotaWindow.resetAt.toISOString(),
+        sourceUrl: QUOTA_SOURCE,
+      },
+    ];
+  }
 
   private async beginUpload(
     accessToken: string,
@@ -514,31 +1191,37 @@ export class YouTubePlatformAdapter implements PlatformAdapter {
     const privacyStatus = this.options.allowPublicUploads
       ? fields.privacyStatus
       : "private";
-    const response = await this.request(url, {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${accessToken}`,
-        "content-type": "application/json; charset=UTF-8",
-        "x-upload-content-length": String(media.sizeBytes),
-        "x-upload-content-type": media.mimeType,
+    const response = await fetchYouTube(
+      this.request,
+      url,
+      {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${accessToken}`,
+          "content-type": "application/json; charset=UTF-8",
+          "x-upload-content-length": String(media.sizeBytes),
+          "x-upload-content-type": media.mimeType,
+        },
+        body: JSON.stringify({
+          snippet: {
+            title: title(request),
+            description: request.text.slice(0, 5_000),
+            categoryId: fields.categoryId,
+            tags: fields.tags,
+          },
+          status: {
+            privacyStatus,
+            ...(fields.madeForKids === undefined
+              ? {}
+              : { selfDeclaredMadeForKids: fields.madeForKids }),
+          },
+        }),
+        redirect: "error",
+        signal,
       },
-      body: JSON.stringify({
-        snippet: {
-          title: title(request),
-          description: request.text.slice(0, 5_000),
-          categoryId: fields.categoryId,
-          tags: fields.tags,
-        },
-        status: {
-          privacyStatus,
-          ...(fields.madeForKids === undefined
-            ? {}
-            : { selfDeclaredMadeForKids: fields.madeForKids }),
-        },
-      }),
-      redirect: "error",
-      signal,
-    });
+      "YouTube upload initialization",
+      false,
+    );
     if (!response.ok) {
       throw await platformHttpError(
         response,
@@ -578,16 +1261,22 @@ export class YouTubePlatformAdapter implements PlatformAdapter {
       );
     }
     const uploadUrl = checkedUploadUrl(state.uploadUrl);
-    const status = await this.request(uploadUrl, {
-      method: "PUT",
-      headers: {
-        authorization: `Bearer ${accessToken}`,
-        "content-length": "0",
-        "content-range": `bytes */${String(media.sizeBytes)}`,
+    const status = await fetchYouTube(
+      this.request,
+      uploadUrl,
+      {
+        method: "PUT",
+        headers: {
+          authorization: `Bearer ${accessToken}`,
+          "content-length": "0",
+          "content-range": `bytes */${String(media.sizeBytes)}`,
+        },
+        redirect: "error",
+        signal,
       },
-      redirect: "error",
-      signal,
-    });
+      "YouTube upload reconciliation",
+      false,
+    );
     if (status.ok) return await this.readPublished(status);
     if (status.status !== 308) {
       throw await platformHttpError(
@@ -648,7 +1337,9 @@ export class YouTubePlatformAdapter implements PlatformAdapter {
   }
 
   private async readPublished(response: Response): Promise<PublishResult> {
-    const parsed = videoResponseSchema.safeParse(await response.json());
+    const parsed = videoResponseSchema.safeParse(
+      await providerJson(response, "YouTube video upload", true),
+    );
     if (!parsed.success) {
       throw new PlatformError(
         "OUTCOME_UNKNOWN",

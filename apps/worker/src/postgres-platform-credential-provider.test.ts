@@ -20,6 +20,7 @@ describe("PostgresPlatformCredentialProvider security boundary", () => {
     const source = await readFile(providerUrl, "utf8");
 
     expect(source).toContain("this.vault.decryptTokens");
+    expect(source).toContain("providerAccountId: row.providerAccountId");
     expect(source).not.toContain("console.");
     expect(source).not.toContain("logger.");
   });

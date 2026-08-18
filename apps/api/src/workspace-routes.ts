@@ -148,6 +148,11 @@ export interface AccountSummary {
   readonly tokenStatusReason: string | null;
   readonly accessExpiresAt: string | null;
   readonly lastSyncedAt: string | null;
+  readonly commentLastSyncedAt: string | null;
+  readonly commentLastFullSyncedAt: string | null;
+  readonly commentNextSyncAt: string | null;
+  readonly commentSyncFailureCount: number;
+  readonly commentSyncError: string | null;
   readonly capabilities: readonly CapabilitySummary[];
 }
 

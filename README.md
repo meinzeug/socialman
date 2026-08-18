@@ -76,8 +76,11 @@ the provider-confirmed offset, and public/unlisted visibility stays locked behin
 post-audit release flag. A deployment-wide PostgreSQL quota ledger now reserves the
 current granular `videos.insert` budget atomically, defers targets without consuming a
 publish attempt and exposes workspace-safe quota snapshots in the System UI. YouTube
-comments/analytics, thumbnails, live approved-account validation and all Meta operations
-remain release gates. A passing mock or HTTP fixture does **not** imply that a real
+comment reads, replies and moderation now use the official Data API behind leased,
+cursor-safe polling with incremental high-water scans, daily full reconciliation,
+source-separated review flags and the same atomic quota ledger. YouTube analytics,
+thumbnails, live approved-account validation and all Meta operations remain release
+gates. A passing mock or HTTP fixture does **not** imply that a real
 platform integration has been approved or
 credential-tested. Live integration status and prerequisites are tracked in
 `docs/platform-capabilities.md`.

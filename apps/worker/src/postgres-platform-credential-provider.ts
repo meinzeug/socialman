@@ -5,7 +5,7 @@ import {
   PlatformError,
   type PlatformCallContext,
 } from "@social-man/platform-core";
-import type { YouTubeAccessTokenProvider } from "@social-man/platform-youtube";
+import type { YouTubeCredentialProvider } from "@social-man/platform-youtube";
 
 interface CredentialRow extends QueryResultRow {
   readonly platformSlug: string;
@@ -54,14 +54,17 @@ function tokenEnvelope(row: CredentialRow): TokenEnvelope {
   };
 }
 
-export class PostgresPlatformCredentialProvider implements YouTubeAccessTokenProvider {
+export class PostgresPlatformCredentialProvider implements YouTubeCredentialProvider {
   public constructor(
     private readonly database: Pool,
     private readonly vault: CredentialVault,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
-  public async getAccessToken(context: PlatformCallContext): Promise<string> {
+  public async getCredential(context: PlatformCallContext): Promise<{
+    readonly accessToken: string;
+    readonly providerAccountId: string;
+  }> {
     const result = await this.database.query<CredentialRow>(
       `
         SELECT platform."slug" AS "platformSlug", account."providerAccountId",
@@ -101,6 +104,9 @@ export class PostgresPlatformCredentialProvider implements YouTubeAccessTokenPro
     }
     const binding = `${context.workspaceId}:${row.platformSlug}:${row.providerAccountId}`;
     const tokens = await this.vault.decryptTokens(binding, tokenEnvelope(row));
-    return tokens.accessToken;
+    return {
+      accessToken: tokens.accessToken,
+      providerAccountId: row.providerAccountId,
+    };
   }
 }

@@ -8,7 +8,10 @@ import { DomainError } from "@social-man/shared";
 export interface QuotaReservationInput {
   readonly workspaceId: string;
   readonly socialAccountId: string;
-  readonly publishingTargetId: string;
+  readonly subjectType:
+    "PUBLISHING_TARGET" | "SYNC_CURSOR" | "MODERATION_ACTION";
+  readonly subjectId: string;
+  readonly publishingTargetId?: string;
   readonly platform: string;
   readonly operationKey: string;
   readonly requirements: readonly ProviderQuotaRequirement[];
@@ -196,12 +199,14 @@ export class PostgresRateLimitManager implements RateLimitManager {
         const existing = await client.query(
           `
             SELECT 1 FROM "provider_quota_debits"
-            WHERE "workspaceId" = $1::uuid AND "publishingTargetId" = $2::uuid
-              AND "operationKey" = $3 AND "providerQuotaBucketId" = $4::uuid
+            WHERE "workspaceId" = $1::uuid AND "subjectType" = $2
+              AND "subjectId" = $3::uuid AND "operationKey" = $4
+              AND "providerQuotaBucketId" = $5::uuid
           `,
           [
             input.workspaceId,
-            input.publishingTargetId,
+            input.subjectType,
+            input.subjectId,
             operationDebitKey,
             bucket.id,
           ],
@@ -289,14 +294,16 @@ export class PostgresRateLimitManager implements RateLimitManager {
     await client.query(
       `
         INSERT INTO "provider_quota_debits" (
-          "id", "workspaceId", "publishingTargetId", "providerQuotaBucketId",
-          "operationKey", "units", "createdAt"
-        ) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6::bigint, $7)
+          "id", "workspaceId", "subjectType", "subjectId", "publishingTargetId",
+          "providerQuotaBucketId", "operationKey", "units", "createdAt"
+        ) VALUES ($1::uuid, $2::uuid, $3, $4::uuid, $5::uuid, $6::uuid, $7, $8::bigint, $9)
       `,
       [
         randomUUID(),
         input.workspaceId,
-        input.publishingTargetId,
+        input.subjectType,
+        input.subjectId,
+        input.publishingTargetId ?? null,
         item.bucket.id,
         item.debitKey,
         item.requirement.units,

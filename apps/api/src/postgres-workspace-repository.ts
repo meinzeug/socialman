@@ -48,6 +48,11 @@ interface AccountRow extends QueryResultRow {
   readonly tokenStatusReason: string | null;
   readonly accessExpiresAt: Date | null;
   readonly lastSyncedAt: Date | null;
+  readonly commentLastSyncedAt: Date | null;
+  readonly commentLastFullSyncedAt: Date | null;
+  readonly commentNextSyncAt: Date | null;
+  readonly commentSyncFailureCount: number | null;
+  readonly commentSyncError: string | null;
 }
 
 interface CapabilityRow extends QueryResultRow {
@@ -343,11 +348,19 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
             WHEN credential."accessExpiresAt" <= NOW() + INTERVAL '7 days' THEN 'EXPIRING'
             ELSE 'VALID'
           END AS "tokenStatus",
-          account."lastSyncedAt"
+          account."lastSyncedAt",
+          comment_sync."lastSyncedAt" AS "commentLastSyncedAt",
+          comment_sync."lastFullSyncedAt" AS "commentLastFullSyncedAt",
+          comment_sync."nextSyncAt" AS "commentNextSyncAt",
+          comment_sync."failureCount" AS "commentSyncFailureCount",
+          comment_sync."lastError" AS "commentSyncError"
         FROM "social_accounts" AS account
         INNER JOIN "platforms" AS platform ON platform."id" = account."platformId"
         LEFT JOIN "oauth_credentials" AS credential
           ON credential."socialAccountId" = account."id"
+        LEFT JOIN "sync_cursors" AS comment_sync
+          ON comment_sync."socialAccountId" = account."id"
+          AND comment_sync."resource" = 'comments'
         ORDER BY platform."displayName" ASC, account."displayName" ASC, account."id" ASC
       `);
       const capabilities = await client.query<CapabilityRow>(`
@@ -385,6 +398,11 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
         tokenStatusReason: account.tokenStatusReason,
         accessExpiresAt: iso(account.accessExpiresAt),
         lastSyncedAt: iso(account.lastSyncedAt),
+        commentLastSyncedAt: iso(account.commentLastSyncedAt),
+        commentLastFullSyncedAt: iso(account.commentLastFullSyncedAt),
+        commentNextSyncAt: iso(account.commentNextSyncAt),
+        commentSyncFailureCount: account.commentSyncFailureCount ?? 0,
+        commentSyncError: account.commentSyncError,
         capabilities: byAccount.get(account.id) ?? [],
       }));
     });
@@ -912,7 +930,10 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
       );
       if (input.action === "IGNORE") {
         await client.query(
-          `UPDATE "comments" SET "needsReview" = false, "updatedAt" = NOW() WHERE "id" = $1::uuid`,
+          `UPDATE "comments" SET "manuallyFlagged" = false,
+            "providerNeedsReview" = false, "aiNeedsReview" = false,
+            "ruleNeedsReview" = false, "needsReview" = false,
+            "updatedAt" = NOW() WHERE "id" = $1::uuid`,
           [input.commentId],
         );
       } else if (input.action === "FLAG") {

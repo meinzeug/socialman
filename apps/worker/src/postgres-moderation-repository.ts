@@ -191,6 +191,8 @@ export class PostgresModerationRepository implements ModerationRepository {
             END,
             "providerState" = $3,
             "answeredAt" = CASE WHEN $2 = 'REPLY' THEN NOW() ELSE "answeredAt" END,
+            "providerNeedsReview" = false, "aiNeedsReview" = false,
+            "ruleNeedsReview" = false, "manuallyFlagged" = false,
             "needsReview" = false,
             "updatedAt" = NOW()
           WHERE "id" = $1::uuid
@@ -269,6 +271,33 @@ export class PostgresModerationRepository implements ModerationRepository {
         failure.nextAttemptAt,
         failure.category,
         failure.safeMessage,
+      ],
+    );
+    return updated.rowCount === 1;
+  }
+
+  public async deferForRateLimit(
+    lease: ModerationLease,
+    resetAt: Date,
+  ): Promise<boolean> {
+    const updated = await this.database.query(
+      `
+        UPDATE "moderation_actions"
+        SET "status" = 'APPROVED', "nextAttemptAt" = $4,
+          "executionStartedAt" = NULL, "attemptCount" = "attemptCount" - 1,
+          "lastErrorCategory" = 'RATE_LIMIT',
+          "lastErrorMessage" = 'Provider quota preflight deferred',
+          "updatedAt" = NOW()
+        WHERE "id" = $1::uuid AND "workspaceId" = $2::uuid
+          AND "stateVersion" = $3 AND "status" = 'EXECUTING'
+          AND "attemptCount" = $5 AND "attemptCount" > 0
+      `,
+      [
+        lease.id,
+        lease.workspaceId,
+        lease.stateVersion,
+        resetAt,
+        lease.attemptNumber,
       ],
     );
     return updated.rowCount === 1;

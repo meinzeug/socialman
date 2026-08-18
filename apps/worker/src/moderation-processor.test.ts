@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import type { PlatformAdapter } from "@social-man/platform-core";
 import { MockPlatformAdapter } from "@social-man/platform-mock";
 
 import {
@@ -8,6 +9,11 @@ import {
   type ModerationLease,
   type ModerationRepository,
 } from "./moderation-processor.js";
+import type { RateLimitManager } from "./rate-limit-manager.js";
+
+const allowQuota: RateLimitManager = {
+  reserve: () => Promise.resolve({ allowed: true }),
+};
 
 function lease(overrides: Partial<ModerationLease> = {}): ModerationLease {
   return {
@@ -30,6 +36,7 @@ function lease(overrides: Partial<ModerationLease> = {}): ModerationLease {
 class FakeRepository implements ModerationRepository {
   public completed = 0;
   public failure: ModerationFailure | undefined;
+  public deferredUntil: Date | undefined;
 
   public constructor(private readonly leases: readonly ModerationLease[]) {}
 
@@ -49,6 +56,14 @@ class FakeRepository implements ModerationRepository {
     this.failure = failure;
     return Promise.resolve(true);
   }
+
+  public deferForRateLimit(
+    _lease: ModerationLease,
+    resetAt: Date,
+  ): Promise<boolean> {
+    this.deferredUntil = resetAt;
+    return Promise.resolve(true);
+  }
 }
 
 describe("ModerationProcessor", () => {
@@ -61,6 +76,7 @@ describe("ModerationProcessor", () => {
       batchSize: 10,
       staleAfterMs: 60_000,
       callTimeoutMs: 5_000,
+      rateLimitManager: allowQuota,
     });
 
     const result = await processor.processDue(new AbortController().signal);
@@ -78,11 +94,64 @@ describe("ModerationProcessor", () => {
       batchSize: 10,
       staleAfterMs: 60_000,
       callTimeoutMs: 5_000,
+      rateLimitManager: allowQuota,
     });
 
     const result = await processor.processDue(new AbortController().signal);
 
     expect(result.failed).toBe(1);
     expect(repository.failure?.category).toBe("VALIDATION_ERROR");
+  });
+
+  it("defers without executing when provider quota is exhausted", async () => {
+    const repository = new FakeRepository([lease()]);
+    const mock = new MockPlatformAdapter();
+    const adapter: PlatformAdapter = {
+      metadata: mock.metadata,
+      capabilities: mock.capabilities,
+      getCapabilities: (context) => mock.getCapabilities(context),
+      comments: {
+        ...mock.comments,
+        getModerationQuotaRequirements: () => [
+          {
+            bucketKey: "mock:comments",
+            quotaType: "comments.write.daily",
+            scope: "DEPLOYMENT",
+            units: 1,
+            limit: 1,
+            windowStartedAt: "2026-08-18T00:00:00.000Z",
+            resetAt: "2026-08-19T00:00:00.000Z",
+            sourceUrl: "https://example.invalid/quota",
+          },
+        ],
+      },
+    };
+    const resetAt = new Date("2026-08-19T00:00:00.000Z");
+    const processor = new ModerationProcessor({
+      repository,
+      adapters: new Map([["mock", adapter]]),
+      workerId: "test-worker",
+      batchSize: 10,
+      staleAfterMs: 60_000,
+      callTimeoutMs: 5_000,
+      rateLimitManager: {
+        reserve: () =>
+          Promise.resolve({
+            allowed: false,
+            resetAt,
+            quotaTypes: ["comments.write.daily"],
+          }),
+      },
+    });
+
+    const result = await processor.processDue(new AbortController().signal);
+
+    expect(result).toMatchObject({
+      claimed: 1,
+      completed: 0,
+      rateLimited: 1,
+    });
+    expect(repository.deferredUntil).toEqual(resetAt);
+    expect(repository.completed).toBe(0);
   });
 });

@@ -109,6 +109,10 @@ the API role is explicitly revoked. Tenant-owned debit evidence has RLS, while t
 receives a separately keyed workspace snapshot without the shared project bucket key.
 Quota reservation happens before provider mutation and is idempotent within the provider
 window; a crash can conservatively overcount but cannot overspend the configured budget.
+The same ledger covers publishing targets, sync cursors and moderation actions. Provider
+JSON bodies are streamed through an explicit size ceiling and never copied into public
+errors; ambiguous comment writes are terminal for operator reconciliation rather than
+blindly retried.
 
 ## Review gates
 

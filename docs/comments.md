@@ -23,6 +23,9 @@ interface UnifiedComment {
   providerState: string | null;
   answeredAt: string | null;
   manuallyFlagged: boolean;
+  providerNeedsReview: boolean;
+  aiNeedsReview: boolean;
+  ruleNeedsReview: boolean;
   needsReview: boolean;
   rawPlatformPayload: unknown;
 }
@@ -39,8 +42,20 @@ one cursor/high-water mark per account/resource and use overlap windows. Comment
 is constrained by `(social_account_id, platform_comment_id)`. Provider edits increment
 `payload_version`; provider deletion keeps a tombstone so it is not repeatedly imported.
 
-The sync cursor advances in the same transaction as all items in that page. A crash
-therefore repeats a safe page or commits both data and position.
+The sync cursor is leased with a compare-and-swap version and advances in the same
+transaction as all items in that page. A crash therefore repeats a safe page or commits
+both data and position. Provider, AI, rule and manual review causes are stored
+independently; the displayed `needsReview` projection cannot be cleared accidentally by
+an unrelated source update.
+
+YouTube has no comment webhook or channel-wide `publishedAfter` filter. Its adapter
+therefore walks all three official moderation views (`published`, `heldForReview`,
+`likelySpam`), traverses every reply page, and stops incremental top-level scans at the
+stored high-water timestamp. A configurable full reconciliation (default: daily) finds
+late replies on older threads and provider-side state changes. This means those changes
+can be delayed until the full pass; the UI must show sync freshness. Quota is reserved
+per provider page before I/O, and an exhausted deployment budget defers the lease without
+advancing the cursor or failure count.
 
 ## Query model
 
@@ -65,6 +80,5 @@ The protected Inbox endpoint supports bounded search plus review, unanswered and
 platform filters and joins only the newest completed AI analysis. Each row includes
 effective reply/hide/delete capabilities. The web Inbox can request an analysis,
 display scores and a suggested reply, let a moderator edit that reply, and enqueue the
-approved response. Browser polling is currently the resilience fallback; the planned
-SSE projection will consume the same outbox-backed domain events without changing
-these write semantics.
+approved response. Durable workspace SSE delivers committed comment, analysis and
+moderation events; bounded browser refresh remains the reconnect fallback.
