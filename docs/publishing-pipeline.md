@@ -35,7 +35,9 @@ Aggregate status is derived:
 5. The worker leases a target and rechecks account, scopes, policy and capabilities.
 6. It reserves central rate/cost budget and creates an append-only attempt.
 7. The adapter validates provider fields, receives a fresh short-lived media URL and
-   publishes with the stable target idempotency key.
+   publishes with the stable target idempotency key. If the provider returns a resumable
+   operation capability, the adapter checkpoints it before the first media byte leaves
+   Social MAN.
 8. The worker stores provider IDs/result and emits the outcome in one transaction.
 9. SSE reports a projection update; clients may reload authoritative target state.
 
@@ -48,6 +50,12 @@ uniquely constrains it. Provider-native idempotency is used where available.
 If a connection drops after bytes were sent, the attempt becomes `OUTCOME_UNKNOWN` and
 the target `RECONCILING`. The worker queries upload/status/post listings with provider
 request IDs before another publish. Blind retry is prohibited.
+
+Provider operation checkpoints, such as a YouTube resumable upload URL, are authenticated
+AES-256-GCM ciphertext bound to the workspace and target. They never enter BullMQ or API
+responses, are limited to 64 KiB, are updated through the target lease compare-and-swap
+and are erased after `PUBLISHED`. `RECONCILING` is itself leased and bounded by the
+target's hard attempt limit, so an unknown outcome cannot loop forever.
 
 ## Retry classification
 
@@ -75,11 +83,14 @@ ID. Business retry accounting remains in PostgreSQL; exhausted events move to
 `DEAD_LETTER` instead of looping forever. Shutdown stops new claims but finishes a
 claimed batch so leases are not abandoned halfway through publication.
 
-The target executor is implemented for the contract-tested MockPlatform path. It loads
-account variants, creates append-only attempts, uses stable target idempotency, derives
-partial job status and persists provider posts/outcome events atomically. Ready media
-is supplied through a short-lived signed URL with its verified hash/probe metadata.
-Redis crash-window testing and live-provider reconciliation remain release gates.
+The target executor is implemented for the contract-tested MockPlatform path and the
+fixture-tested YouTube resumable-upload path. It loads account variants, creates
+append-only attempts, uses stable target idempotency, derives partial job status and
+persists provider posts/outcome events atomically. Ready media is supplied through a
+short-lived signed URL with its verified hash/probe metadata. YouTube queries the
+provider-confirmed offset before every media transfer and resumes with an exact range.
+Redis crash-window testing, central quota reservation and live approved-account
+reconciliation remain release gates.
 
 ## Scheduling
 

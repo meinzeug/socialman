@@ -97,7 +97,9 @@ the local credential envelope transactionally while retaining a non-secret audit
 
 - `publishing_jobs` stores intent and aggregate status.
 - `publishing_targets` stores the actual account/variant schedule and state. A unique
-  `(workspace_id, idempotency_key)` prevents duplicate intent.
+  `(workspace_id, idempotency_key)` prevents duplicate intent. Its four all-or-none
+  provider-state columns hold an authenticated encrypted resumable-operation checkpoint;
+  the plaintext or upload capability is never queryable from the database.
 - `publishing_attempts` is append-only for a target and records classification, retry
   scheduling, redacted provider request ID and response metadata.
 - `platform_posts` uniquely maps `(social_account_id, platform_post_id)` and may link to

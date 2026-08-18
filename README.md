@@ -70,7 +70,11 @@ disconnect. The YouTube authorization/token/channel-discovery provider is implem
 behind `ENABLE_YOUTUBE`; it is not offered without configured Google credentials.
 The worker refreshes expiring OAuth credentials through skip-locked leases, preserves
 non-rotated refresh tokens, applies bounded backoff and raises an audited reauthorization
-notification on terminal grants. YouTube publishing/comments and all Meta live operations
-remain release gates. A passing mock does **not** imply that a real platform integration
-has been approved or credential-tested. Live integration status and prerequisites are
-tracked in `docs/platform-capabilities.md`.
+notification on terminal grants. YouTube resumable video publishing is fixture-tested:
+its provider session is encrypted before media transfer, interrupted uploads resume from
+the provider-confirmed offset, and public/unlisted visibility stays locked behind the
+post-audit release flag. YouTube comments/analytics, central quota reservation, live
+approved-account validation and all Meta operations remain release gates. A passing mock
+or HTTP fixture does **not** imply that a real platform integration has been approved or
+credential-tested. Live integration status and prerequisites are tracked in
+`docs/platform-capabilities.md`.

@@ -34,6 +34,7 @@ export const SERVER_CONFIG_KEYS = [
   "ENABLE_AI_AUTOMOD",
   "YOUTUBE_CLIENT_ID",
   "YOUTUBE_CLIENT_SECRET",
+  "YOUTUBE_ALLOW_PUBLIC_UPLOADS",
 ] as const;
 
 const booleanString = z
@@ -116,6 +117,7 @@ const baseConfigSchema = z
     ENABLE_AI_AUTOMOD: booleanString.default(false),
     YOUTUBE_CLIENT_ID: optionalString(1),
     YOUTUBE_CLIENT_SECRET: optionalString(8),
+    YOUTUBE_ALLOW_PUBLIC_UPLOADS: booleanString.default(false),
   })
   .strict()
   .superRefine((config, context) => {

@@ -275,6 +275,39 @@ export class PostgresOAuthRepository implements OAuthRepository {
             encrypted.tokens.refreshExpiresAt,
           ],
         );
+        if (identity.capabilities !== undefined) {
+          await client.query(
+            `DELETE FROM "account_capabilities" WHERE "socialAccountId" = $1::uuid`,
+            [accountId],
+          );
+          for (const capability of identity.capabilities) {
+            await client.query(
+              `
+                INSERT INTO "account_capabilities" (
+                  "id", "workspaceId", "socialAccountId", "key", "status",
+                  "available", "requiredScopes", "missingScopes", "restrictions",
+                  "reason", "sourceUrl", "sourceVerifiedAt", "checkedAt"
+                ) VALUES ($1::uuid, $2::uuid, $3::uuid, $4,
+                  $5::"CapabilityStatus", $6, $7::text[], $8::text[], $9::jsonb,
+                  $10, $11, $12::date, NOW())
+              `,
+              [
+                randomUUID(),
+                input.workspaceId,
+                accountId,
+                capability.key,
+                capability.status,
+                capability.available,
+                capability.requiredScopes,
+                capability.missingScopes,
+                JSON.stringify(capability.restrictions),
+                capability.reason,
+                capability.sourceUrl,
+                capability.sourceVerifiedAt,
+              ],
+            );
+          }
+        }
         await client.query(
           `
             INSERT INTO "audit_logs" (

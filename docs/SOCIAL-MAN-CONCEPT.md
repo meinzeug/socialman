@@ -249,6 +249,12 @@ Allowed target transitions are guarded in the domain. Workers lease jobs, re-che
 authorization/capabilities, reserve rate budget and call adapters with idempotency keys.
 Provider publication IDs are stored before emitting `publish.completed`.
 
+For resumable APIs, adapters checkpoint the provider operation before transmitting media.
+The worker encrypts this bounded state with target/workspace authenticated binding and
+clears it after confirmed publication. A retry first asks the provider for authoritative
+progress and resumes only the missing byte range. Reconciliation consumes the same hard
+attempt budget as other retries, preventing an endless uncertain-outcome loop.
+
 Errors are classified as authentication, expired token, rate limit, permission,
 platform, validation, media, network or unknown. Only retryable categories enter
 bounded exponential backoff with full jitter. A dead-letter record and notification
@@ -527,8 +533,9 @@ behind reviewed permissions and measurable product need.
    mock adapter and quality gates.
 2. **Mock vertical slice:** auth/demo workspace, upload/media inspection, composer,
    publish state machine, inbox, deterministic AI and moderation UI.
-3. **YouTube integration:** OAuth, upload, comment sync/moderation and analytics with
-   quota observability; complete Google audit requirements.
+3. **YouTube integration:** OAuth and resumable upload are fixture-tested; add comment
+   sync/moderation, analytics and quota observability, then complete Google audit and
+   isolated live-account requirements.
 4. **Meta integration:** Instagram/Facebook OAuth, publishing, webhook inbox,
    moderation and insights; complete App Review/Business Verification.
 5. **Production hardening:** RLS/penetration tests, backup/delete/export exercises,

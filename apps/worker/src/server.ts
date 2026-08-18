@@ -10,11 +10,15 @@ import { S3ObjectStorage } from "@social-man/media";
 import {
   CredentialVault,
   LocalKeyEncryptionKeyProvider,
+  TransientSecretVault,
   type OAuthProvider,
 } from "@social-man/oauth-core";
 import type { PlatformAdapter } from "@social-man/platform-core";
 import { MockPlatformAdapter } from "@social-man/platform-mock";
-import { YouTubeOAuthProvider } from "@social-man/platform-youtube";
+import {
+  YouTubeOAuthProvider,
+  YouTubePlatformAdapter,
+} from "@social-man/platform-youtube";
 import { OutboxDispatcher } from "@social-man/queue";
 
 import { abortableDelay } from "./abortable-delay.js";
@@ -31,6 +35,7 @@ import { PostgresModerationRepository } from "./postgres-moderation-repository.j
 import { PostgresOAuthRefreshRepository } from "./postgres-oauth-refresh-repository.js";
 import { PostgresOutboxRepository } from "./postgres-outbox-repository.js";
 import { PostgresPublishingRepository } from "./postgres-publishing-repository.js";
+import { PostgresPlatformCredentialProvider } from "./postgres-platform-credential-provider.js";
 import { PublishingProcessor } from "./publishing-processor.js";
 
 const config = loadWorkerServerConfig();
@@ -103,10 +108,23 @@ if (
 const oauthKeys = new LocalKeyEncryptionKeyProvider(
   config.TOKEN_ENCRYPTION_KEY,
 );
+const credentialVault = new CredentialVault(oauthKeys);
+if (config.ENABLE_YOUTUBE) {
+  adapters.set(
+    "youtube",
+    new YouTubePlatformAdapter({
+      credentials: new PostgresPlatformCredentialProvider(
+        database,
+        credentialVault,
+      ),
+      allowPublicUploads: config.YOUTUBE_ALLOW_PUBLIC_UPLOADS,
+    }),
+  );
+}
 const oauthRefreshProcessor = new OAuthRefreshProcessor({
   repository: new PostgresOAuthRefreshRepository(database),
   providers: oauthProviders,
-  credentialVault: new CredentialVault(oauthKeys),
+  credentialVault,
   workerId,
   batchSize: Math.min(config.OUTBOX_BATCH_SIZE, 20),
   staleAfterMs: Math.max(config.OUTBOX_CLAIM_TTL_MS, 60_000),
@@ -121,6 +139,7 @@ const publishingProcessor = new PublishingProcessor({
   staleAfterMs: Math.max(config.OUTBOX_CLAIM_TTL_MS, 60_000),
   callTimeoutMs: 60_000,
   mediaUrlSigner: storage,
+  operationStateVault: new TransientSecretVault(oauthKeys),
 });
 const aiAnalysisProcessor = new AIAnalysisProcessor({
   repository: new PostgresAIAnalysisRepository(database),

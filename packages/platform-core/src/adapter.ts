@@ -116,7 +116,8 @@ export interface WebhookOperations {
 export interface PlatformAdapter {
   readonly metadata: PlatformAdapterMetadata;
   readonly capabilities: CapabilitySet;
-  readonly connections: AccountConnectionOperations;
+  /** OAuth is normally supplied by the separate OAuthProvider boundary. */
+  readonly connections?: AccountConnectionOperations;
   getCapabilities(context: PlatformCallContext): Promise<CapabilitySet>;
   readonly publishing?: PublishingOperations;
   readonly posts?: PostOperations;

@@ -33,14 +33,14 @@ export function exponentialBackoffWithFullJitter(
 }
 
 export function decideRetry(context: RetryContext): RetryDecision {
+  if (context.attempt >= context.maxAttempts) {
+    return { action: "DEAD_LETTER" };
+  }
   if (context.category === "OUTCOME_UNKNOWN") {
     return { action: "RECONCILE" };
   }
   if (!context.retryable) {
     return { action: "DO_NOT_RETRY" };
-  }
-  if (context.attempt >= context.maxAttempts) {
-    return { action: "DEAD_LETTER" };
   }
   if (context.category === "RATE_LIMIT" && context.retryAfter !== undefined) {
     return { action: "RETRY_AT", retryAt: context.retryAfter };

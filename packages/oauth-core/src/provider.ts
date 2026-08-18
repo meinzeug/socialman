@@ -19,7 +19,20 @@ export interface OAuthDiscoveredAccount {
   readonly username: string | null;
   readonly accountType: string;
   readonly metadata: Readonly<Record<string, unknown>>;
+  readonly capabilities?: readonly OAuthAccountCapability[];
   readonly tokens?: OAuthTokenBundle;
+}
+
+export interface OAuthAccountCapability {
+  readonly key: string;
+  readonly status: "SUPPORTED" | "RESTRICTED" | "UNSUPPORTED" | "UNKNOWN";
+  readonly available: boolean;
+  readonly requiredScopes: readonly string[];
+  readonly missingScopes: readonly string[];
+  readonly restrictions: readonly string[];
+  readonly reason: string | null;
+  readonly sourceUrl: string;
+  readonly sourceVerifiedAt: string;
 }
 
 export interface OAuthProvider {

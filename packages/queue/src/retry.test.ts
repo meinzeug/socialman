@@ -39,4 +39,18 @@ describe("retry policy", () => {
       }),
     ).toEqual({ action: "DEAD_LETTER" });
   });
+
+  it("also stops reconciliation at the explicit attempt limit", () => {
+    expect(
+      decideRetry({
+        category: "OUTCOME_UNKNOWN",
+        retryable: true,
+        attempt: 5,
+        maxAttempts: 5,
+        now: new Date("2026-08-17T12:00:00Z"),
+        baseDelayMs: 1_000,
+        maxDelayMs: 60_000,
+      }),
+    ).toEqual({ action: "DEAD_LETTER" });
+  });
 });

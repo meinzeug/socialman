@@ -1,7 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { PlatformAdapter, PublishResult } from "@social-man/platform-core";
+import type {
+  PlatformAdapter,
+  PlatformCallContext,
+  PublishResult,
+} from "@social-man/platform-core";
 import { MockPlatformAdapter } from "@social-man/platform-mock";
+import {
+  LocalKeyEncryptionKeyProvider,
+  TransientSecretVault,
+  type EncryptedSecret,
+} from "@social-man/oauth-core";
 import { ids } from "@social-man/shared";
 
 import {
@@ -26,6 +35,7 @@ const target: PublishingTargetLease = {
   text: "A platform-specific demo caption",
   platformFields: { mock: true },
   media: [],
+  providerOperationState: null,
 };
 
 function createRepository(
@@ -35,6 +45,7 @@ function createRepository(
     claimDueTargets: vi.fn().mockResolvedValue(targets),
     completePublished: vi.fn().mockResolvedValue(true),
     completeFailed: vi.fn().mockResolvedValue(true),
+    checkpointProviderOperation: vi.fn().mockResolvedValue(true),
   } satisfies PublishingRepository;
 }
 
@@ -47,6 +58,7 @@ function createProcessor(
       expiresInSeconds: number,
     ): Promise<{ readonly url: string; readonly expiresAt: Date }>;
   },
+  operationStateVault?: TransientSecretVault,
 ) {
   return new PublishingProcessor({
     repository,
@@ -58,6 +70,7 @@ function createProcessor(
     now: () => new Date("2026-08-18T12:00:00.000Z"),
     random: () => 0.5,
     ...(mediaUrlSigner === undefined ? {} : { mediaUrlSigner }),
+    ...(operationStateVault === undefined ? {} : { operationStateVault }),
   });
 }
 
@@ -199,5 +212,65 @@ describe("publishing processor", () => {
 
     expect(result.claimed).toBe(0);
     expect(repository.claimDueTargets).not.toHaveBeenCalled();
+  });
+
+  it("encrypts a provider checkpoint before allowing external continuation", async () => {
+    const repository = createRepository();
+    const base = new MockPlatformAdapter();
+    const publish = vi.fn(
+      async (context: PlatformCallContext): Promise<PublishResult> => {
+        await context.checkpointProviderOperation?.({
+          kind: "provider-session",
+          uploadUrl: "https://provider.example/session-secret",
+        });
+        return {
+          status: "PUBLISHED",
+          platformPostId: "provider-post-1",
+          platformUrl: null,
+          providerRequestId: null,
+          raw: {},
+        };
+      },
+    );
+    const adapter: PlatformAdapter = {
+      metadata: base.metadata,
+      capabilities: base.capabilities,
+      connections: base.connections,
+      getCapabilities: base.getCapabilities.bind(base),
+      publishing: {
+        publish,
+        getPublishStatus: base.publishing.getPublishStatus,
+      },
+    };
+    const keys = new LocalKeyEncryptionKeyProvider(
+      Buffer.alloc(32, 4).toString("base64"),
+    );
+    const vault = new TransientSecretVault(keys);
+    const processor = createProcessor(
+      repository,
+      new Map([["mock", adapter]]),
+      undefined,
+      vault,
+    );
+
+    await processor.processDue(new AbortController().signal);
+
+    const checkpointCalls = repository.checkpointProviderOperation.mock
+      .calls as unknown as readonly [PublishingTargetLease, EncryptedSecret][];
+    const encrypted = checkpointCalls[0]?.[1];
+    if (encrypted === undefined)
+      throw new Error("Checkpoint was not persisted");
+    const plaintext = await vault.decrypt(
+      encrypted,
+      `publishing-target:${target.workspaceId}:${target.id}`,
+    );
+    expect(plaintext).toContain("provider-session");
+    expect(plaintext).not.toBe("https://provider.example/session-secret");
+    expect(
+      repository.checkpointProviderOperation.mock.invocationCallOrder[0],
+    ).toBeLessThan(
+      repository.completePublished.mock.invocationCallOrder[0] ??
+        Number.MAX_SAFE_INTEGER,
+    );
   });
 });

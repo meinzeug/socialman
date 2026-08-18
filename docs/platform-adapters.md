@@ -5,10 +5,12 @@ behavioral rules.
 
 ## Shape
 
-An adapter provides immutable metadata, a complete declared capability map, account
-operations and optional grouped operations for publishing, posts, comments, analytics,
-webhooks and rate limits. A missing group means unsupported. Individual capabilities
-remain granular; comment read, reply, delete, hide and reactions are never one flag.
+An adapter provides immutable metadata, a complete declared capability map and optional
+grouped operations for publishing, posts, comments, analytics, webhooks and rate limits.
+OAuth account connection is a separate `OAuthProvider` boundary because callback state,
+PKCE and credential persistence belong to the API rather than normal platform calls. A
+missing group means unsupported. Individual capabilities remain granular; comment read,
+reply, delete, hide and reactions are never one flag.
 
 Every call carries:
 
@@ -57,6 +59,8 @@ verification time. The executor recalculates immediately before an external muta
 - On timeout after request transmission, the adapter returns `OUTCOME_UNKNOWN`; the
   worker reconciles posts/upload status before retrying.
 - Provider post/upload IDs and request IDs are returned as soon as known.
+- Resumable provider capabilities are checkpointed through the call context before media
+  transfer. The worker encrypts and tenant-binds them; adapters never persist secrets.
 - Scheduling support means provider-native scheduling only. Social MAN scheduling works
   independently through the queue.
 

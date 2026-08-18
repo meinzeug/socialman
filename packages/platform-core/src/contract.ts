@@ -4,8 +4,6 @@ import type { PlatformAdapter } from "./adapter.js";
 const operationGroupByCapability: Readonly<
   Partial<Record<CapabilityKey, keyof PlatformAdapter>>
 > = {
-  ACCOUNT_READ: "connections",
-  TOKEN_REFRESH: "connections",
   PUBLISH_TEXT: "publishing",
   PUBLISH_IMAGE: "publishing",
   PUBLISH_VIDEO: "publishing",

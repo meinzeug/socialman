@@ -37,6 +37,10 @@ export interface PlatformCallContext {
   readonly deadline: Date;
   readonly signal: AbortSignal;
   readonly idempotencyKey?: string;
+  readonly providerOperationState?: Readonly<Record<string, unknown>>;
+  checkpointProviderOperation?(
+    state: Readonly<Record<string, unknown>>,
+  ): Promise<void>;
 }
 
 export interface ConnectionContext {

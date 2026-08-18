@@ -3,6 +3,10 @@ import type {
   PublishMedia,
   PublishResult,
 } from "@social-man/platform-core";
+import type {
+  EncryptedSecret,
+  TransientSecretVault,
+} from "@social-man/oauth-core";
 import { DomainError, ids, type ErrorCategory } from "@social-man/shared";
 import { decideRetry } from "@social-man/queue";
 
@@ -21,6 +25,7 @@ export interface PublishingTargetLease {
   readonly text: string;
   readonly platformFields: Readonly<Record<string, unknown>>;
   readonly media: readonly PublishingMediaLease[];
+  readonly providerOperationState: EncryptedSecret | null;
 }
 
 export interface PublishingMediaLease {
@@ -64,6 +69,10 @@ export interface PublishingRepository {
     target: PublishingTargetLease,
     failure: PublishingFailure,
   ): Promise<boolean>;
+  checkpointProviderOperation(
+    target: PublishingTargetLease,
+    encryptedState: EncryptedSecret,
+  ): Promise<boolean>;
 }
 
 export interface PublishingCycleResult {
@@ -83,6 +92,7 @@ export interface PublishingProcessorOptions {
   readonly staleAfterMs: number;
   readonly callTimeoutMs: number;
   readonly mediaUrlSigner?: MediaDownloadUrlSigner;
+  readonly operationStateVault?: TransientSecretVault;
   readonly now?: () => Date;
   readonly random?: () => number;
 }
@@ -195,6 +205,8 @@ export class PublishingProcessor {
     let result: PublishResult;
     try {
       const media = await this.resolveMedia(target);
+      const providerOperationState =
+        await this.readProviderOperationState(target);
       result = await adapter.publishing.publish(
         {
           workspaceId: ids.workspace(target.workspaceId),
@@ -204,6 +216,12 @@ export class PublishingProcessor {
           deadline: new Date(this.now().getTime() + this.options.callTimeoutMs),
           signal: controller.signal,
           idempotencyKey: target.idempotencyKey,
+          ...(providerOperationState === undefined
+            ? {}
+            : { providerOperationState }),
+          checkpointProviderOperation: async (state) => {
+            await this.checkpointProviderOperation(target, state);
+          },
         },
         {
           targetId: ids.publishingTarget(target.id),
@@ -273,6 +291,72 @@ export class PublishingProcessor {
         };
       }),
     );
+  }
+
+  private async readProviderOperationState(
+    target: PublishingTargetLease,
+  ): Promise<Readonly<Record<string, unknown>> | undefined> {
+    if (target.providerOperationState === null) return undefined;
+    if (this.options.operationStateVault === undefined) {
+      throw new DomainError(
+        "UNKNOWN_ERROR",
+        "Provider operation state vault is unavailable",
+      );
+    }
+    const plaintext = await this.options.operationStateVault.decrypt(
+      target.providerOperationState,
+      this.operationStateBinding(target),
+    );
+    const parsed: unknown = JSON.parse(plaintext);
+    if (
+      typeof parsed !== "object" ||
+      parsed === null ||
+      Array.isArray(parsed)
+    ) {
+      throw new DomainError(
+        "UNKNOWN_ERROR",
+        "Provider operation state is invalid",
+      );
+    }
+    return parsed as Readonly<Record<string, unknown>>;
+  }
+
+  private async checkpointProviderOperation(
+    target: PublishingTargetLease,
+    state: Readonly<Record<string, unknown>>,
+  ): Promise<void> {
+    if (this.options.operationStateVault === undefined) {
+      throw new DomainError(
+        "UNKNOWN_ERROR",
+        "Provider operation state vault is unavailable",
+      );
+    }
+    const serialized = JSON.stringify(state);
+    if (Buffer.byteLength(serialized, "utf8") > 65_536) {
+      throw new DomainError(
+        "VALIDATION_ERROR",
+        "Provider operation state is too large",
+      );
+    }
+    const encrypted = await this.options.operationStateVault.encrypt(
+      serialized,
+      this.operationStateBinding(target),
+    );
+    const applied = await this.options.repository.checkpointProviderOperation(
+      target,
+      encrypted,
+    );
+    if (!applied) {
+      throw new DomainError(
+        "OUTCOME_UNKNOWN",
+        "Publishing lease changed before provider checkpoint",
+        { retryable: true },
+      );
+    }
+  }
+
+  private operationStateBinding(target: PublishingTargetLease): string {
+    return `publishing-target:${target.workspaceId}:${target.id}`;
   }
 
   private async completeAdapterFailure(

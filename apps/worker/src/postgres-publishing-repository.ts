@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient, QueryResultRow } from "pg";
 
 import type { PublishResult } from "@social-man/platform-core";
+import type { EncryptedSecret } from "@social-man/oauth-core";
 
 import type {
   PublishingFailure,
@@ -32,6 +33,10 @@ interface ClaimedTargetRow extends QueryResultRow {
   readonly mediaWidth: number | null;
   readonly mediaHeight: number | null;
   readonly mediaDurationMs: number | null;
+  readonly providerStateCiphertext: Buffer | null;
+  readonly providerStateNonce: Buffer | null;
+  readonly providerStateTag: Buffer | null;
+  readonly providerStateKeyVersion: string | null;
 }
 
 interface AggregateRow extends QueryResultRow {
@@ -96,6 +101,25 @@ function media(row: ClaimedTargetRow): PublishingTargetLease["media"] {
   ];
 }
 
+function providerOperationState(row: ClaimedTargetRow): EncryptedSecret | null {
+  const values = [
+    row.providerStateCiphertext,
+    row.providerStateNonce,
+    row.providerStateTag,
+    row.providerStateKeyVersion,
+  ];
+  if (values.every((value) => value === null)) return null;
+  if (values.some((value) => value === null)) {
+    throw new Error("Publishing provider checkpoint is incomplete");
+  }
+  return {
+    ciphertext: new Uint8Array(row.providerStateCiphertext ?? []),
+    nonce: new Uint8Array(row.providerStateNonce ?? []),
+    tag: new Uint8Array(row.providerStateTag ?? []),
+    keyVersion: row.providerStateKeyVersion ?? "",
+  };
+}
+
 async function rollback(client: PoolClient): Promise<void> {
   try {
     await client.query("ROLLBACK");
@@ -123,7 +147,7 @@ export class PostgresPublishingRepository implements PublishingRepository {
             SELECT target."id"
             FROM "publishing_targets" AS target
             WHERE (
-              target."status" IN ('QUEUED', 'RETRYING')
+              target."status" IN ('QUEUED', 'RETRYING', 'RECONCILING')
               OR (
                 target."status" IN ('PROCESSING', 'UPLOADING')
                 AND target."updatedAt" < NOW() - ($2::integer * INTERVAL '1 millisecond')
@@ -175,7 +199,9 @@ export class PostgresPublishingRepository implements PublishingRepository {
             media."sizeBytes"::text AS "mediaSizeBytes",
             media."width" AS "mediaWidth",
             media."height" AS "mediaHeight",
-            media."durationMs" AS "mediaDurationMs"
+            media."durationMs" AS "mediaDurationMs",
+            target."providerStateCiphertext", target."providerStateNonce",
+            target."providerStateTag", target."providerStateKeyVersion"
           FROM "publishing_targets" AS target
           INNER JOIN "publishing_jobs" AS job ON job."id" = target."publishingJobId"
           INNER JOIN "content_variants" AS variant ON variant."id" = target."contentVariantId"
@@ -228,6 +254,7 @@ export class PostgresPublishingRepository implements PublishingRepository {
         text: target.text,
         platformFields: parseRecord(target.platformFields),
         media: media(target),
+        providerOperationState: providerOperationState(target),
       }));
     } catch (error) {
       await rollback(client);
@@ -253,7 +280,10 @@ export class PostgresPublishingRepository implements PublishingRepository {
         `
           UPDATE "publishing_targets"
           SET "status" = 'PUBLISHED', "publishedAt" = NOW(), "nextAttemptAt" = NULL,
-            "lastErrorCategory" = NULL, "lastErrorMessage" = NULL, "updatedAt" = NOW()
+            "lastErrorCategory" = NULL, "lastErrorMessage" = NULL,
+            "providerStateCiphertext" = NULL, "providerStateNonce" = NULL,
+            "providerStateTag" = NULL, "providerStateKeyVersion" = NULL,
+            "updatedAt" = NOW()
           WHERE "id" = $1::uuid AND "workspaceId" = $2::uuid
             AND "stateVersion" = $3 AND "status" = 'PROCESSING'
         `,
@@ -368,6 +398,31 @@ export class PostgresPublishingRepository implements PublishingRepository {
     } finally {
       client.release();
     }
+  }
+
+  public async checkpointProviderOperation(
+    target: PublishingTargetLease,
+    encryptedState: EncryptedSecret,
+  ): Promise<boolean> {
+    const updated = await this.database.query(
+      `
+        UPDATE "publishing_targets" SET "providerStateCiphertext" = $4,
+          "providerStateNonce" = $5, "providerStateTag" = $6,
+          "providerStateKeyVersion" = $7, "updatedAt" = NOW()
+        WHERE "id" = $1::uuid AND "workspaceId" = $2::uuid
+          AND "stateVersion" = $3 AND "status" = 'PROCESSING'
+      `,
+      [
+        target.id,
+        target.workspaceId,
+        target.stateVersion,
+        Buffer.from(encryptedState.ciphertext),
+        Buffer.from(encryptedState.nonce),
+        Buffer.from(encryptedState.tag),
+        encryptedState.keyVersion,
+      ],
+    );
+    return updated.rowCount === 1;
   }
 
   private async refreshJobStatus(

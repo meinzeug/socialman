@@ -320,9 +320,11 @@ fan-out remains an operational scale trigger; cursor recovery is already durable
 
 ### TASK 6.1 — YouTube OAuth, publishing and quota management
 
-**Status:** OAuth authorization URL, PKCE exchange, leased refresh/revoke operations and
-authenticated channel discovery are fixture/PostgreSQL-tested. Publishing, quota
-accounting and live approved-account validation remain open.
+**Status:** OAuth authorization URL, PKCE exchange, leased refresh/revoke operations,
+authenticated channel discovery and resumable publishing are fixture/PostgreSQL-tested.
+The upload session is encrypted before transfer, retries reconcile the provider byte
+offset, and unaudited projects are forced to private visibility. Thumbnail operations,
+central quota accounting and live approved-account validation remain open.
 
 - **Goal:** publish normal/Short-eligible video through the official Data API.
 - **Files:** `packages/platform-youtube/**`, provider test configuration and docs.

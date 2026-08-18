@@ -6,6 +6,8 @@ import {
 } from "@social-man/oauth-core";
 import { z } from "zod";
 
+import { youtubeCapabilitiesForScopes } from "./youtube-platform-adapter.js";
+
 const tokenResponseSchema = z.looseObject({
   access_token: z.string().min(1),
   expires_in: z.number().int().positive().optional(),
@@ -184,6 +186,7 @@ export class YouTubeOAuthProvider implements OAuthProvider {
       username: channel.snippet.customUrl ?? null,
       accountType: "CHANNEL",
       metadata: { channelId: channel.id },
+      capabilities: youtubeCapabilitiesForScopes(input.tokens.grantedScopes),
     }));
   }
 

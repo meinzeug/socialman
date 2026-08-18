@@ -44,6 +44,13 @@ into a new data-key envelope before the transaction replaces the old one. Transi
 provider errors use bounded exponential backoff, while an authenticated `invalid_grant`
 marks the account for reauthorization and emits a non-secret notification.
 
+Resumable publishing capabilities are treated as bearer secrets. The adapter gives the
+worker only a bounded structured checkpoint; it is encrypted with authenticated binding
+to `workspaceId` and `publishingTargetId` before any media transfer, never placed in a
+queue payload or response, and destroyed after confirmed publication. Provider-returned
+upload URLs must pass an adapter-specific HTTPS host allowlist before either status or
+media requests are made.
+
 Local development may load secrets from ignored `.env`; `.env.example` contains only
 non-production placeholders. Production startup rejects placeholder/weak values.
 

@@ -38,6 +38,11 @@ secret and canonical 32-byte-base64 `TOKEN_ENCRYPTION_KEY` are server-only. Prov
 approval and a successful isolated-channel contract run remain release evidence; merely
 setting the variables is not sufficient.
 
+`YOUTUBE_ALLOW_PUBLIC_UPLOADS` must remain `false` until Google's upload audit has passed
+for the deployed API project. The worker then forces `private` even when the requested
+variant says `public` or `unlisted`. Changing the flag requires recorded audit evidence,
+an isolated-channel publish/reconcile smoke test and quota alerting.
+
 At the 2026-08-17 implementation host, Node.js and FFmpeg were available, but the Docker
 CLI was not installed. A disposable isolated PostgreSQL 16 cluster was therefore used
 to apply all migrations, run the seed twice, verify fail-closed/correct/wrong-workspace
