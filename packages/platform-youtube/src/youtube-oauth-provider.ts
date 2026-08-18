@@ -1,7 +1,8 @@
-import type {
-  OAuthDiscoveredAccount,
-  OAuthProvider,
-  OAuthTokenBundle,
+import {
+  OAuthProviderError,
+  type OAuthDiscoveredAccount,
+  type OAuthProvider,
+  type OAuthTokenBundle,
 } from "@social-man/oauth-core";
 import { z } from "zod";
 
@@ -28,6 +29,13 @@ const channelsResponseSchema = z.looseObject({
     .max(100),
 });
 
+const providerErrorSchema = z.looseObject({
+  error: z
+    .string()
+    .regex(/^[A-Za-z0-9_.-]{1,100}$/u)
+    .optional(),
+});
+
 const YOUTUBE_SCOPES = [
   "https://www.googleapis.com/auth/youtube.readonly",
   "https://www.googleapis.com/auth/youtube.force-ssl",
@@ -48,7 +56,28 @@ async function validatedJson<Output>(
   operation: string,
 ): Promise<Output> {
   if (!response.ok) {
-    throw new Error(`${operation} failed with HTTP ${String(response.status)}`);
+    let providerCode: string | undefined;
+    try {
+      const error = providerErrorSchema.safeParse(await response.json());
+      providerCode = error.success ? error.data.error : undefined;
+    } catch {
+      // Provider error bodies are optional and never included in the public message.
+    }
+    const retryAfterSeconds = Number(response.headers.get("retry-after"));
+    throw new OAuthProviderError(
+      `${operation} failed with HTTP ${String(response.status)}`,
+      {
+        ...(providerCode === undefined ? {} : { providerCode }),
+        retryable: response.status === 429 || response.status >= 500,
+        reauthorizationRequired:
+          response.status === 401 || providerCode === "invalid_grant",
+        ...(Number.isFinite(retryAfterSeconds) && retryAfterSeconds >= 0
+          ? {
+              retryAfter: new Date(Date.now() + retryAfterSeconds * 1_000),
+            }
+          : {}),
+      },
+    );
   }
   const contentType = response.headers.get("content-type") ?? "";
   if (!contentType.toLowerCase().includes("application/json")) {

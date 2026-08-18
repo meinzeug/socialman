@@ -68,7 +68,9 @@ center now has a real server-side OAuth boundary with one-time hashed state, PKC
 AES-256-GCM envelope encryption, scope/expiry display, reauthorization and revoking
 disconnect. The YouTube authorization/token/channel-discovery provider is implemented
 behind `ENABLE_YOUTUBE`; it is not offered without configured Google credentials.
-Token refresh scheduling, YouTube publishing/comments and all Meta live operations
+The worker refreshes expiring OAuth credentials through skip-locked leases, preserves
+non-rotated refresh tokens, applies bounded backoff and raises an audited reauthorization
+notification on terminal grants. YouTube publishing/comments and all Meta live operations
 remain release gates. A passing mock does **not** imply that a real platform integration
 has been approved or credential-tested. Live integration status and prerequisites are
 tracked in `docs/platform-capabilities.md`.

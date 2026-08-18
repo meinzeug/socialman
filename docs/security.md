@@ -38,6 +38,12 @@ state record, and the callback claim is an atomic one-time update. Disconnect us
 official revocation endpoint when the provider exposes one and destroys the local
 credential envelope after success.
 
+Refresh workers lease due ciphertext rows with `FOR UPDATE SKIP LOCKED`; completion is
+compare-and-swap bound to the claim owner. A rotated access/refresh pair is encrypted
+into a new data-key envelope before the transaction replaces the old one. Transient
+provider errors use bounded exponential backoff, while an authenticated `invalid_grant`
+marks the account for reauthorization and emits a non-secret notification.
+
 Local development may load secrets from ignored `.env`; `.env.example` contains only
 non-production placeholders. Production startup rejects placeholder/weak values.
 

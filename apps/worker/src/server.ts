@@ -7,8 +7,14 @@ import pino from "pino";
 import { DeterministicAIProvider, type AIProvider } from "@social-man/ai-core";
 import { loadWorkerServerConfig } from "@social-man/config";
 import { S3ObjectStorage } from "@social-man/media";
+import {
+  CredentialVault,
+  LocalKeyEncryptionKeyProvider,
+  type OAuthProvider,
+} from "@social-man/oauth-core";
 import type { PlatformAdapter } from "@social-man/platform-core";
 import { MockPlatformAdapter } from "@social-man/platform-mock";
+import { YouTubeOAuthProvider } from "@social-man/platform-youtube";
 import { OutboxDispatcher } from "@social-man/queue";
 
 import { abortableDelay } from "./abortable-delay.js";
@@ -17,10 +23,12 @@ import { AutomationProcessor } from "./automation-processor.js";
 import { createBullMqOutboxPublisher } from "./bullmq-outbox-publisher.js";
 import { MediaProcessor } from "./media-processor.js";
 import { ModerationProcessor } from "./moderation-processor.js";
+import { OAuthRefreshProcessor } from "./oauth-refresh-processor.js";
 import { PostgresAIAnalysisRepository } from "./postgres-ai-analysis-repository.js";
 import { PostgresAutomationRepository } from "./postgres-automation-repository.js";
 import { PostgresMediaProcessingRepository } from "./postgres-media-repository.js";
 import { PostgresModerationRepository } from "./postgres-moderation-repository.js";
+import { PostgresOAuthRefreshRepository } from "./postgres-oauth-refresh-repository.js";
 import { PostgresOutboxRepository } from "./postgres-outbox-repository.js";
 import { PostgresPublishingRepository } from "./postgres-publishing-repository.js";
 import { PublishingProcessor } from "./publishing-processor.js";
@@ -71,6 +79,7 @@ const dispatcher = new OutboxDispatcher({
 });
 const adapters = new Map<string, PlatformAdapter>();
 const aiProviders = new Map<string, AIProvider>();
+const oauthProviders = new Map<string, OAuthProvider>();
 if (config.DEMO_MODE) {
   adapters.set(
     "mock",
@@ -78,6 +87,32 @@ if (config.DEMO_MODE) {
   );
   aiProviders.set("DETERMINISTIC_MOCK", new DeterministicAIProvider());
 }
+if (
+  config.ENABLE_YOUTUBE &&
+  config.YOUTUBE_CLIENT_ID !== undefined &&
+  config.YOUTUBE_CLIENT_SECRET !== undefined
+) {
+  oauthProviders.set(
+    "youtube",
+    new YouTubeOAuthProvider({
+      clientId: config.YOUTUBE_CLIENT_ID,
+      clientSecret: config.YOUTUBE_CLIENT_SECRET,
+    }),
+  );
+}
+const oauthKeys = new LocalKeyEncryptionKeyProvider(
+  config.TOKEN_ENCRYPTION_KEY,
+);
+const oauthRefreshProcessor = new OAuthRefreshProcessor({
+  repository: new PostgresOAuthRefreshRepository(database),
+  providers: oauthProviders,
+  credentialVault: new CredentialVault(oauthKeys),
+  workerId,
+  batchSize: Math.min(config.OUTBOX_BATCH_SIZE, 20),
+  staleAfterMs: Math.max(config.OUTBOX_CLAIM_TTL_MS, 60_000),
+  refreshBeforeMs: 10 * 60_000,
+  callTimeoutMs: 30_000,
+});
 const publishingProcessor = new PublishingProcessor({
   repository: new PostgresPublishingRepository(database),
   adapters,
@@ -134,15 +169,23 @@ let consecutiveFailures = 0;
 while (!controller.signal.aborted) {
   let nextPollDelayMs = config.OUTBOX_POLL_INTERVAL_MS;
   try {
-    const [outbox, publishing, aiAnalysis, automation, moderation, media] =
-      await Promise.all([
-        dispatcher.dispatchOnce(controller.signal),
-        publishingProcessor.processDue(controller.signal),
-        aiAnalysisProcessor.processDue(controller.signal),
-        automationProcessor.processDue(controller.signal),
-        moderationProcessor.processDue(controller.signal),
-        mediaProcessor.processDue(controller.signal),
-      ]);
+    const [
+      outbox,
+      publishing,
+      aiAnalysis,
+      automation,
+      moderation,
+      media,
+      oauthRefresh,
+    ] = await Promise.all([
+      dispatcher.dispatchOnce(controller.signal),
+      publishingProcessor.processDue(controller.signal),
+      aiAnalysisProcessor.processDue(controller.signal),
+      automationProcessor.processDue(controller.signal),
+      moderationProcessor.processDue(controller.signal),
+      mediaProcessor.processDue(controller.signal),
+      oauthRefreshProcessor.processDue(controller.signal),
+    ]);
     consecutiveFailures = 0;
     if (outbox.claimed > 0) {
       logger.info({ ...outbox, workerId }, "Outbox batch dispatched");
@@ -161,6 +204,9 @@ while (!controller.signal.aborted) {
     }
     if (media.claimed > 0) {
       logger.info({ ...media, workerId }, "Media assets processed");
+    }
+    if (oauthRefresh.claimed > 0) {
+      logger.info({ ...oauthRefresh, workerId }, "OAuth credentials refreshed");
     }
   } catch (error) {
     consecutiveFailures += 1;

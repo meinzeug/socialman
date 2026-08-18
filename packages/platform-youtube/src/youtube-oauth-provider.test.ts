@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { OAuthProviderError } from "@social-man/oauth-core";
+
 import { YouTubeOAuthProvider } from "./youtube-oauth-provider.js";
 
 const json = (body: unknown, status = 200): Response =>
@@ -90,13 +92,19 @@ describe("YouTubeOAuthProvider", () => {
       fetch: request,
     });
 
-    await expect(
-      provider.exchangeCode({
+    try {
+      await provider.exchangeCode({
         code: "code",
         codeVerifier: "verifier",
         redirectUri: "https://api.example.test/callback",
         signal: new AbortController().signal,
-      }),
-    ).rejects.not.toThrow("do-not-log");
+      });
+      throw new Error("Expected token exchange to fail");
+    } catch (error) {
+      expect(error).toBeInstanceOf(OAuthProviderError);
+      expect(String(error)).not.toContain("do-not-log");
+      expect((error as OAuthProviderError).providerCode).toBe("invalid_grant");
+      expect((error as OAuthProviderError).reauthorizationRequired).toBe(true);
+    }
   });
 });

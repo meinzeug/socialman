@@ -179,4 +179,26 @@ describe("OAuth routes", () => {
       expect.objectContaining({ accountId, userId, workspaceId }),
     );
   });
+
+  it("consumes a provider denial and returns only a generic UI outcome", async () => {
+    const setup = fakes();
+    const api = await testApi(setup);
+    const state = `${workspaceId}.d9014b3c-e01e-4f7c-9c12-74ca61419c55.${"x".repeat(43)}`;
+    const response = await api.inject({
+      method: "GET",
+      url: `/api/v1/oauth/youtube/callback?state=${encodeURIComponent(state)}&error=access_denied&error_description=${encodeURIComponent("private provider detail")}`,
+      headers: {
+        cookie: `__Host-socialman_session=${"t".repeat(43)}`,
+      },
+    });
+
+    expect(response.statusCode).toBe(303);
+    expect(response.headers.location).toBe(
+      "https://app.example.test/accounts?oauth=error",
+    );
+    expect(response.body).not.toContain("private provider detail");
+    expect(setup.oauth.reject).toHaveBeenCalledWith(
+      expect.objectContaining({ providerError: "access_denied", state }),
+    );
+  });
 });

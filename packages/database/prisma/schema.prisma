@@ -416,6 +416,11 @@ model OAuthCredential {
   refreshExpiresAt       DateTime?     @db.Timestamptz(3)
   rotatedAt              DateTime?     @db.Timestamptz(3)
   revokedAt              DateTime?     @db.Timestamptz(3)
+  refreshClaimedAt       DateTime?     @db.Timestamptz(3)
+  refreshClaimedBy       String?       @db.VarChar(200)
+  refreshAttemptCount    Int           @default(0)
+  refreshNextAttemptAt   DateTime?     @db.Timestamptz(3)
+  refreshLastError       String?       @db.VarChar(160)
   createdAt              DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt              DateTime      @updatedAt @db.Timestamptz(3)
   workspace              Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -423,6 +428,7 @@ model OAuthCredential {
 
   @@unique([workspaceId, socialAccountId])
   @@index([workspaceId, accessExpiresAt])
+  @@index([accessExpiresAt, refreshNextAttemptAt, refreshClaimedAt])
   @@map("oauth_credentials")
 }
 

@@ -413,7 +413,7 @@ export class PostgresOAuthRepository implements OAuthRepository {
       await client.query(
         `
           INSERT INTO "audit_logs" (
-            "id", "workspaceId", "userId", "actorType", "action",
+            "id", "workspaceId", "actorUserId", "actorType", "action",
             "resourceType", "resourceId", "correlationId", "reason", "metadata"
           ) VALUES ($1::uuid, $2::uuid, $3::uuid, 'USER', 'account.disconnected',
             'social_account', $4::uuid, $5, 'Account disconnected by user', $6::jsonb)

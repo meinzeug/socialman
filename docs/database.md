@@ -70,7 +70,9 @@ Ownership transfer is transactional.
 - `social_accounts` is unique by `(platform_id, provider_account_id)` for a given
   connection policy and carries workspace/brand, account type, health and sync state.
 - `oauth_credentials` is one-to-one with an account and stores ciphertext, IV/nonce,
-  authentication tag, wrapped data key and key version—not plaintext.
+  authentication tag, wrapped data key and key version—not plaintext. Refresh claim
+  owner/time, attempt count, next-attempt time and safe error fields provide recoverable
+  `SKIP LOCKED` worker leases without putting tokens in Redis.
 - `oauth_authorization_states` stores a SHA-256 state digest and encrypted PKCE verifier
   for ten minutes. Claim and consume timestamps make callbacks single-use; the raw
   state and verifier never enter the database.
