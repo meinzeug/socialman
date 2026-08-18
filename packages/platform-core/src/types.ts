@@ -206,9 +206,15 @@ export interface AnalyticsQuery {
 
 export interface AnalyticsMetric {
   readonly providerMetric: string;
+  readonly normalizedName: string | null;
   readonly value: number;
-  readonly unit: "COUNT" | "MILLISECONDS" | "PERCENT";
+  readonly unit: "COUNT" | "MINUTES" | "SECONDS" | "PERCENT";
   readonly definition: string;
+  readonly definitionVersion: string;
+  readonly aggregationSafe: boolean;
+  readonly windowStart: string;
+  readonly windowEnd: string;
+  readonly raw: Readonly<Record<string, unknown>>;
 }
 
 export interface RateLimitStatus {

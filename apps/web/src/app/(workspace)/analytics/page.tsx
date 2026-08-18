@@ -6,6 +6,7 @@ import {
   ErrorBanner,
   LoadingPanel,
   PageHeader,
+  formatDate,
   formatNumber,
 } from "../../../components/ui";
 import { apiRequest, workspacePath } from "../../../lib/api";
@@ -81,8 +82,14 @@ export default function AnalyticsPage() {
         <>
           <section className="analytics-grid">
             {metrics.map((metric) => {
-              const values = metric.points.map((point) => Number(point.value));
+              const recentPoints = metric.points.slice(-20);
+              const values = recentPoints.map((point) => Number(point.value));
               const max = Math.max(...values, 1);
+              const latestObservedAt = metric.points.reduce(
+                (latest, point) =>
+                  point.observedAt > latest ? point.observedAt : latest,
+                "",
+              );
               return (
                 <article
                   className="panel analytics-card"
@@ -108,9 +115,9 @@ export default function AnalyticsPage() {
                     className="spark-bars"
                     aria-label={`${metric.providerMetric} Werte`}
                   >
-                    {values.slice(-20).map((value, index) => (
+                    {values.map((value, index) => (
                       <span
-                        key={metric.points[index]?.subjectKey ?? index}
+                        key={recentPoints[index]?.subjectKey ?? index}
                         style={{
                           height: `${String(Math.max(5, (value / max) * 100))}%`,
                         }}
@@ -122,6 +129,7 @@ export default function AnalyticsPage() {
                     {metric.aggregationSafe
                       ? "Aggregation laut Definition zulässig"
                       : "Rohwerte werden nicht zusammengeführt"}
+                    {` · Datenstand ${formatDate(latestObservedAt || null)}`}
                   </small>
                 </article>
               );

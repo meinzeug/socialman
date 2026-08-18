@@ -108,6 +108,10 @@ export interface CommentOperations {
 }
 
 export interface AnalyticsOperations {
+  getQuotaRequirements?(
+    context: PlatformCallContext,
+    query: AnalyticsQuery,
+  ): readonly ProviderQuotaRequirement[];
   query(
     context: PlatformCallContext,
     query: AnalyticsQuery,

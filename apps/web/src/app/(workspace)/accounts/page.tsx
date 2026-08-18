@@ -300,6 +300,20 @@ export default function AccountsPage() {
                       </strong>
                     </span>
                   ) : null}
+                  {account.capabilities.some(
+                    (capability) =>
+                      account.platform !== "mock" &&
+                      capability.key === "ANALYTICS_READ" &&
+                      capability.available,
+                  ) ? (
+                    <span>
+                      <small>Analytics-Sync / nächster Lauf</small>
+                      <strong>
+                        {formatDate(account.analyticsLastSyncedAt)} /{" "}
+                        {formatDate(account.analyticsNextSyncAt)}
+                      </strong>
+                    </span>
+                  ) : null}
                 </div>
                 {account.commentSyncError === null ? null : (
                   <div className="info-note warning-note" role="status">
@@ -307,6 +321,15 @@ export default function AccountsPage() {
                     <p>
                       Kommentar-Sync: {account.commentSyncError} (Fehler{" "}
                       {account.commentSyncFailureCount})
+                    </p>
+                  </div>
+                )}
+                {account.analyticsSyncError === null ? null : (
+                  <div className="info-note warning-note" role="status">
+                    <span>!</span>
+                    <p>
+                      Analytics-Sync: {account.analyticsSyncError} (Fehler{" "}
+                      {account.analyticsSyncFailureCount})
                     </p>
                   </div>
                 )}

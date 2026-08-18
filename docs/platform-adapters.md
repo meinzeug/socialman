@@ -80,6 +80,13 @@ generic hide endpoint because YouTube has none. Writes with an ambiguous network
 outcome are not automatically replayed. Read and write quota requirements are declared
 by the adapter and atomically reserved by workers before calling Google.
 
+YouTube Analytics uses authorized v2 `reports.query` requests with the core `day`
+dimension. The adapter accepts only an allowlist of documented metrics, validates the
+returned header order and every row, and returns explicit provider units and definition
+versions. Counts and estimated watch minutes may be summed within their YouTube
+definition; averages and percentages may not. The configured daily analytics ceiling is
+a Social MAN safety budget, not a claim about the Google Cloud project's live quota.
+
 ## Error contract
 
 Adapters throw a typed `PlatformError` containing category, retryability, optional

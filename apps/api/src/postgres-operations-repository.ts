@@ -40,6 +40,8 @@ interface AnalyticsRow extends QueryResultRow {
   readonly subjectKey: string;
   readonly value: string;
   readonly totalValue: string;
+  readonly windowStart: Date | null;
+  readonly windowEnd: Date | null;
   readonly observedAt: Date;
 }
 
@@ -225,27 +227,35 @@ export class PostgresOperationsRepository implements OperationsRepository {
     return this.withContext(actor, "read", async (client) => {
       const result = await client.query<AnalyticsRow>(
         `
-          WITH latest AS (
-            SELECT DISTINCT ON (snapshot."socialAccountId", snapshot."subjectKey", snapshot."metricDefinitionId")
-              snapshot.*
+          WITH ranked AS (
+            SELECT snapshot.*, metric."providerMetric", metric."normalizedName",
+              metric."unit", metric."definition", metric."aggregationSafe",
+              ROW_NUMBER() OVER (
+                PARTITION BY snapshot."socialAccountId", snapshot."subjectKey",
+                  metric."platformSlug", metric."providerMetric"
+                ORDER BY snapshot."observedAt" DESC, metric."createdAt" DESC,
+                  snapshot."id" DESC
+              ) AS position
             FROM "analytics_snapshots" AS snapshot
-            WHERE snapshot."observedAt" >= $1::timestamptz
-              AND snapshot."observedAt" < $2::timestamptz
-            ORDER BY snapshot."socialAccountId", snapshot."subjectKey",
-              snapshot."metricDefinitionId", snapshot."observedAt" DESC
+            JOIN "metric_definitions" metric
+              ON metric."id" = snapshot."metricDefinitionId"
+            WHERE COALESCE(snapshot."windowStart", snapshot."observedAt") >= $1::timestamptz
+              AND COALESCE(snapshot."windowStart", snapshot."observedAt") < $2::timestamptz
+          ), latest AS (
+            SELECT * FROM ranked WHERE position = 1
           )
-          SELECT platform."slug" AS "platform", metric."providerMetric",
-            metric."normalizedName", metric."unit", metric."definition",
-            metric."aggregationSafe", latest."subjectKey", latest."value"::text,
+          SELECT platform."slug" AS "platform", latest."providerMetric",
+            latest."normalizedName", latest."unit", latest."definition",
+            latest."aggregationSafe", latest."subjectKey", latest."value"::text,
             SUM(latest."value") OVER (
-              PARTITION BY platform."slug", metric."providerMetric", metric."unit"
+              PARTITION BY platform."slug", latest."providerMetric", latest."unit"
             )::text AS "totalValue",
-            latest."observedAt"
+            latest."windowStart", latest."windowEnd", latest."observedAt"
           FROM latest
           JOIN "social_accounts" AS account ON account."id" = latest."socialAccountId"
           JOIN "platforms" AS platform ON platform."id" = account."platformId"
-          JOIN "metric_definitions" AS metric ON metric."id" = latest."metricDefinitionId"
-          ORDER BY platform."slug", metric."providerMetric", latest."subjectKey"
+          ORDER BY platform."slug", latest."providerMetric",
+            COALESCE(latest."windowStart", latest."observedAt"), latest."subjectKey"
         `,
         [from, to],
       );
@@ -256,6 +266,8 @@ export class PostgresOperationsRepository implements OperationsRepository {
         const point = {
           subjectKey: row.subjectKey,
           value: row.value,
+          windowStart: row.windowStart?.toISOString() ?? null,
+          windowEnd: row.windowEnd?.toISOString() ?? null,
           observedAt: row.observedAt.toISOString(),
         };
         if (current === undefined) {

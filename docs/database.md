@@ -14,6 +14,16 @@ Committed migrations are ordered as follows:
 5. `20260818000000_ai_moderation_execution` adds durable AI/moderation worker state.
 6. `20260818001000_media_processing` adds upload quarantine/inspection state.
 7. `20260818002000_moderation_rule_evaluations` adds the deduplicated rule ledger.
+8. `20260818003000_oauth_authorization_state` adds single-use OAuth/PKCE state.
+9. `20260818004000_platform_catalog` versions the provider catalog.
+10. `20260818005000_oauth_refresh_leases` adds recoverable token-refresh ownership.
+11. `20260818006000_publishing_provider_checkpoint` stores encrypted resumable state.
+12. `20260818007000_provider_quota_ledger` adds deployment quota reservations.
+13. `20260818008000_sync_cursor_leases` makes polling cursor claims crash-safe.
+14. `20260818009000_general_quota_subjects` covers sync and moderation quota subjects.
+15. `20260818010000_comment_review_sources` separates provider/AI/rule review causes.
+16. `20260818011000_comment_full_resync` tracks complete comment reconciliation.
+17. `20260818012000_live_sync_cursor_backfill` schedules eligible live integrations.
 
 ## Conventions
 
@@ -127,7 +137,8 @@ is derived when published and failed/cancelled targets coexist.
 
 - `webhook_events.deduplication_key` is globally unique and stores verification status,
   received/provider times, body hash and encrypted/retention-controlled raw payload.
-- `sync_cursors` is unique by account/resource and advances transactionally with data.
+- `sync_cursors` is unique by account/resource, has explicit claim ownership/versioning,
+  and advances transactionally with comment or analytics data.
 - `outbox_events` stores versioned domain events, claim state and publication time.
 - `provider_quota_buckets` is the worker-only deployment ledger for quotas shared by all
   tenants; an atomic consumed counter is reset only when its configured provider window
@@ -135,7 +146,10 @@ is derived when published and failed/cancelled targets coexist.
 - `rate_limit_buckets.bucket_key` is a tenant-safe status projection and captures
   dimension, observed headers/config, reset, remaining, source and confidence. It never
   exposes the shared deployment bucket key to another workspace.
-- `analytics_snapshots` points to a metric definition and retains provider scope/window.
+- `analytics_snapshots` points to an immutable provider/version definition and retains
+  provider scope, report window, observation time and bounded raw evidence separately.
+  Latest-value queries select one observation per account/subject/provider metric before
+  applying only definition-approved aggregation.
 - `audit_logs` are append-only, redacted and hash-chain-ready.
 - `notifications` store in-app delivery and future channel dispatch state.
 

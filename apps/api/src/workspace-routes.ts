@@ -153,6 +153,10 @@ export interface AccountSummary {
   readonly commentNextSyncAt: string | null;
   readonly commentSyncFailureCount: number;
   readonly commentSyncError: string | null;
+  readonly analyticsLastSyncedAt: string | null;
+  readonly analyticsNextSyncAt: string | null;
+  readonly analyticsSyncFailureCount: number;
+  readonly analyticsSyncError: string | null;
   readonly capabilities: readonly CapabilitySummary[];
 }
 

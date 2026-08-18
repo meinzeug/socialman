@@ -78,9 +78,11 @@ current granular `videos.insert` budget atomically, defers targets without consu
 publish attempt and exposes workspace-safe quota snapshots in the System UI. YouTube
 comment reads, replies and moderation now use the official Data API behind leased,
 cursor-safe polling with incremental high-water scans, daily full reconciliation,
-source-separated review flags and the same atomic quota ledger. YouTube analytics,
-thumbnails, live approved-account validation and all Meta operations remain release
-gates. A passing mock or HTTP fixture does **not** imply that a real
+source-separated review flags and the same atomic quota ledger. YouTube Analytics uses
+validated daily reports with definition-versioned raw observations, safe aggregation
+metadata, leased refresh and a configurable local request ceiling. YouTube thumbnails,
+live approved-account validation and all Meta operations remain release gates. A passing
+mock or HTTP fixture does **not** imply that a real
 platform integration has been approved or
 credential-tested. Live integration status and prerequisites are tracked in
 `docs/platform-capabilities.md`.

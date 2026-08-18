@@ -23,6 +23,7 @@ import { OutboxDispatcher } from "@social-man/queue";
 
 import { abortableDelay } from "./abortable-delay.js";
 import { AIAnalysisProcessor } from "./ai-analysis-processor.js";
+import { AnalyticsSyncProcessor } from "./analytics-sync-processor.js";
 import { AutomationProcessor } from "./automation-processor.js";
 import { CommentSyncProcessor } from "./comment-sync-processor.js";
 import { createBullMqOutboxPublisher } from "./bullmq-outbox-publisher.js";
@@ -30,6 +31,7 @@ import { MediaProcessor } from "./media-processor.js";
 import { ModerationProcessor } from "./moderation-processor.js";
 import { OAuthRefreshProcessor } from "./oauth-refresh-processor.js";
 import { PostgresAIAnalysisRepository } from "./postgres-ai-analysis-repository.js";
+import { PostgresAnalyticsSyncRepository } from "./postgres-analytics-sync-repository.js";
 import { PostgresAutomationRepository } from "./postgres-automation-repository.js";
 import { PostgresCommentSyncRepository } from "./postgres-comment-sync-repository.js";
 import { PostgresMediaProcessingRepository } from "./postgres-media-repository.js";
@@ -132,6 +134,7 @@ if (
       allowPublicUploads: config.YOUTUBE_ALLOW_PUBLIC_UPLOADS,
       dailyUploadLimit: config.YOUTUBE_UPLOAD_DAILY_LIMIT,
       dailyGeneralQuotaLimit: config.YOUTUBE_GENERAL_DAILY_LIMIT,
+      dailyAnalyticsSafetyLimit: config.YOUTUBE_ANALYTICS_DAILY_SAFETY_LIMIT,
     }),
   );
 }
@@ -167,6 +170,29 @@ const commentSyncProcessor = new CommentSyncProcessor({
   callTimeoutMs: 30_000,
   syncIntervalMs: config.COMMENT_SYNC_INTERVAL_MS,
   fullResyncAfterMs: config.COMMENT_FULL_RESYNC_INTERVAL_MS,
+});
+const analyticsSyncProcessor = new AnalyticsSyncProcessor({
+  repository: new PostgresAnalyticsSyncRepository(database),
+  adapters,
+  rateLimitManager,
+  workerId,
+  batchSize: Math.min(config.OUTBOX_BATCH_SIZE, 4),
+  staleAfterMs: Math.max(config.OUTBOX_CLAIM_TTL_MS, 60_000),
+  callTimeoutMs: 30_000,
+  syncIntervalMs: config.ANALYTICS_SYNC_INTERVAL_MS,
+  lookbackDays: config.ANALYTICS_LOOKBACK_DAYS,
+  metrics: [
+    "views",
+    "engagedViews",
+    "likes",
+    "comments",
+    "shares",
+    "estimatedMinutesWatched",
+    "averageViewDuration",
+    "averageViewPercentage",
+    "subscribersGained",
+    "subscribersLost",
+  ],
 });
 const aiAnalysisProcessor = new AIAnalysisProcessor({
   repository: new PostgresAIAnalysisRepository(database),
@@ -225,6 +251,7 @@ while (!controller.signal.aborted) {
       media,
       oauthRefresh,
       commentSync,
+      analyticsSync,
     ] = await Promise.all([
       dispatcher.dispatchOnce(controller.signal),
       publishingProcessor.processDue(controller.signal),
@@ -234,6 +261,7 @@ while (!controller.signal.aborted) {
       mediaProcessor.processDue(controller.signal),
       oauthRefreshProcessor.processDue(controller.signal),
       commentSyncProcessor.processDue(controller.signal),
+      analyticsSyncProcessor.processDue(controller.signal),
     ]);
     consecutiveFailures = 0;
     if (outbox.claimed > 0) {
@@ -261,6 +289,12 @@ while (!controller.signal.aborted) {
       logger.info(
         { ...commentSync, workerId },
         "Comment synchronization pages processed",
+      );
+    }
+    if (analyticsSync.claimed > 0) {
+      logger.info(
+        { ...analyticsSync, workerId },
+        "Analytics synchronization completed",
       );
     }
   } catch (error) {

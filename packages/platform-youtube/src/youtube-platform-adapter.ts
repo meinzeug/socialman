@@ -2,6 +2,8 @@ import { z } from "zod";
 
 import {
   PlatformError,
+  type AnalyticsMetric,
+  type AnalyticsQuery,
   CAPABILITY_KEYS,
   type CommentModerationAction,
   type CommentMutationResult,
@@ -37,6 +39,8 @@ const COMMENT_DELETE_SOURCE =
   "https://developers.google.com/youtube/v3/docs/comments/delete";
 const COMMENT_MODERATION_SOURCE =
   "https://developers.google.com/youtube/v3/docs/comments/setModerationStatus";
+const ANALYTICS_SOURCE =
+  "https://developers.google.com/youtube/analytics/reference/reports/query";
 const COMMENT_CURSOR_MAX_BYTES = 32_768;
 const PROVIDER_RESPONSE_MAX_BYTES = 2 * 1024 * 1024;
 const UPLOAD_HOSTS = new Set(["www.googleapis.com", "youtube.googleapis.com"]);
@@ -128,6 +132,23 @@ const commentListSchema = z.looseObject({
   items: z.array(commentResourceSchema).max(100),
 });
 
+const analyticsResponseSchema = z.looseObject({
+  columnHeaders: z
+    .array(
+      z.looseObject({
+        name: z.string().min(1).max(160),
+        columnType: z.string().max(80).optional(),
+        dataType: z.string().max(80).optional(),
+      }),
+    )
+    .min(1)
+    .max(20),
+  rows: z
+    .array(z.array(z.union([z.string().max(500), z.number()])).max(20))
+    .max(500)
+    .default([]),
+});
+
 const pendingReplySchema = z
   .object({
     parentId: z.string().min(1).max(500),
@@ -178,6 +199,85 @@ const UPLOAD_SCOPE = "https://www.googleapis.com/auth/youtube.upload";
 const FORCE_SSL_SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl";
 const ANALYTICS_SCOPE = "https://www.googleapis.com/auth/yt-analytics.readonly";
 
+const ANALYTICS_METRICS = {
+  views: {
+    normalizedName: "VIEWS",
+    unit: "COUNT",
+    definition:
+      "YouTube Analytics views for the report window; Shorts view methodology follows YouTube's current definition.",
+    aggregationSafe: true,
+  },
+  engagedViews: {
+    normalizedName: "ENGAGED_VIEWS",
+    unit: "COUNT",
+    definition:
+      "YouTube Analytics views that continued beyond the initial seconds.",
+    aggregationSafe: true,
+  },
+  likes: {
+    normalizedName: "LIKES",
+    unit: "COUNT",
+    definition: "YouTube likes recorded in the report window.",
+    aggregationSafe: true,
+  },
+  comments: {
+    normalizedName: "COMMENTS",
+    unit: "COUNT",
+    definition: "YouTube comments recorded in the report window.",
+    aggregationSafe: true,
+  },
+  shares: {
+    normalizedName: "SHARES",
+    unit: "COUNT",
+    definition: "YouTube shares recorded in the report window.",
+    aggregationSafe: true,
+  },
+  estimatedMinutesWatched: {
+    normalizedName: "WATCH_TIME",
+    unit: "MINUTES",
+    definition: "Estimated minutes watched in YouTube Analytics.",
+    aggregationSafe: true,
+  },
+  averageViewDuration: {
+    normalizedName: "AVERAGE_VIEW_DURATION",
+    unit: "SECONDS",
+    definition: "Average view duration in seconds for the YouTube report row.",
+    aggregationSafe: false,
+  },
+  averageViewPercentage: {
+    normalizedName: "AVERAGE_VIEW_PERCENTAGE",
+    unit: "PERCENT",
+    definition:
+      "Average percentage of a video watched for the YouTube report row.",
+    aggregationSafe: false,
+  },
+  subscribersGained: {
+    normalizedName: "SUBSCRIBERS_GAINED",
+    unit: "COUNT",
+    definition: "Subscribers gained in the YouTube Analytics report window.",
+    aggregationSafe: true,
+  },
+  subscribersLost: {
+    normalizedName: "SUBSCRIBERS_LOST",
+    unit: "COUNT",
+    definition: "Subscribers lost in the YouTube Analytics report window.",
+    aggregationSafe: true,
+  },
+} as const satisfies Readonly<
+  Record<
+    string,
+    {
+      readonly normalizedName: string;
+      readonly unit: AnalyticsMetric["unit"];
+      readonly definition: string;
+      readonly aggregationSafe: boolean;
+    }
+  >
+>;
+
+type YouTubeAnalyticsMetric = keyof typeof ANALYTICS_METRICS;
+const ANALYTICS_DEFINITION_VERSION = "youtube-analytics-2026-08-18";
+
 export const YOUTUBE_OFFICIAL_CAPABILITIES = withCapabilities(
   unsupportedCapabilities(API_SOURCE, VERIFIED_AT),
   {
@@ -200,31 +300,14 @@ export const YOUTUBE_OFFICIAL_CAPABILITIES = withCapabilities(
     COMMENT_LIKES_READ: supported([READ_SCOPE], COMMENTS_SOURCE, [
       "Read counts are distinct from changing viewer ratings.",
     ]),
-    ANALYTICS_READ: supported([READ_SCOPE, ANALYTICS_SCOPE]),
+    ANALYTICS_READ: supported([READ_SCOPE, ANALYTICS_SCOPE], ANALYTICS_SOURCE),
   },
 );
-
-function notYetDeployed(
-  descriptor: CapabilityDescriptor,
-): CapabilityDescriptor {
-  return {
-    ...descriptor,
-    status: "UNSUPPORTED",
-    restrictions: [
-      "The official API supports this operation, but this adapter operation is not deployed.",
-      ...descriptor.restrictions,
-    ],
-  };
-}
 
 /** Capabilities that this concrete adapter can execute in the current release. */
 export const YOUTUBE_CAPABILITIES = withCapabilities(
   YOUTUBE_OFFICIAL_CAPABILITIES,
-  {
-    ANALYTICS_READ: notYetDeployed(
-      YOUTUBE_OFFICIAL_CAPABILITIES.ANALYTICS_READ,
-    ),
-  },
+  {},
 );
 
 export function youtubeCapabilitiesForScopes(grantedScopes: readonly string[]) {
@@ -259,6 +342,7 @@ export interface YouTubePlatformAdapterOptions {
   readonly allowPublicUploads?: boolean;
   readonly dailyUploadLimit?: number;
   readonly dailyGeneralQuotaLimit?: number;
+  readonly dailyAnalyticsSafetyLimit?: number;
   readonly now?: () => Date;
 }
 
@@ -656,6 +740,7 @@ export class YouTubePlatformAdapter implements PlatformAdapter {
   private readonly now: () => Date;
   private readonly dailyUploadLimit: number;
   private readonly dailyGeneralQuotaLimit: number;
+  private readonly dailyAnalyticsSafetyLimit: number;
 
   public constructor(private readonly options: YouTubePlatformAdapterOptions) {
     if (!/^[a-zA-Z0-9._:-]{1,120}$/u.test(options.quotaProjectKey)) {
@@ -675,10 +760,18 @@ export class YouTubePlatformAdapter implements PlatformAdapter {
     ) {
       throw new Error("YouTube daily general quota limit is invalid");
     }
+    if (
+      options.dailyAnalyticsSafetyLimit !== undefined &&
+      (!Number.isSafeInteger(options.dailyAnalyticsSafetyLimit) ||
+        options.dailyAnalyticsSafetyLimit <= 0)
+    ) {
+      throw new Error("YouTube analytics safety limit is invalid");
+    }
     this.request = options.fetch ?? fetch;
     this.now = options.now ?? (() => new Date());
     this.dailyUploadLimit = options.dailyUploadLimit ?? 100;
     this.dailyGeneralQuotaLimit = options.dailyGeneralQuotaLimit ?? 10_000;
+    this.dailyAnalyticsSafetyLimit = options.dailyAnalyticsSafetyLimit ?? 1_000;
   }
 
   public getCapabilities(
@@ -981,6 +1074,95 @@ export class YouTubePlatformAdapter implements PlatformAdapter {
     },
   };
 
+  public readonly analytics = {
+    getQuotaRequirements: (
+      _context: PlatformCallContext,
+      query: AnalyticsQuery,
+    ): readonly ProviderQuotaRequirement[] => {
+      this.analyticsQuery(query);
+      const now = this.now();
+      const windowStartedAt = new Date(
+        Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+      );
+      const resetAt = new Date(windowStartedAt.getTime() + 86_400_000);
+      return [
+        {
+          bucketKey: `youtube:${this.options.quotaProjectKey}:analytics-safety`,
+          quotaType: "social-man.youtube-analytics.requests.daily",
+          scope: "DEPLOYMENT",
+          units: 1,
+          limit: this.dailyAnalyticsSafetyLimit,
+          windowStartedAt: windowStartedAt.toISOString(),
+          resetAt: resetAt.toISOString(),
+          sourceUrl: ANALYTICS_SOURCE,
+        },
+      ];
+    },
+    query: async (
+      context: PlatformCallContext,
+      query: AnalyticsQuery,
+    ): Promise<readonly AnalyticsMetric[]> => {
+      const request = this.analyticsQuery(query);
+      const { accessToken, providerAccountId } =
+        await this.options.credentials.getCredential(context);
+      if (!/^UC[A-Za-z0-9_-]{20,100}$/u.test(providerAccountId)) {
+        throw new PlatformError(
+          "PLATFORM_ERROR",
+          "Stored YouTube channel ID is invalid",
+        );
+      }
+      const url = new URL("https://youtubeanalytics.googleapis.com/v2/reports");
+      url.searchParams.set("ids", `channel==${providerAccountId}`);
+      url.searchParams.set("startDate", request.startDate);
+      url.searchParams.set("endDate", request.endDate);
+      url.searchParams.set("metrics", request.metrics.join(","));
+      url.searchParams.set("dimensions", "day");
+      url.searchParams.set("sort", "day");
+      url.searchParams.set("maxResults", "366");
+      if (request.platformPostId !== null) {
+        url.searchParams.set("filters", `video==${request.platformPostId}`);
+      }
+      const response = await fetchYouTube(
+        this.request,
+        url,
+        {
+          headers: { authorization: `Bearer ${accessToken}` },
+          redirect: "error",
+          signal: context.signal,
+        },
+        "YouTube analytics",
+        false,
+      );
+      if (!response.ok) {
+        throw await platformHttpError(response, "YouTube analytics", false);
+      }
+      const parsed = analyticsResponseSchema.safeParse(
+        await providerJson(response, "YouTube analytics", false),
+      );
+      if (!parsed.success) {
+        throw new PlatformError(
+          "PLATFORM_ERROR",
+          "YouTube analytics report is invalid",
+        );
+      }
+      const expectedHeaders = ["day", ...request.metrics];
+      if (
+        parsed.data.columnHeaders.length !== expectedHeaders.length ||
+        parsed.data.columnHeaders.some(
+          (header, index) => header.name !== expectedHeaders[index],
+        )
+      ) {
+        throw new PlatformError(
+          "PLATFORM_ERROR",
+          "YouTube analytics report columns are unexpected",
+        );
+      }
+      return parsed.data.rows.flatMap((row) =>
+        this.analyticsRow(row, request.metrics),
+      );
+    },
+  };
+
   private async listCommentThreads(
     accessToken: string,
     providerAccountId: string,
@@ -1148,6 +1330,115 @@ export class YouTubePlatformAdapter implements PlatformAdapter {
       );
     }
     return value;
+  }
+
+  private analyticsQuery(query: AnalyticsQuery): {
+    readonly startDate: string;
+    readonly endDate: string;
+    readonly metrics: readonly YouTubeAnalyticsMetric[];
+    readonly platformPostId: string | null;
+  } {
+    const start = new Date(query.startAt);
+    const end = new Date(query.endAt);
+    if (
+      !Number.isFinite(start.getTime()) ||
+      !Number.isFinite(end.getTime()) ||
+      end < start ||
+      end.getTime() - start.getTime() > 366 * 86_400_000
+    ) {
+      throw new PlatformError(
+        "VALIDATION_ERROR",
+        "YouTube analytics date range is invalid",
+      );
+    }
+    if (
+      query.metrics.length < 1 ||
+      query.metrics.length > 10 ||
+      new Set(query.metrics).size !== query.metrics.length
+    ) {
+      throw new PlatformError(
+        "VALIDATION_ERROR",
+        "YouTube analytics metrics are invalid",
+      );
+    }
+    const metrics: YouTubeAnalyticsMetric[] = [];
+    for (const metric of query.metrics) {
+      if (!Object.hasOwn(ANALYTICS_METRICS, metric)) {
+        throw new PlatformError(
+          "VALIDATION_ERROR",
+          "YouTube analytics metric is unsupported",
+        );
+      }
+      metrics.push(metric as YouTubeAnalyticsMetric);
+    }
+    const platformPostId = query.platformPostId ?? null;
+    if (
+      (query.subjectType === "POST" && platformPostId === null) ||
+      (query.subjectType === "ACCOUNT" && platformPostId !== null) ||
+      (platformPostId !== null &&
+        !/^[A-Za-z0-9_-]{1,100}$/u.test(platformPostId))
+    ) {
+      throw new PlatformError(
+        "VALIDATION_ERROR",
+        "YouTube analytics subject is invalid",
+      );
+    }
+    return {
+      startDate: start.toISOString().slice(0, 10),
+      endDate: end.toISOString().slice(0, 10),
+      metrics,
+      platformPostId,
+    };
+  }
+
+  private analyticsRow(
+    row: readonly (string | number)[],
+    metrics: readonly YouTubeAnalyticsMetric[],
+  ): readonly AnalyticsMetric[] {
+    const day = row[0];
+    if (
+      row.length !== metrics.length + 1 ||
+      typeof day !== "string" ||
+      !/^\d{4}-\d{2}-\d{2}$/u.test(day)
+    ) {
+      throw new PlatformError(
+        "PLATFORM_ERROR",
+        "YouTube analytics report row is invalid",
+      );
+    }
+    const windowStart = new Date(`${day}T00:00:00.000Z`);
+    if (
+      !Number.isFinite(windowStart.getTime()) ||
+      windowStart.toISOString().slice(0, 10) !== day
+    ) {
+      throw new PlatformError(
+        "PLATFORM_ERROR",
+        "YouTube analytics report day is invalid",
+      );
+    }
+    const windowEnd = new Date(windowStart.getTime() + 86_400_000);
+    return metrics.map((providerMetric, index) => {
+      const value = row[index + 1];
+      if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+        throw new PlatformError(
+          "PLATFORM_ERROR",
+          "YouTube analytics metric value is invalid",
+        );
+      }
+      const definition = ANALYTICS_METRICS[providerMetric];
+      return {
+        providerMetric,
+        normalizedName: definition.normalizedName,
+        value,
+        unit: definition.unit,
+        definition: definition.definition,
+        definitionVersion: ANALYTICS_DEFINITION_VERSION,
+        aggregationSafe: definition.aggregationSafe,
+        windowStart: windowStart.toISOString(),
+        windowEnd: windowEnd.toISOString(),
+        raw: { day, source: "youtube-analytics-api-v2" },
+      };
+    });
   }
 
   private commentPageLimit(value: number): void {

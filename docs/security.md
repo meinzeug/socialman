@@ -113,6 +113,9 @@ The same ledger covers publishing targets, sync cursors and moderation actions. 
 JSON bodies are streamed through an explicit size ceiling and never copied into public
 errors; ambiguous comment writes are terminal for operator reconciliation rather than
 blindly retried.
+Analytics responses use the same bounded JSON reader. Only allowlisted metric names and
+validated numeric/day cells cross the adapter boundary; monetary and arbitrary filter
+metrics cannot be requested through the current worker profile.
 
 ## Review gates
 

@@ -87,7 +87,7 @@ each, with daily reset at midnight Pacific Time.
 | Reply | ✅ | `comments.insert` | `youtube.force-ssl` | Authorized user/channel context; documented cost 50 units. |
 | Delete / moderate / hide-like state | 🟨 | `comments.delete`, `comments.setModerationStatus` | `youtube.force-ssl` | Owner authorization. `heldForReview`, `published`, `rejected` are YouTube states—not generic reversible hide. Writes commonly cost 50 units. |
 | Likes | 🟨 | statistics fields; `videos.rate` for user rating | read scope/API key; rating uses `youtube.force-ssl` | Read counts and a connected user's rating are distinct. No channel-owner API to arbitrarily alter viewer likes/comments. |
-| Analytics | ✅ | YouTube Analytics `reports.query` | `yt-analytics.readonly` plus required YouTube read scope | Channel owner; content-owner reports require eligible content-owner/YPP context. Dimensions/metrics and data retention policies apply. |
+| Analytics | ✅ | YouTube Analytics v2 `reports.query` | `yt-analytics.readonly` plus required YouTube read scope | Channel owner; content-owner reports require eligible content-owner/YPP context. Dimensions/metrics and data retention policies apply. Social MAN's configured request ceiling is only an internal safety budget; the Google Cloud project remains authoritative for live limits. |
 | Webhooks | 🟨 | WebSub push notifications | channel feed subscription | Video additions/title/description changes only; no comment events, so inbox comments poll. |
 
 ### Instagram

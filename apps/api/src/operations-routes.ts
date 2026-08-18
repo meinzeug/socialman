@@ -100,6 +100,8 @@ export interface AnalyticsMetricView {
   readonly points: readonly {
     readonly subjectKey: string;
     readonly value: string;
+    readonly windowStart: string | null;
+    readonly windowEnd: string | null;
     readonly observedAt: string;
   }[];
 }

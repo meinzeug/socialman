@@ -63,6 +63,10 @@ export interface SocialAccount {
   readonly commentNextSyncAt: string | null;
   readonly commentSyncFailureCount: number;
   readonly commentSyncError: string | null;
+  readonly analyticsLastSyncedAt: string | null;
+  readonly analyticsNextSyncAt: string | null;
+  readonly analyticsSyncFailureCount: number;
+  readonly analyticsSyncError: string | null;
   readonly capabilities: readonly AccountCapability[];
 }
 
@@ -236,6 +240,8 @@ export interface AnalyticsMetric {
   readonly points: readonly {
     readonly subjectKey: string;
     readonly value: string;
+    readonly windowStart: string | null;
+    readonly windowEnd: string | null;
     readonly observedAt: string;
   }[];
 }

@@ -378,9 +378,15 @@ export class MockPlatformAdapter implements PlatformAdapter {
       this.assertCallable(context);
       return query.metrics.map((providerMetric) => ({
         providerMetric,
+        normalizedName: null,
         value: this.postsById.size * 100,
         unit: "COUNT" as const,
         definition: `Deterministic mock ${providerMetric}; not a real platform metric.`,
+        definitionVersion: "mock-v1",
+        aggregationSafe: true,
+        windowStart: query.startAt,
+        windowEnd: query.endAt,
+        raw: { mock: true },
       }));
     },
   };

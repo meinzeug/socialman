@@ -53,6 +53,10 @@ interface AccountRow extends QueryResultRow {
   readonly commentNextSyncAt: Date | null;
   readonly commentSyncFailureCount: number | null;
   readonly commentSyncError: string | null;
+  readonly analyticsLastSyncedAt: Date | null;
+  readonly analyticsNextSyncAt: Date | null;
+  readonly analyticsSyncFailureCount: number | null;
+  readonly analyticsSyncError: string | null;
 }
 
 interface CapabilityRow extends QueryResultRow {
@@ -353,7 +357,11 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
           comment_sync."lastFullSyncedAt" AS "commentLastFullSyncedAt",
           comment_sync."nextSyncAt" AS "commentNextSyncAt",
           comment_sync."failureCount" AS "commentSyncFailureCount",
-          comment_sync."lastError" AS "commentSyncError"
+          comment_sync."lastError" AS "commentSyncError",
+          analytics_sync."lastSyncedAt" AS "analyticsLastSyncedAt",
+          analytics_sync."nextSyncAt" AS "analyticsNextSyncAt",
+          analytics_sync."failureCount" AS "analyticsSyncFailureCount",
+          analytics_sync."lastError" AS "analyticsSyncError"
         FROM "social_accounts" AS account
         INNER JOIN "platforms" AS platform ON platform."id" = account."platformId"
         LEFT JOIN "oauth_credentials" AS credential
@@ -361,6 +369,9 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
         LEFT JOIN "sync_cursors" AS comment_sync
           ON comment_sync."socialAccountId" = account."id"
           AND comment_sync."resource" = 'comments'
+        LEFT JOIN "sync_cursors" AS analytics_sync
+          ON analytics_sync."socialAccountId" = account."id"
+          AND analytics_sync."resource" = 'analytics'
         ORDER BY platform."displayName" ASC, account."displayName" ASC, account."id" ASC
       `);
       const capabilities = await client.query<CapabilityRow>(`
@@ -403,6 +414,10 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
         commentNextSyncAt: iso(account.commentNextSyncAt),
         commentSyncFailureCount: account.commentSyncFailureCount ?? 0,
         commentSyncError: account.commentSyncError,
+        analyticsLastSyncedAt: iso(account.analyticsLastSyncedAt),
+        analyticsNextSyncAt: iso(account.analyticsNextSyncAt),
+        analyticsSyncFailureCount: account.analyticsSyncFailureCount ?? 0,
+        analyticsSyncError: account.analyticsSyncError,
         capabilities: byAccount.get(account.id) ?? [],
       }));
     });

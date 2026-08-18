@@ -307,24 +307,31 @@ export class PostgresOAuthRepository implements OAuthRepository {
               ],
             );
           }
-          if (
-            identity.capabilities.some(
-              (capability) =>
-                capability.key === "COMMENTS_READ" && capability.available,
-            )
-          ) {
+          const syncResources = [
+            ["COMMENTS_READ", "comments"],
+            ["ANALYTICS_READ", "analytics"],
+          ] as const;
+          for (const [capabilityKey, resource] of syncResources) {
+            if (
+              !identity.capabilities.some(
+                (capability) =>
+                  capability.key === capabilityKey && capability.available,
+              )
+            ) {
+              continue;
+            }
             await client.query(
               `
                 INSERT INTO "sync_cursors" (
                   "id", "workspaceId", "socialAccountId", "resource", "nextSyncAt"
-                ) VALUES ($1::uuid, $2::uuid, $3::uuid, 'comments', NOW())
+                ) VALUES ($1::uuid, $2::uuid, $3::uuid, $4, NOW())
                 ON CONFLICT ("socialAccountId", "resource") DO UPDATE SET
                   "nextSyncAt" = LEAST(
                     COALESCE("sync_cursors"."nextSyncAt", NOW()), NOW()
                   ),
                   "lastError" = NULL, "updatedAt" = NOW()
               `,
-              [randomUUID(), input.workspaceId, accountId],
+              [randomUUID(), input.workspaceId, accountId, resource],
             );
           }
         }
