@@ -47,3 +47,18 @@ An action record includes actor type/user, original text hash/snapshot, AI provi
 prompt/confidence, rule version, capability snapshot, idempotency key, provider request
 ID/result and timestamps. Undo creates another linked action. “Reversible” is true only
 when the platform exposes and the adapter implements the inverse operation.
+
+## Implemented execution path
+
+Human decisions for external actions are stored as `APPROVED`, never executed inside
+the HTTP request. The moderation worker leases reply/hide/unhide/delete actions,
+rechecks that an adapter exposes comment mutations, supplies an idempotency key and
+uses a bounded provider deadline. Retryable failures return to `APPROVED` with a due
+time; terminal failures become `FAILED`; stale worker completions are rejected through
+optimistic state versions.
+
+Successful completion atomically updates the normalized comment state, stores a
+redacted provider result and reversibility flag, writes a system audit record and emits
+`moderation.completed` through the outbox. The original human request remains a
+separate audit entry. The Inbox exposes reply controls only where the account reports
+`COMMENTS_REPLY`, and reply text is validated server-side before it is queued.

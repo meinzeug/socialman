@@ -84,6 +84,8 @@ interface MutableMockComment {
 export interface MockPlatformAdapterOptions {
   readonly now?: () => Date;
   readonly injectedPublishFailures?: number;
+  /** Demo runtime only: mirrors seeded database comments into the in-memory mock on first mutation. */
+  readonly allowUnknownCommentMutations?: boolean;
 }
 
 export class MockPlatformAdapter implements PlatformAdapter {
@@ -102,6 +104,7 @@ export class MockPlatformAdapter implements PlatformAdapter {
   );
 
   private readonly now: () => Date;
+  private readonly allowUnknownCommentMutations: boolean;
   private publishFailuresRemaining: number;
   private postSequence = 0;
   private commentSequence = 1;
@@ -115,6 +118,8 @@ export class MockPlatformAdapter implements PlatformAdapter {
 
   public constructor(options: MockPlatformAdapterOptions = {}) {
     this.now = options.now ?? (() => new Date());
+    this.allowUnknownCommentMutations =
+      options.allowUnknownCommentMutations ?? false;
     this.publishFailuresRemaining = options.injectedPublishFailures ?? 0;
     this.commentsById.set("mock-comment-1", {
       platformCommentId: "mock-comment-1",
@@ -285,7 +290,7 @@ export class MockPlatformAdapter implements PlatformAdapter {
       if (previousResult !== undefined) {
         return previousResult;
       }
-      const parent = this.requireComment(request.platformCommentId);
+      const parent = this.requireMutableComment(request.platformCommentId);
       this.commentSequence += 1;
       const platformCommentId = `mock-comment-${String(this.commentSequence)}`;
       this.commentsById.set(platformCommentId, {
@@ -320,7 +325,7 @@ export class MockPlatformAdapter implements PlatformAdapter {
       if (previousResult !== undefined) {
         return previousResult;
       }
-      const comment = this.requireComment(platformCommentId);
+      const comment = this.requireMutableComment(platformCommentId);
       if (action === "DELETE") {
         comment.deleted = true;
         const result = this.commentMutation(
@@ -352,7 +357,7 @@ export class MockPlatformAdapter implements PlatformAdapter {
       if (previousResult !== undefined) {
         return previousResult;
       }
-      const comment = this.requireComment(platformCommentId);
+      const comment = this.requireMutableComment(platformCommentId);
       if (comment.likedByAccount !== liked) {
         comment.likeCount += liked ? 1 : -1;
         comment.likedByAccount = liked;
@@ -465,6 +470,34 @@ export class MockPlatformAdapter implements PlatformAdapter {
       });
     }
     return comment;
+  }
+
+  private requireMutableComment(platformCommentId: string): MutableMockComment {
+    const existing = this.commentsById.get(platformCommentId);
+    if (existing !== undefined) {
+      return existing;
+    }
+    if (!this.allowUnknownCommentMutations) {
+      return this.requireComment(platformCommentId);
+    }
+    const mirrored: MutableMockComment = {
+      platformCommentId,
+      platformPostId: null,
+      platformThreadId: `mock-thread-${platformCommentId}`,
+      interactionType: "COMMENT",
+      authorPlatformId: `mock-author-${platformCommentId}`,
+      authorName: "Seeded Demo User",
+      text: "Seeded database comment mirrored by the demo adapter.",
+      publishedAt: this.now().toISOString(),
+      updatedAt: null,
+      parentPlatformCommentId: null,
+      likeCount: 0,
+      hidden: false,
+      deleted: false,
+      likedByAccount: false,
+    };
+    this.commentsById.set(platformCommentId, mirrored);
+    return mirrored;
   }
 
   private publishResult(post: PlatformPost): PublishResult {

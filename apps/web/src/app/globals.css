@@ -1460,6 +1460,40 @@ select:focus-visible {
   color: var(--muted);
   font-size: 9px;
 }
+.empty-analysis {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 9px;
+}
+.reply-composer {
+  margin: 20px 0;
+}
+.reply-composer label {
+  margin-bottom: 7px;
+  display: block;
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.reply-composer textarea {
+  width: 100%;
+  resize: vertical;
+}
+.reply-composer > div {
+  margin-top: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.reply-composer small {
+  color: var(--muted);
+  font-size: 8px;
+}
 .score-row {
   margin-top: 13px;
   display: flex;

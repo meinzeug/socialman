@@ -4,13 +4,18 @@ import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import pino from "pino";
 
+import { DeterministicAIProvider, type AIProvider } from "@social-man/ai-core";
 import { loadWorkerServerConfig } from "@social-man/config";
 import type { PlatformAdapter } from "@social-man/platform-core";
 import { MockPlatformAdapter } from "@social-man/platform-mock";
 import { OutboxDispatcher } from "@social-man/queue";
 
 import { abortableDelay } from "./abortable-delay.js";
+import { AIAnalysisProcessor } from "./ai-analysis-processor.js";
 import { createBullMqOutboxPublisher } from "./bullmq-outbox-publisher.js";
+import { ModerationProcessor } from "./moderation-processor.js";
+import { PostgresAIAnalysisRepository } from "./postgres-ai-analysis-repository.js";
+import { PostgresModerationRepository } from "./postgres-moderation-repository.js";
 import { PostgresOutboxRepository } from "./postgres-outbox-repository.js";
 import { PostgresPublishingRepository } from "./postgres-publishing-repository.js";
 import { PublishingProcessor } from "./publishing-processor.js";
@@ -52,11 +57,31 @@ const dispatcher = new OutboxDispatcher({
   maxAttempts: config.OUTBOX_MAX_ATTEMPTS,
 });
 const adapters = new Map<string, PlatformAdapter>();
+const aiProviders = new Map<string, AIProvider>();
 if (config.DEMO_MODE) {
-  adapters.set("mock", new MockPlatformAdapter());
+  adapters.set(
+    "mock",
+    new MockPlatformAdapter({ allowUnknownCommentMutations: true }),
+  );
+  aiProviders.set("DETERMINISTIC_MOCK", new DeterministicAIProvider());
 }
 const publishingProcessor = new PublishingProcessor({
   repository: new PostgresPublishingRepository(database),
+  adapters,
+  workerId,
+  batchSize: config.OUTBOX_BATCH_SIZE,
+  staleAfterMs: Math.max(config.OUTBOX_CLAIM_TTL_MS, 60_000),
+  callTimeoutMs: 60_000,
+});
+const aiAnalysisProcessor = new AIAnalysisProcessor({
+  repository: new PostgresAIAnalysisRepository(database),
+  providers: aiProviders,
+  workerId,
+  batchSize: config.OUTBOX_BATCH_SIZE,
+  staleAfterMs: Math.max(config.OUTBOX_CLAIM_TTL_MS, 60_000),
+});
+const moderationProcessor = new ModerationProcessor({
+  repository: new PostgresModerationRepository(database),
   adapters,
   workerId,
   batchSize: config.OUTBOX_BATCH_SIZE,
@@ -81,9 +106,11 @@ let consecutiveFailures = 0;
 while (!controller.signal.aborted) {
   let nextPollDelayMs = config.OUTBOX_POLL_INTERVAL_MS;
   try {
-    const [outbox, publishing] = await Promise.all([
+    const [outbox, publishing, aiAnalysis, moderation] = await Promise.all([
       dispatcher.dispatchOnce(controller.signal),
       publishingProcessor.processDue(controller.signal),
+      aiAnalysisProcessor.processDue(controller.signal),
+      moderationProcessor.processDue(controller.signal),
     ]);
     consecutiveFailures = 0;
     if (outbox.claimed > 0) {
@@ -91,6 +118,12 @@ while (!controller.signal.aborted) {
     }
     if (publishing.claimed > 0) {
       logger.info({ ...publishing, workerId }, "Publishing targets processed");
+    }
+    if (aiAnalysis.claimed > 0) {
+      logger.info({ ...aiAnalysis, workerId }, "AI analyses processed");
+    }
+    if (moderation.claimed > 0) {
+      logger.info({ ...moderation, workerId }, "Moderation actions processed");
     }
   } catch (error) {
     consecutiveFailures += 1;

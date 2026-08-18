@@ -71,3 +71,24 @@ Analysis is idempotent by workspace, task, input hash, prompt version, provider 
 model configuration. Timeouts/network errors may retry with bounded backoff. Invalid
 output is not retried indefinitely and never becomes a default “safe” classification.
 A provider outage degrades suggestions but does not block manual moderation.
+
+## Implemented execution path
+
+The worker now leases `QUEUED` analyses with `FOR UPDATE SKIP LOCKED`, increments a
+state version and attempt counter, and reclaims stale `PROCESSING` work. Completion is
+accepted only for the claimed state version. Schema-invalid output becomes
+`INVALID_OUTPUT`; retryable provider failures use bounded exponential backoff; missing
+provider implementations fail closed.
+
+`DeterministicAIProvider` is the credential-free demo implementation. It is registered
+only while `DEMO_MODE=true`, uses fixed explainable rules and still passes its result
+through the same strict Zod schema as live providers. Successful analysis atomically:
+
+- persists the versioned result and usage counts;
+- updates the comment review projection;
+- creates policy-gated `ai_tool_requests` for replies/flags/hide/delete requests;
+- appends `comment.ai_analyzed` to the transactional outbox.
+
+`POST /api/v1/workspaces/:workspaceId/comments/:commentId/analyze` is authenticated,
+workspace-isolated, origin checked and requires comment-moderation permission. It
+deduplicates unchanged input by comment, task, input hash, prompt, provider and model.

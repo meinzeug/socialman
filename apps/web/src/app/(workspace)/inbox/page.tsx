@@ -11,6 +11,7 @@ import {
 } from "../../../components/ui";
 import { apiRequest, workspacePath } from "../../../lib/api";
 import type { ModerationAction, UnifiedComment } from "../../../lib/types";
+import type { AIAnalysisRequest } from "../../../lib/types";
 import { useAuth } from "../../providers";
 
 export default function InboxPage() {
@@ -23,6 +24,8 @@ export default function InboxPage() {
   const [unanswered, setUnanswered] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
+  const [replyText, setReplyText] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (workspaceId === null) return;
@@ -59,8 +62,12 @@ export default function InboxPage() {
     [comments, selectedId],
   );
 
+  useEffect(() => {
+    setReplyText(selected?.analysis?.suggestedReply ?? "");
+  }, [selected?.id, selected?.analysis?.suggestedReply]);
+
   async function moderate(
-    action: "IGNORE" | "FLAG" | "HIDE" | "DELETE",
+    action: "IGNORE" | "REPLY" | "FLAG" | "HIDE" | "DELETE",
   ): Promise<void> {
     if (workspaceId === null || selected === null) return;
     setWorking(true);
@@ -72,8 +79,14 @@ export default function InboxPage() {
           body: JSON.stringify({
             action,
             reason: "Manual decision in Unified Inbox",
+            ...(action === "REPLY" ? { text: replyText.trim() } : {}),
           }),
         },
+      );
+      setNotice(
+        action === "REPLY"
+          ? "Antwort wurde geprüft und zur Plattformausführung eingereiht."
+          : "Moderationsentscheidung wurde gespeichert.",
       );
       await load();
     } catch (requestError) {
@@ -81,6 +94,32 @@ export default function InboxPage() {
         requestError instanceof Error
           ? requestError.message
           : "Moderation konnte nicht ausgeführt werden.",
+      );
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  async function analyze(): Promise<void> {
+    if (workspaceId === null || selected === null) return;
+    setWorking(true);
+    setNotice(null);
+    try {
+      const analysis = await apiRequest<AIAnalysisRequest>(
+        workspacePath(workspaceId, `comments/${selected.id}/analyze`),
+        { method: "POST", body: "{}" },
+      );
+      setNotice(
+        analysis.status === "COMPLETED"
+          ? "Die aktuelle Analyse wurde geladen."
+          : "Die Analyse wurde sicher eingereiht und erscheint nach der Worker-Verarbeitung.",
+      );
+      await load();
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : "KI-Analyse konnte nicht gestartet werden.",
       );
     } finally {
       setWorking(false);
@@ -95,6 +134,9 @@ export default function InboxPage() {
         description="Kommentare aller verbundenen Accounts lesen, filtern und moderieren."
       />
       {error === null ? null : <ErrorBanner message={error} />}
+      {notice === null ? null : (
+        <div className="success-banner">✓ {notice}</div>
+      )}
       {comments === null ? (
         <LoadingPanel />
       ) : (
@@ -173,8 +215,18 @@ export default function InboxPage() {
                   <span>♡ {selected.likeCount ?? 0}</span>
                 </div>
                 {selected.analysis === null ? (
-                  <div className="analysis-card muted">
-                    Für diesen Kommentar liegt noch keine KI-Analyse vor.
+                  <div className="analysis-card empty-analysis">
+                    <span>
+                      Für diesen Kommentar liegt noch keine KI-Analyse vor.
+                    </span>
+                    <button
+                      type="button"
+                      className="secondary-button compact"
+                      disabled={working}
+                      onClick={() => void analyze()}
+                    >
+                      KI analysieren
+                    </button>
                   </div>
                 ) : (
                   <div className="analysis-card">
@@ -218,6 +270,30 @@ export default function InboxPage() {
                     </p>
                   </div>
                 )}
+                {selected.capabilities.reply ? (
+                  <div className="reply-composer">
+                    <label htmlFor="inbox-reply">Antwort</label>
+                    <textarea
+                      id="inbox-reply"
+                      value={replyText}
+                      onChange={(event) => setReplyText(event.target.value)}
+                      maxLength={2000}
+                      rows={4}
+                      placeholder="Antwort verfassen oder KI-Vorschlag bearbeiten …"
+                    />
+                    <div>
+                      <small>{replyText.length}/2000 Zeichen</small>
+                      <button
+                        type="button"
+                        className="primary-button compact"
+                        disabled={working || replyText.trim().length === 0}
+                        onClick={() => void moderate("REPLY")}
+                      >
+                        Antworten
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
                 <div className="moderation-buttons">
                   <button
                     type="button"

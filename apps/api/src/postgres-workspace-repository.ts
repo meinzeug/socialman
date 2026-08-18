@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import type { Pool, PoolClient, QueryResultRow } from "pg";
 
@@ -6,6 +6,7 @@ import { DomainError } from "@social-man/shared";
 
 import type {
   AccountSummary,
+  AIAnalysisRequestView,
   BrandSummary,
   CapabilitySummary,
   CommentAnalysisView,
@@ -139,6 +140,7 @@ interface CommentRow extends QueryResultRow {
   readonly toxicity: number | null;
   readonly spamProbability: number | null;
   readonly recommendedAction: string | null;
+  readonly suggestedReply: string | null;
   readonly analysisModel: string | null;
   readonly analysisCompletedAt: Date | null;
 }
@@ -146,7 +148,7 @@ interface CommentRow extends QueryResultRow {
 interface ModerationActionRow extends QueryResultRow {
   readonly id: string;
   readonly commentId: string;
-  readonly action: "IGNORE" | "FLAG" | "HIDE" | "DELETE";
+  readonly action: "IGNORE" | "REPLY" | "FLAG" | "HIDE" | "DELETE";
   readonly status: string;
   readonly reason: string;
   readonly createdAt: Date;
@@ -706,6 +708,7 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
             analysis."toxicity",
             analysis."spamProbability",
             analysis."recommendedAction",
+            analysis."suggestedReply",
             analysis."model" AS "analysisModel",
             analysis."completedAt" AS "analysisCompletedAt"
           FROM "comments" AS comment
@@ -715,6 +718,8 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
           LEFT JOIN LATERAL (
             SELECT candidate."classifications", candidate."sentiment", candidate."confidence",
               candidate."toxicity", candidate."spamProbability", candidate."recommendedAction",
+              CASE WHEN jsonb_typeof(candidate."output"->'suggestedReply') = 'string'
+                THEN candidate."output"->>'suggestedReply' ELSE NULL END AS "suggestedReply",
               candidate."model", candidate."completedAt"
             FROM "ai_analyses" AS candidate
             WHERE candidate."commentId" = comment."id" AND candidate."status" = 'COMPLETED'
@@ -738,6 +743,7 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
                 toxicity: row.toxicity,
                 spamProbability: row.spamProbability,
                 recommendedAction: row.recommendedAction,
+                suggestedReply: row.suggestedReply,
                 model: row.analysisModel,
                 completedAt: iso(row.analysisCompletedAt),
               };
@@ -772,18 +778,21 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
     actor: WorkspaceActor,
     input: {
       readonly commentId: string;
-      readonly action: "IGNORE" | "FLAG" | "HIDE" | "DELETE";
+      readonly action: "IGNORE" | "REPLY" | "FLAG" | "HIDE" | "DELETE";
       readonly reason: string;
+      readonly text?: string;
       readonly correlationId: string;
     },
   ): Promise<ModerationActionView> {
     return this.withContext(actor, "write", async (client) => {
       const capabilityKey =
-        input.action === "HIDE"
-          ? "COMMENTS_HIDE"
-          : input.action === "DELETE"
-            ? "COMMENTS_DELETE"
-            : null;
+        input.action === "REPLY"
+          ? "COMMENTS_REPLY"
+          : input.action === "HIDE"
+            ? "COMMENTS_HIDE"
+            : input.action === "DELETE"
+              ? "COMMENTS_DELETE"
+              : null;
       const comment = await client.query<
         {
           readonly socialAccountId: string;
@@ -824,10 +833,10 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
         `
           INSERT INTO "moderation_actions" (
             "id", "workspaceId", "commentId", "actorUserId", "action", "status",
-            "reason", "capabilitySnapshot", "idempotencyKey", "completedAt"
+            "reason", "capabilitySnapshot", "idempotencyKey", "requestedPayload", "completedAt"
           ) VALUES (
             $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::"ModerationActionType",
-            $6::"ModerationActionStatus", $7, $8::jsonb, $9, $10
+            $6::"ModerationActionStatus", $7, $8::jsonb, $9, $10::jsonb, $11
           )
           RETURNING "id"::text AS "id", "commentId"::text AS "commentId",
             "action"::text AS "action", "status"::text AS "status", "reason", "createdAt"
@@ -842,6 +851,7 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
           input.reason,
           JSON.stringify(capabilitySnapshot),
           `moderation:${actionId}`,
+          JSON.stringify(input.action === "REPLY" ? { text: input.text } : {}),
           completed ? new Date() : null,
         ],
       );
@@ -892,6 +902,157 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
         action: row.action,
         status: row.status,
         reason: row.reason,
+        createdAt: row.createdAt.toISOString(),
+      };
+    });
+  }
+
+  public async requestCommentAnalysis(
+    actor: WorkspaceActor,
+    input: {
+      readonly commentId: string;
+      readonly correlationId: string;
+    },
+  ): Promise<AIAnalysisRequestView> {
+    return this.withContext(actor, "write", async (client) => {
+      const source = await client.query<
+        {
+          readonly text: string;
+          readonly platform: string;
+          readonly language: string;
+          readonly tone: string;
+          readonly doSay: unknown;
+          readonly dontSay: unknown;
+        } & QueryResultRow
+      >(
+        `
+          SELECT comment."text", platform."slug" AS "platform", brand."language", brand."tone",
+            brand."doSay", brand."dontSay"
+          FROM "comments" AS comment
+          INNER JOIN "social_accounts" AS account ON account."id" = comment."socialAccountId"
+          INNER JOIN "platforms" AS platform ON platform."id" = account."platformId"
+          INNER JOIN "brands" AS brand ON brand."id" = account."brandId"
+          WHERE comment."id" = $1::uuid AND comment."deletedAt" IS NULL
+        `,
+        [input.commentId],
+      );
+      const comment = source.rows[0];
+      if (comment === undefined) {
+        throw new DomainError("VALIDATION_ERROR", "Comment not found");
+      }
+      const provider = await client.query<
+        {
+          readonly id: string;
+          readonly providerType: string;
+          readonly model: string;
+        } & QueryResultRow
+      >(
+        `
+          SELECT "id"::text AS "id", "providerType", "model"
+          FROM "ai_provider_configs"
+          WHERE "enabled" = true
+          ORDER BY "createdAt" ASC, "id" ASC
+          LIMIT 1
+        `,
+      );
+      const providerConfig = provider.rows[0];
+      if (providerConfig === undefined) {
+        throw new DomainError(
+          "VALIDATION_ERROR",
+          "No enabled AI provider is configured for this workspace",
+        );
+      }
+      const prompt = await client.query<
+        { readonly id: string; readonly version: string } & QueryResultRow
+      >(
+        `
+          SELECT "id"::text AS "id", "version"
+          FROM "ai_prompt_versions"
+          WHERE "taskType" = 'COMMENT_ANALYSIS'
+          ORDER BY "createdAt" DESC, "id" DESC
+          LIMIT 1
+        `,
+      );
+      const promptVersion = prompt.rows[0];
+      if (promptVersion === undefined) {
+        throw new DomainError(
+          "VALIDATION_ERROR",
+          "No comment-analysis prompt version is installed",
+        );
+      }
+      const inputHash = createHash("sha256")
+        .update(
+          JSON.stringify({
+            text: comment.text,
+            platform: comment.platform,
+            language: comment.language,
+            tone: comment.tone,
+            doSay: comment.doSay,
+            dontSay: comment.dontSay,
+          }),
+        )
+        .digest("hex");
+      const analysis = await client.query<
+        {
+          readonly id: string;
+          readonly commentId: string;
+          readonly status: string;
+          readonly provider: string;
+          readonly model: string;
+          readonly createdAt: Date;
+        } & QueryResultRow
+      >(
+        `
+          INSERT INTO "ai_analyses" (
+            "id", "workspaceId", "commentId", "providerConfigId", "promptVersionId",
+            "taskType", "status", "provider", "model", "inputHash", "updatedAt"
+          ) VALUES (
+            $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid,
+            'COMMENT_ANALYSIS', 'QUEUED', $6, $7, $8, NOW()
+          )
+          ON CONFLICT ("commentId", "taskType", "inputHash", "promptVersionId", "providerConfigId", "model")
+          DO UPDATE SET
+            "status" = CASE WHEN "ai_analyses"."status" = 'COMPLETED'
+              THEN 'COMPLETED'::"AIAnalysisStatus" ELSE 'QUEUED'::"AIAnalysisStatus" END,
+            "stateVersion" = CASE WHEN "ai_analyses"."status" = 'COMPLETED'
+              THEN "ai_analyses"."stateVersion" ELSE "ai_analyses"."stateVersion" + 1 END,
+            "attemptCount" = CASE WHEN "ai_analyses"."status" = 'COMPLETED'
+              THEN "ai_analyses"."attemptCount" ELSE 0 END,
+            "nextAttemptAt" = NULL, "processingStartedAt" = NULL,
+            "failureReason" = NULL, "updatedAt" = NOW()
+          RETURNING "id"::text AS "id", "commentId"::text AS "commentId",
+            "status"::text AS "status", "provider", "model", "createdAt"
+        `,
+        [
+          randomUUID(),
+          actor.workspaceId,
+          input.commentId,
+          providerConfig.id,
+          promptVersion.id,
+          providerConfig.providerType,
+          providerConfig.model,
+          inputHash,
+        ],
+      );
+      const row = analysis.rows[0];
+      if (row === undefined) {
+        throw new Error("AI analysis request returned no row");
+      }
+      if (row.status !== "COMPLETED") {
+        await this.insertOutbox(client, actor, {
+          name: "comment.ai_analysis_requested",
+          aggregateType: "ai_analysis",
+          aggregateId: row.id,
+          correlationId: input.correlationId,
+          payload: { aiAnalysisId: row.id, commentId: input.commentId },
+        });
+      }
+      return {
+        id: row.id,
+        commentId: row.commentId,
+        status: row.status,
+        provider: row.provider,
+        model: row.model,
         createdAt: row.createdAt.toISOString(),
       };
     });

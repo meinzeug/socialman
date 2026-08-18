@@ -99,6 +99,14 @@ function createFakes() {
       reason: "Spam",
       createdAt: "2026-08-18T00:00:00.000Z",
     }),
+    requestCommentAnalysis: vi.fn().mockResolvedValue({
+      id: "54a4efb5-46e8-4eca-950a-faa395f1be4c",
+      commentId: "c1b49b87-94a8-4e64-85bd-46ad48769890",
+      status: "QUEUED",
+      provider: "DETERMINISTIC_MOCK",
+      model: "demo-v1",
+      createdAt: "2026-08-18T00:00:00.000Z",
+    }),
   };
   return { auth, repository };
 }
@@ -291,6 +299,71 @@ describe("workspace routes", () => {
     expect(fakes.repository.requestModeration).toHaveBeenCalledWith(
       { userId, workspaceId },
       expect.objectContaining({ commentId, action: "HIDE", reason: "Spam" }),
+    );
+  });
+
+  it("requires explicit text when a human approves a reply", async () => {
+    const fakes = createFakes();
+    const api = await testApi(fakes);
+    const commentId = "c1b49b87-94a8-4e64-85bd-46ad48769890";
+
+    const invalid = await api.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/comments/${commentId}/moderation`,
+      headers: {
+        cookie: `__Host-socialman_session=${"t".repeat(43)}`,
+        origin: "https://app.example.test",
+      },
+      payload: { action: "REPLY", reason: "Answer the question" },
+    });
+    expect(invalid.statusCode).toBe(400);
+
+    const response = await api.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/comments/${commentId}/moderation`,
+      headers: {
+        cookie: `__Host-socialman_session=${"t".repeat(43)}`,
+        origin: "https://app.example.test",
+      },
+      payload: {
+        action: "REPLY",
+        reason: "Answer the question",
+        text: "Danke für deine Frage!",
+      },
+    });
+
+    expect(response.statusCode).toBe(202);
+    expect(fakes.repository.requestModeration).toHaveBeenCalledWith(
+      { userId, workspaceId },
+      expect.objectContaining({
+        action: "REPLY",
+        text: "Danke für deine Frage!",
+      }),
+    );
+  });
+
+  it("queues schema-validated comment analysis with moderation permission", async () => {
+    const fakes = createFakes();
+    const api = await testApi(fakes);
+    const commentId = "c1b49b87-94a8-4e64-85bd-46ad48769890";
+    const response = await api.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/comments/${commentId}/analyze`,
+      headers: {
+        cookie: `__Host-socialman_session=${"t".repeat(43)}`,
+        origin: "https://app.example.test",
+      },
+    });
+
+    expect(response.statusCode).toBe(202);
+    expect(fakes.auth.authorizeWorkspace).toHaveBeenCalledWith(
+      principal,
+      workspaceId,
+      "COMMENTS_MODERATE",
+    );
+    expect(fakes.repository.requestCommentAnalysis).toHaveBeenCalledWith(
+      { userId, workspaceId },
+      expect.objectContaining({ commentId }),
     );
   });
 });

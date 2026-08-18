@@ -121,4 +121,27 @@ describe("MockPlatformAdapter contract", () => {
     expect(second).toEqual(first);
     expect(comments.items).toHaveLength(2);
   });
+
+  it("mirrors seeded database comments only with the explicit demo option", async () => {
+    const strictAdapter = new MockPlatformAdapter({ now: () => now });
+    await expect(
+      strictAdapter.comments.moderate(
+        context("strict-hide"),
+        "seeded-comment-42",
+        "HIDE",
+      ),
+    ).rejects.toMatchObject({ providerCode: "MOCK_NOT_FOUND" });
+
+    const demoAdapter = new MockPlatformAdapter({
+      now: () => now,
+      allowUnknownCommentMutations: true,
+    });
+    await expect(
+      demoAdapter.comments.moderate(
+        context("demo-hide"),
+        "seeded-comment-42",
+        "HIDE",
+      ),
+    ).resolves.toMatchObject({ providerState: "HIDDEN", reversible: true });
+  });
 });

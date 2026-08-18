@@ -114,6 +114,7 @@ export interface CommentAnalysis {
   readonly toxicity: number | null;
   readonly spamProbability: number | null;
   readonly recommendedAction: string | null;
+  readonly suggestedReply: string | null;
   readonly model: string;
   readonly completedAt: string | null;
 }
@@ -145,8 +146,17 @@ export interface UnifiedComment {
 export interface ModerationAction {
   readonly id: string;
   readonly commentId: string;
-  readonly action: "IGNORE" | "FLAG" | "HIDE" | "DELETE";
+  readonly action: "IGNORE" | "REPLY" | "FLAG" | "HIDE" | "DELETE";
   readonly status: string;
   readonly reason: string;
+  readonly createdAt: string;
+}
+
+export interface AIAnalysisRequest {
+  readonly id: string;
+  readonly commentId: string;
+  readonly status: string;
+  readonly provider: string;
+  readonly model: string;
   readonly createdAt: string;
 }

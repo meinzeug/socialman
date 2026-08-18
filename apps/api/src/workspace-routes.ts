@@ -82,10 +82,27 @@ const commentQuerySchema = z
 
 const moderationBodySchema = z
   .object({
-    action: z.enum(["IGNORE", "FLAG", "HIDE", "DELETE"]),
+    action: z.enum(["IGNORE", "REPLY", "FLAG", "HIDE", "DELETE"]),
     reason: z.string().trim().min(1).max(1_000).default("Manual moderation"),
+    text: z.string().trim().min(1).max(2_000).optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((body, context) => {
+    if (body.action === "REPLY" && body.text === undefined) {
+      context.addIssue({
+        code: "custom",
+        message: "Reply text is required",
+        path: ["text"],
+      });
+    }
+    if (body.action !== "REPLY" && body.text !== undefined) {
+      context.addIssue({
+        code: "custom",
+        message: "Reply text is only accepted for reply actions",
+        path: ["text"],
+      });
+    }
+  });
 
 export type ContentKind = z.output<typeof contentKindSchema>;
 
@@ -197,6 +214,7 @@ export interface CommentAnalysisView {
   readonly toxicity: number | null;
   readonly spamProbability: number | null;
   readonly recommendedAction: string | null;
+  readonly suggestedReply: string | null;
   readonly model: string;
   readonly completedAt: string | null;
 }
@@ -236,9 +254,18 @@ export interface CommentFilters {
 export interface ModerationActionView {
   readonly id: string;
   readonly commentId: string;
-  readonly action: "IGNORE" | "FLAG" | "HIDE" | "DELETE";
+  readonly action: "IGNORE" | "REPLY" | "FLAG" | "HIDE" | "DELETE";
   readonly status: string;
   readonly reason: string;
+  readonly createdAt: string;
+}
+
+export interface AIAnalysisRequestView {
+  readonly id: string;
+  readonly commentId: string;
+  readonly status: string;
+  readonly provider: string;
+  readonly model: string;
   readonly createdAt: string;
 }
 
@@ -303,11 +330,19 @@ export interface WorkspaceRepository {
     actor: WorkspaceActor,
     input: {
       readonly commentId: string;
-      readonly action: "IGNORE" | "FLAG" | "HIDE" | "DELETE";
+      readonly action: "IGNORE" | "REPLY" | "FLAG" | "HIDE" | "DELETE";
       readonly reason: string;
+      readonly text?: string;
       readonly correlationId: string;
     },
   ): Promise<ModerationActionView>;
+  requestCommentAnalysis(
+    actor: WorkspaceActor,
+    input: {
+      readonly commentId: string;
+      readonly correlationId: string;
+    },
+  ): Promise<AIAnalysisRequestView>;
 }
 
 export interface WorkspaceRoutesOptions {
@@ -549,9 +584,27 @@ export function registerWorkspaceRoutes(
       commentId: params.commentId,
       action: body.action,
       reason: body.reason,
+      ...(body.text === undefined ? {} : { text: body.text }),
       correlationId: request.correlationId,
     });
     void reply.code(action.status === "COMPLETED" ? 200 : 202);
     return { data: action };
+  });
+
+  api.post(`${base}/comments/:commentId/analyze`, async (request, reply) => {
+    requireTrustedOrigin(request, options.allowedOrigin);
+    const params = parseOrThrow(commentParamsSchema, request.params);
+    const { actor } = await authorize(
+      request,
+      options,
+      params.workspaceId,
+      "COMMENTS_MODERATE",
+    );
+    const analysis = await options.repository.requestCommentAnalysis(actor, {
+      commentId: params.commentId,
+      correlationId: request.correlationId,
+    });
+    void reply.code(analysis.status === "COMPLETED" ? 200 : 202);
+    return { data: analysis };
   });
 }

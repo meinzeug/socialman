@@ -782,7 +782,13 @@ model AIAnalysis {
   inputTokens       Int?
   outputTokens      Int?
   durationMs        Int?
+  stateVersion      Int                @default(1)
+  attemptCount      Int                @default(0)
+  maxAttempts       Int                @default(5)
+  nextAttemptAt     DateTime?          @db.Timestamptz(3)
+  processingStartedAt DateTime?        @db.Timestamptz(3)
   createdAt         DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime           @updatedAt @db.Timestamptz(3)
   completedAt       DateTime?          @db.Timestamptz(3)
   workspace         Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   comment           Comment            @relation(fields: [workspaceId, commentId], references: [workspaceId, id], onDelete: Cascade)
@@ -793,7 +799,7 @@ model AIAnalysis {
 
   @@unique([commentId, taskType, inputHash, promptVersionId, providerConfigId, model])
   @@unique([workspaceId, id])
-  @@index([workspaceId, status, createdAt])
+  @@index([workspaceId, status, nextAttemptAt, createdAt])
   @@index([workspaceId, needsReview, createdAt(sort: Desc)])
   @@map("ai_analyses")
 }
@@ -880,7 +886,16 @@ model ModerationAction {
   providerRequestId  String?                @db.VarChar(300)
   providerResult     Json?
   reversible         Boolean                @default(false)
+  requestedPayload   Json                   @default("{}")
+  stateVersion       Int                    @default(1)
+  attemptCount       Int                    @default(0)
+  maxAttempts        Int                    @default(5)
+  nextAttemptAt      DateTime?              @db.Timestamptz(3)
+  executionStartedAt DateTime?              @db.Timestamptz(3)
+  lastErrorCategory  String?                @db.VarChar(80)
+  lastErrorMessage   String?                @db.Text
   createdAt          DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime               @updatedAt @db.Timestamptz(3)
   completedAt        DateTime?              @db.Timestamptz(3)
   workspace          Workspace              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   comment            Comment                @relation(fields: [workspaceId, commentId], references: [workspaceId, id], onDelete: Cascade)
@@ -893,7 +908,7 @@ model ModerationAction {
   @@unique([workspaceId, idempotencyKey])
   @@unique([workspaceId, undoOfActionId])
   @@unique([workspaceId, id])
-  @@index([workspaceId, status, createdAt(sort: Desc)])
+  @@index([workspaceId, status, nextAttemptAt, createdAt(sort: Desc)])
   @@index([commentId, createdAt(sort: Desc)])
   @@map("moderation_actions")
 }

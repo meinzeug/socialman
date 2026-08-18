@@ -58,3 +58,13 @@ Comment text, names and provider IDs may be personal data. Access is role/brand 
 logs use IDs rather than text. Search indexes and AI payloads follow the same deletion
 ledger as the source comment. Raw payload retention is shorter than normalized inbox
 state and respects platform-specific policy.
+
+## Current UI/API slice
+
+The protected Inbox endpoint supports bounded search plus review, unanswered and
+platform filters and joins only the newest completed AI analysis. Each row includes
+effective reply/hide/delete capabilities. The web Inbox can request an analysis,
+display scores and a suggested reply, let a moderator edit that reply, and enqueue the
+approved response. Browser polling is currently the resilience fallback; the planned
+SSE projection will consume the same outbox-backed domain events without changing
+these write semantics.
