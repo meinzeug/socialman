@@ -6,6 +6,7 @@ psql \
   --set ON_ERROR_STOP=1 \
   --set app_password="${SOCIALMAN_APP_PASSWORD}" \
   --set worker_password="${SOCIALMAN_WORKER_PASSWORD}" \
+  --set webhook_password="${SOCIALMAN_WEBHOOK_PASSWORD}" \
   --username "${POSTGRES_USER}" <<'SQL'
 CREATE ROLE socialman_app
   LOGIN
@@ -17,10 +18,16 @@ CREATE ROLE socialman_worker
   PASSWORD :'worker_password'
   NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT BYPASSRLS;
 
+CREATE ROLE socialman_webhook
+  LOGIN
+  PASSWORD :'webhook_password'
+  NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT BYPASSRLS;
+
 CREATE SCHEMA IF NOT EXISTS social_man AUTHORIZATION socialman_owner;
 
-GRANT CONNECT ON DATABASE socialman TO socialman_app, socialman_worker;
-GRANT USAGE ON SCHEMA public, social_man TO socialman_app, socialman_worker;
+GRANT CONNECT ON DATABASE socialman TO socialman_app, socialman_worker, socialman_webhook;
+GRANT USAGE ON SCHEMA public TO socialman_app, socialman_worker, socialman_webhook;
+GRANT USAGE ON SCHEMA social_man TO socialman_app, socialman_worker;
 
 ALTER DEFAULT PRIVILEGES FOR ROLE socialman_owner IN SCHEMA public
   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO socialman_app, socialman_worker;

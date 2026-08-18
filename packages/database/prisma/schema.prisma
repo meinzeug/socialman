@@ -482,33 +482,33 @@ model AccountCapability {
 }
 
 model MediaAsset {
-  id                  String         @id @default(uuid()) @db.Uuid
-  workspaceId         String         @db.Uuid
-  uploadedById        String         @db.Uuid
+  id                  String           @id @default(uuid()) @db.Uuid
+  workspaceId         String           @db.Uuid
+  uploadedById        String           @db.Uuid
   kind                MediaKind
-  state               MediaState     @default(UPLOADING)
-  originalName        String         @db.VarChar(500)
-  storageKey          String         @unique @db.Text
-  declaredMimeType    String?        @db.VarChar(255)
-  detectedMimeType    String?        @db.VarChar(255)
-  sha256              String?        @db.Char(64)
+  state               MediaState       @default(UPLOADING)
+  originalName        String           @db.VarChar(500)
+  storageKey          String           @unique @db.Text
+  declaredMimeType    String?          @db.VarChar(255)
+  detectedMimeType    String?          @db.VarChar(255)
+  sha256              String?          @db.Char(64)
   sizeBytes           BigInt?
   declaredSizeBytes   BigInt?
   probeData           Json?
-  rejectionReason     String?        @db.Text
-  uploadExpiresAt     DateTime?      @db.Timestamptz(3)
-  uploadedAt          DateTime?      @db.Timestamptz(3)
-  stateVersion        Int            @default(1)
-  attemptCount        Int            @default(0)
-  maxAttempts         Int            @default(5)
-  nextAttemptAt       DateTime?      @db.Timestamptz(3)
-  processingStartedAt DateTime?      @db.Timestamptz(3)
-  lastErrorCategory   String?        @db.VarChar(80)
-  lastErrorMessage    String?        @db.Text
-  createdAt           DateTime       @default(now()) @db.Timestamptz(3)
-  updatedAt           DateTime       @updatedAt @db.Timestamptz(3)
-  workspace           Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  uploadedBy          User           @relation("MediaUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+  rejectionReason     String?          @db.Text
+  uploadExpiresAt     DateTime?        @db.Timestamptz(3)
+  uploadedAt          DateTime?        @db.Timestamptz(3)
+  stateVersion        Int              @default(1)
+  attemptCount        Int              @default(0)
+  maxAttempts         Int              @default(5)
+  nextAttemptAt       DateTime?        @db.Timestamptz(3)
+  processingStartedAt DateTime?        @db.Timestamptz(3)
+  lastErrorCategory   String?          @db.VarChar(80)
+  lastErrorMessage    String?          @db.Text
+  createdAt           DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime         @updatedAt @db.Timestamptz(3)
+  workspace           Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  uploadedBy          User             @relation("MediaUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
   variants            MediaVariant[]
   contentItems        ContentItem[]
   thumbnailVariants   ContentVariant[] @relation("ContentVariantThumbnail")
@@ -994,26 +994,32 @@ model ModerationAction {
 }
 
 model WebhookEvent {
-  id                 String                  @id @default(uuid()) @db.Uuid
-  workspaceId        String                  @db.Uuid
-  platformId         String                  @db.Uuid
-  socialAccountId    String?                 @db.Uuid
-  providerEventId    String?                 @db.Text
-  deduplicationKey   String                  @unique @db.Char(64)
-  bodySha256         String                  @db.Char(64)
-  signatureVersion   String?                 @db.VarChar(100)
-  signatureVerified  Boolean                 @default(false)
-  providerOccurredAt DateTime?               @db.Timestamptz(3)
-  receivedAt         DateTime                @default(now()) @db.Timestamptz(3)
-  processingStatus   WebhookProcessingStatus @default(RECEIVED)
-  attemptCount       Int                     @default(0)
-  lastError          String?                 @db.Text
-  rawPayload         Json?
-  processedAt        DateTime?               @db.Timestamptz(3)
-  workspace          Workspace               @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  platform           Platform                @relation(fields: [platformId], references: [id], onDelete: Restrict)
-  socialAccount      SocialAccount?          @relation(fields: [workspaceId, socialAccountId], references: [workspaceId, id], onDelete: Restrict)
+  id                   String                  @id @default(uuid()) @db.Uuid
+  workspaceId          String                  @db.Uuid
+  platformId           String                  @db.Uuid
+  socialAccountId      String?                 @db.Uuid
+  providerEventId      String?                 @db.Text
+  eventType            String?                 @db.VarChar(300)
+  deduplicationKey     String                  @db.Char(64)
+  bodySha256           String                  @db.Char(64)
+  signatureVersion     String?                 @db.VarChar(100)
+  signatureVerified    Boolean                 @default(false)
+  providerOccurredAt   DateTime?               @db.Timestamptz(3)
+  receivedAt           DateTime                @default(now()) @db.Timestamptz(3)
+  processingStatus     WebhookProcessingStatus @default(RECEIVED)
+  attemptCount         Int                     @default(0)
+  lastError            String?                 @db.Text
+  rawPayload           Json?
+  rawPayloadCiphertext Bytes?
+  rawPayloadNonce      Bytes?
+  rawPayloadTag        Bytes?
+  rawPayloadKeyVersion String?                 @db.VarChar(100)
+  processedAt          DateTime?               @db.Timestamptz(3)
+  workspace            Workspace               @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  platform             Platform                @relation(fields: [platformId], references: [id], onDelete: Restrict)
+  socialAccount        SocialAccount?          @relation(fields: [workspaceId, socialAccountId], references: [workspaceId, id], onDelete: Restrict)
 
+  @@unique([workspaceId, socialAccountId, deduplicationKey])
   @@index([processingStatus, receivedAt])
   @@index([workspaceId, receivedAt(sort: Desc)])
   @@map("webhook_events")

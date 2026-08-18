@@ -1,3 +1,5 @@
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+
 import { z } from "zod";
 
 import {
@@ -13,6 +15,8 @@ import {
   type PublishResult,
   type ReplyToCommentRequest,
   type UnifiedPlatformComment,
+  type VerifiedWebhookEvent,
+  type WebhookVerificationRequest,
 } from "@social-man/platform-core";
 
 import {
@@ -24,6 +28,7 @@ const VERIFIED_AT = "2026-08-18";
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 const PULL_URL_TTL_SECONDS = 60 * 60;
 const CURSOR_MAX_BYTES = 32_768;
+const WEBHOOK_MAX_BYTES = 1024 * 1024;
 
 const instagramFieldsSchema = z
   .object({
@@ -101,6 +106,28 @@ const mutationSchema = z.looseObject({
   id: z.string().min(1).max(500).optional(),
   success: z.boolean().optional(),
 });
+const webhookValueSchema = z.record(z.string(), z.unknown());
+const webhookPayloadSchema = z
+  .object({
+    object: z.enum(["page", "instagram"]),
+    entry: z
+      .array(
+        z.looseObject({
+          id: z.string().min(1).max(500),
+          time: z.number().int().nonnegative().max(253_402_300_799).optional(),
+          changes: z
+            .array(
+              z.looseObject({
+                field: z.string().min(1).max(200),
+                value: webhookValueSchema.optional(),
+              }),
+            )
+            .max(100),
+        }),
+      )
+      .max(100),
+  })
+  .strict();
 const commentCursorSchema = z.discriminatedUnion("mode", [
   z
     .object({
@@ -171,6 +198,7 @@ export interface MetaCredentialProvider {
 
 export interface MetaPlatformAdapterOptions {
   readonly platform: "facebook" | "instagram";
+  readonly appSecret: string;
   readonly credentials: MetaCredentialProvider;
   readonly graphVersion?: string;
   readonly fetch?: typeof fetch;
@@ -457,11 +485,15 @@ function unifiedComment(
 export class MetaPlatformAdapter implements PlatformAdapter {
   public readonly metadata;
   public readonly capabilities;
+  public readonly webhooks;
   private readonly request: typeof fetch;
   private readonly graphVersion: string;
   private readonly now: () => Date;
 
   public constructor(private readonly options: MetaPlatformAdapterOptions) {
+    if (options.appSecret.length < 16) {
+      throw new Error("Meta app secret must contain at least 16 characters");
+    }
     if (
       options.graphVersion !== undefined &&
       !/^v\d{1,2}\.0$/u.test(options.graphVersion)
@@ -484,6 +516,110 @@ export class MetaPlatformAdapter implements PlatformAdapter {
       capabilityVerifiedAt: VERIFIED_AT,
       mock: false,
     } as const;
+    this.webhooks = {
+      verifyAndParse: async (
+        request: WebhookVerificationRequest,
+      ): Promise<readonly VerifiedWebhookEvent[]> =>
+        await this.verifyAndParseWebhook(request),
+    };
+  }
+
+  private verifyAndParseWebhook(
+    request: WebhookVerificationRequest,
+  ): Promise<readonly VerifiedWebhookEvent[]> {
+    if (request.rawBody.byteLength > WEBHOOK_MAX_BYTES) {
+      throw new PlatformError(
+        "VALIDATION_ERROR",
+        "Meta webhook payload exceeds the size limit",
+      );
+    }
+    const signature = Object.entries(request.headers).find(
+      ([name]) => name.toLowerCase() === "x-hub-signature-256",
+    )?.[1];
+    if (signature === undefined || !/^sha256=[a-f\d]{64}$/iu.test(signature)) {
+      throw new PlatformError(
+        "PERMISSION_ERROR",
+        "Meta webhook signature is missing or invalid",
+      );
+    }
+    const expected = createHmac("sha256", this.options.appSecret)
+      .update(request.rawBody)
+      .digest();
+    const supplied = Buffer.from(signature.slice("sha256=".length), "hex");
+    if (
+      supplied.byteLength !== expected.byteLength ||
+      !timingSafeEqual(supplied, expected)
+    ) {
+      throw new PlatformError(
+        "PERMISSION_ERROR",
+        "Meta webhook signature is invalid",
+      );
+    }
+
+    let json: unknown;
+    try {
+      json = JSON.parse(
+        new TextDecoder("utf-8", { fatal: true }).decode(request.rawBody),
+      ) as unknown;
+    } catch (error) {
+      throw new PlatformError(
+        "VALIDATION_ERROR",
+        "Meta webhook payload is not valid JSON",
+        { cause: error, retryable: false },
+      );
+    }
+    const parsed = webhookPayloadSchema.safeParse(json);
+    if (!parsed.success) {
+      throw new PlatformError(
+        "VALIDATION_ERROR",
+        "Meta webhook payload has an invalid shape",
+      );
+    }
+    const expectedObject =
+      this.options.platform === "facebook" ? "page" : "instagram";
+    if (parsed.data.object !== expectedObject) {
+      throw new PlatformError(
+        "VALIDATION_ERROR",
+        "Meta webhook object does not match the callback endpoint",
+      );
+    }
+
+    const bodySha256 = createHash("sha256")
+      .update(request.rawBody)
+      .digest("hex");
+    const events: VerifiedWebhookEvent[] = [];
+    parsed.data.entry.forEach((entry, entryIndex) => {
+      entry.changes.forEach((change, changeIndex) => {
+        const candidateId =
+          change.value?.["id"] ?? change.value?.["comment_id"];
+        events.push({
+          verified: true,
+          providerAccountId: entry.id,
+          providerEventId:
+            typeof candidateId === "string" && candidateId.length > 0
+              ? candidateId.slice(0, 500)
+              : null,
+          providerOccurredAt:
+            entry.time === undefined
+              ? null
+              : new Date(entry.time * 1_000).toISOString(),
+          eventType: `${parsed.data.object}.${change.field}`,
+          deduplicationMaterial: createHash("sha256")
+            .update(
+              `${bodySha256}:${String(entryIndex)}:${String(changeIndex)}`,
+            )
+            .digest("hex"),
+          payload: {
+            object: parsed.data.object,
+            entryId: entry.id,
+            field: change.field,
+            value: change.value ?? {},
+          },
+          rejectionReason: null,
+        });
+      });
+    });
+    return Promise.resolve(events);
   }
 
   public getCapabilities(): Promise<typeof this.capabilities> {

@@ -95,6 +95,18 @@ The broader target resource surface remains:
 | `/settings` | workspace, brands, members, feature flags, retention |
 | `/events` | authenticated workspace SSE |
 
+Provider callbacks are deliberately not part of the session API. The separately
+deployed `apps/webhook` process exposes:
+
+| Method | Route | Behavior |
+| --- | --- | --- |
+| `GET` | `/webhooks/meta/:platform` | Meta subscription challenge; constant-time verify-token comparison |
+| `POST` | `/webhooks/meta/:platform` | size-limited raw body, HMAC verification, encrypted tenant fan-out and dedupe |
+| `GET` | `/health`, `/ready` | liveness and webhook-database readiness |
+
+`:platform` is restricted to `facebook` or `instagram`. Callback failures never expose
+signature or account lookup details, and the process has no session/OAuth credentials.
+
 ## Example publishing request
 
 ```http

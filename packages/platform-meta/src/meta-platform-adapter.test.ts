@@ -1,3 +1,5 @@
+import { createHmac } from "node:crypto";
+
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -23,6 +25,7 @@ const accountId: AccountId = ids.account(
 const targetId: PublishingTargetId = ids.publishingTarget(
   "f7229de1-e2b7-44e9-b80c-970c12bd2544",
 );
+const appSecret = "meta-app-secret-for-adapter-tests";
 
 function context(
   providerOperationState?: Readonly<Record<string, unknown>>,
@@ -92,6 +95,7 @@ describe("MetaPlatformAdapter publishing", () => {
     for (const platform of ["facebook", "instagram"] as const) {
       const adapter = new MetaPlatformAdapter({
         platform,
+        appSecret,
         credentials: credentials(`${platform}-account`),
       });
       expect(inspectAdapterContract(adapter)).toEqual([]);
@@ -107,6 +111,7 @@ describe("MetaPlatformAdapter publishing", () => {
     const checkpoint = vi.fn().mockResolvedValue(undefined);
     const adapter = new MetaPlatformAdapter({
       platform: "facebook",
+      appSecret,
       credentials: credentials("page-1"),
       fetch: request,
       now: () => new Date("2026-08-18T12:00:00.000Z"),
@@ -140,6 +145,7 @@ describe("MetaPlatformAdapter publishing", () => {
     const request = vi.fn<typeof fetch>();
     const adapter = new MetaPlatformAdapter({
       platform: "facebook",
+      appSecret,
       credentials: credentials("page-1"),
       fetch: request,
     });
@@ -170,6 +176,7 @@ describe("MetaPlatformAdapter publishing", () => {
     const checkpoint = vi.fn().mockResolvedValue(undefined);
     const adapter = new MetaPlatformAdapter({
       platform: "instagram",
+      appSecret,
       credentials: credentials("ig-1"),
       fetch: request,
       now: () => new Date("2026-08-18T12:00:00.000Z"),
@@ -207,6 +214,7 @@ describe("MetaPlatformAdapter publishing", () => {
     const checkpoint = vi.fn().mockResolvedValue(undefined);
     const adapter = new MetaPlatformAdapter({
       platform: "instagram",
+      appSecret,
       credentials: credentials("ig-1"),
       fetch: request,
       now: () => new Date("2026-08-18T12:00:30.000Z"),
@@ -245,6 +253,7 @@ describe("MetaPlatformAdapter publishing", () => {
     const request = vi.fn<typeof fetch>();
     const adapter = new MetaPlatformAdapter({
       platform: "instagram",
+      appSecret,
       credentials: credentials("ig-1"),
       fetch: request,
     });
@@ -264,6 +273,95 @@ describe("MetaPlatformAdapter publishing", () => {
       retryable: false,
     });
     expect(request).not.toHaveBeenCalled();
+  });
+});
+
+describe("MetaPlatformAdapter webhooks", () => {
+  function signedRequest(body: Uint8Array) {
+    return {
+      headers: {
+        "x-hub-signature-256": `sha256=${createHmac("sha256", appSecret).update(body).digest("hex")}`,
+      },
+      rawBody: body,
+      receivedAt: "2026-08-18T12:00:00.000Z",
+    } as const;
+  }
+
+  it("verifies the raw body and emits one deterministic event per change", async () => {
+    const body = Buffer.from(
+      JSON.stringify({
+        object: "page",
+        entry: [
+          {
+            id: "page-1",
+            time: 1_776_513_600,
+            changes: [
+              { field: "feed", value: { id: "comment-1" } },
+              { field: "mention", value: { item: "post" } },
+            ],
+          },
+        ],
+      }),
+    );
+    const adapter = new MetaPlatformAdapter({
+      platform: "facebook",
+      appSecret,
+      credentials: credentials("page-1"),
+    });
+
+    const first = await adapter.webhooks.verifyAndParse(signedRequest(body));
+    const second = await adapter.webhooks.verifyAndParse(signedRequest(body));
+
+    expect(first).toHaveLength(2);
+    expect(first[0]).toMatchObject({
+      verified: true,
+      providerAccountId: "page-1",
+      providerEventId: "comment-1",
+      eventType: "page.feed",
+    });
+    expect(first[0]?.deduplicationMaterial).toBe(
+      second[0]?.deduplicationMaterial,
+    );
+    expect(first[0]?.deduplicationMaterial).not.toBe(
+      first[1]?.deduplicationMaterial,
+    );
+  });
+
+  it("rejects tampered signatures before accepting a payload", async () => {
+    const adapter = new MetaPlatformAdapter({
+      platform: "instagram",
+      appSecret,
+      credentials: credentials("ig-1"),
+    });
+    const signedBody = Buffer.from(
+      JSON.stringify({ object: "instagram", entry: [] }),
+    );
+    const tamperedBody = Buffer.from(
+      JSON.stringify({
+        object: "instagram",
+        entry: [{ id: "ig-1", changes: [] }],
+      }),
+    );
+    const request = signedRequest(signedBody);
+
+    await expect(
+      adapter.webhooks.verifyAndParse({ ...request, rawBody: tamperedBody }),
+    ).rejects.toMatchObject({ category: "PERMISSION_ERROR" });
+  });
+
+  it("rejects payloads sent to the wrong platform endpoint", async () => {
+    const body = Buffer.from(
+      JSON.stringify({ object: "instagram", entry: [] }),
+    );
+    const adapter = new MetaPlatformAdapter({
+      platform: "facebook",
+      appSecret,
+      credentials: credentials("page-1"),
+    });
+
+    await expect(
+      adapter.webhooks.verifyAndParse(signedRequest(body)),
+    ).rejects.toMatchObject({ category: "VALIDATION_ERROR" });
   });
 });
 
@@ -301,6 +399,7 @@ describe("MetaPlatformAdapter comments", () => {
       );
     const adapter = new MetaPlatformAdapter({
       platform: "facebook",
+      appSecret,
       credentials: credentials("page-1"),
       fetch: request,
     });
@@ -359,6 +458,7 @@ describe("MetaPlatformAdapter comments", () => {
     );
     const adapter = new MetaPlatformAdapter({
       platform: "instagram",
+      appSecret,
       credentials: credentials("ig-1"),
       fetch: request,
     });
@@ -385,6 +485,7 @@ describe("MetaPlatformAdapter comments", () => {
       .mockResolvedValueOnce(json({ success: true }));
     const adapter = new MetaPlatformAdapter({
       platform: "instagram",
+      appSecret,
       credentials: credentials("ig-1"),
       fetch: request,
     });

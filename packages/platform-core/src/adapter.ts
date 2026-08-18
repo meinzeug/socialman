@@ -134,7 +134,7 @@ export interface NotificationOperations {
 export interface WebhookOperations {
   verifyAndParse(
     request: WebhookVerificationRequest,
-  ): Promise<VerifiedWebhookEvent>;
+  ): Promise<readonly VerifiedWebhookEvent[]>;
 }
 
 export interface PlatformAdapter {

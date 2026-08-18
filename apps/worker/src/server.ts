@@ -172,6 +172,7 @@ if (
       platform,
       new MetaPlatformAdapter({
         platform,
+        appSecret: config.META_APP_SECRET,
         graphVersion: config.META_GRAPH_VERSION,
         credentials: new PostgresPlatformCredentialProvider(
           database,

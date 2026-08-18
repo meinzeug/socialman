@@ -8,8 +8,9 @@ Social MAN is a planned social-media operations platform built around four princ
 - **One dashboard → complete control**
 
 The repository contains the architecture baseline, strict domain/provider contracts,
-the tenant-aware PostgreSQL schema, a hardened Fastify API with server-side
-authentication/RBAC, a durable publishing worker and the first Next.js operations UI.
+the tenant-aware PostgreSQL schema, hardened Fastify API and webhook ingress processes
+with server-side authentication/RBAC, a durable publishing worker and the first Next.js
+operations UI.
 Platform differences are intentionally represented through capability-aware adapters;
 Social MAN never simulates unavailable APIs through scraping.
 
@@ -39,15 +40,17 @@ npm run check
 Infrastructure can be started with `docker compose up -d` once Docker is installed.
 On a fresh PostgreSQL volume, apply the committed migrations with
 `npm run db:migrate:deploy`, then create the credential-free fixture with
-`npm run db:seed`. The local database bootstrap creates separate owner, API and
-cross-workspace worker roles; application traffic never uses the owner role. Demo login
-defaults are documented in `.env.example` and are rejected in production mode.
+`npm run db:seed`. The local database bootstrap creates separate owner, API,
+cross-workspace worker and narrowly granted webhook-ingress roles; application traffic
+never uses the owner role. Demo login defaults are documented in `.env.example` and are
+rejected in production mode.
 
 The built operational processes can then be started in separate terminals:
 
 ```bash
 node --env-file=.env apps/api/dist/server.js
 node --env-file=.env apps/worker/dist/server.js
+node --env-file=.env apps/webhook/dist/server.js
 npm run dev --workspace @social-man/web
 ```
 
@@ -84,9 +87,10 @@ metadata, leased refresh and a configurable local request ceiling. YouTube custo
 thumbnails are retry-safe and fixture-tested. YouTube live-account validation plus Meta
 App Review/live-account validation remain release gates. Meta Page/Instagram account
 discovery plus Facebook text/image and Instagram JPEG/Reel/video-Story publishing are
-fixture-tested. Meta comment/reply fallback polling and explicit moderation mutations
-are also fixture-tested; Facebook video, webhooks and insights remain under
-implementation. A passing
+fixture-tested. Meta comment/reply fallback polling, explicit moderation mutations and
+signed webhook ingestion are also fixture-tested. Webhook bodies are encrypted at rest
+and duplicate deliveries wake tenant-safe official-API reconciliation only once.
+Facebook video and Meta insights remain under implementation. A passing
 mock or HTTP fixture does **not** imply that a real
 platform integration has been approved or
 credential-tested. Live integration status and prerequisites are tracked in

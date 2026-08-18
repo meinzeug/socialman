@@ -5,6 +5,7 @@ export const SERVER_CONFIG_KEYS = [
   "LOG_LEVEL",
   "DATABASE_URL",
   "WORKER_DATABASE_URL",
+  "WEBHOOK_DATABASE_URL",
   "REDIS_URL",
   "S3_ENDPOINT",
   "S3_HEALTH_URL",
@@ -17,6 +18,8 @@ export const SERVER_CONFIG_KEYS = [
   "API_BASE_URL",
   "API_HOST",
   "API_PORT",
+  "WEBHOOK_HOST",
+  "WEBHOOK_PORT",
   "READINESS_TIMEOUT_MS",
   "TRUST_PROXY",
   "OUTBOX_POLL_INTERVAL_MS",
@@ -46,6 +49,7 @@ export const SERVER_CONFIG_KEYS = [
   "META_APP_SECRET",
   "META_LOGIN_CONFIGURATION_ID",
   "META_GRAPH_VERSION",
+  "META_WEBHOOK_VERIFY_TOKEN",
 ] as const;
 
 const booleanString = z
@@ -76,6 +80,7 @@ const baseConfigSchema = z
       .default("info"),
     DATABASE_URL: z.url().startsWith("postgresql://").optional(),
     WORKER_DATABASE_URL: z.url().startsWith("postgresql://").optional(),
+    WEBHOOK_DATABASE_URL: z.url().startsWith("postgresql://").optional(),
     REDIS_URL: redisUrl,
     S3_ENDPOINT: z.url(),
     S3_HEALTH_URL: z.url(),
@@ -88,6 +93,8 @@ const baseConfigSchema = z
     API_BASE_URL: z.url(),
     API_HOST: z.string().min(1).default("127.0.0.1"),
     API_PORT: z.coerce.number().int().min(1).max(65_535).default(3_001),
+    WEBHOOK_HOST: z.string().min(1).default("127.0.0.1"),
+    WEBHOOK_PORT: z.coerce.number().int().min(1).max(65_535).default(3_002),
     READINESS_TIMEOUT_MS: z.coerce
       .number()
       .int()
@@ -183,6 +190,7 @@ const baseConfigSchema = z
       .string()
       .regex(/^v\d{1,2}\.0$/u)
       .default("v26.0"),
+    META_WEBHOOK_VERIFY_TOKEN: optionalString(32),
   })
   .strict()
   .superRefine((config, context) => {
@@ -246,19 +254,52 @@ const baseConfigSchema = z
         message: "Production demo mode is disabled",
       });
     }
+    if (config.META_WEBHOOK_VERIFY_TOKEN?.startsWith("replace-") === true) {
+      context.addIssue({
+        code: "custom",
+        path: ["META_WEBHOOK_VERIFY_TOKEN"],
+        message: "Production Meta webhook verify token is not strong enough",
+      });
+    }
   });
 
 export type ServerConfig = z.output<typeof baseConfigSchema>;
-export type ApiServerConfig = Omit<ServerConfig, "WORKER_DATABASE_URL"> & {
+export type ApiServerConfig = Omit<
+  ServerConfig,
+  | "WORKER_DATABASE_URL"
+  | "WEBHOOK_DATABASE_URL"
+  | "WEBHOOK_HOST"
+  | "WEBHOOK_PORT"
+  | "META_WEBHOOK_VERIFY_TOKEN"
+> & {
   readonly DATABASE_URL: string;
   readonly SESSION_SECRET: string;
 };
 export type WorkerServerConfig = Omit<
   ServerConfig,
-  "DATABASE_URL" | "SESSION_SECRET" | "SESSION_TTL_SECONDS"
+  | "DATABASE_URL"
+  | "WEBHOOK_DATABASE_URL"
+  | "WEBHOOK_HOST"
+  | "WEBHOOK_PORT"
+  | "META_WEBHOOK_VERIFY_TOKEN"
+  | "SESSION_SECRET"
+  | "SESSION_TTL_SECONDS"
 > & {
   readonly WORKER_DATABASE_URL: string;
 };
+export interface WebhookServerConfig {
+  readonly NODE_ENV: "development" | "test" | "production";
+  readonly LOG_LEVEL: "fatal" | "error" | "warn" | "info" | "debug" | "trace";
+  readonly WEBHOOK_DATABASE_URL: string;
+  readonly WEBHOOK_HOST: string;
+  readonly WEBHOOK_PORT: number;
+  readonly READINESS_TIMEOUT_MS: number;
+  readonly TRUST_PROXY: boolean;
+  readonly TOKEN_ENCRYPTION_KEY: string;
+  readonly META_APP_SECRET: string;
+  readonly META_GRAPH_VERSION: string;
+  readonly META_WEBHOOK_VERIFY_TOKEN: string;
+}
 
 export class ConfigurationError extends Error {
   public readonly fields: readonly string[];
@@ -311,8 +352,19 @@ export function loadApiServerConfig(
     ];
     throw new ConfigurationError(missingFields);
   }
-  const apiConfig = { ...config };
-  delete apiConfig.WORKER_DATABASE_URL;
+  const {
+    WORKER_DATABASE_URL: workerDatabaseUrl,
+    WEBHOOK_DATABASE_URL: webhookDatabaseUrl,
+    WEBHOOK_HOST: webhookHost,
+    WEBHOOK_PORT: webhookPort,
+    META_WEBHOOK_VERIFY_TOKEN: metaWebhookVerifyToken,
+    ...apiConfig
+  } = config;
+  void workerDatabaseUrl;
+  void webhookDatabaseUrl;
+  void webhookHost;
+  void webhookPort;
+  void metaWebhookVerifyToken;
   return {
     ...apiConfig,
     DATABASE_URL: config.DATABASE_URL,
@@ -329,15 +381,60 @@ export function loadWorkerServerConfig(
   }
   const {
     DATABASE_URL: databaseUrl,
+    WEBHOOK_DATABASE_URL: webhookDatabaseUrl,
+    WEBHOOK_HOST: webhookHost,
+    WEBHOOK_PORT: webhookPort,
+    META_WEBHOOK_VERIFY_TOKEN: metaWebhookVerifyToken,
     SESSION_SECRET: sessionSecret,
     SESSION_TTL_SECONDS: sessionTtlSeconds,
     ...workerConfig
   } = config;
   void databaseUrl;
+  void webhookDatabaseUrl;
+  void webhookHost;
+  void webhookPort;
+  void metaWebhookVerifyToken;
   void sessionSecret;
   void sessionTtlSeconds;
   return {
     ...workerConfig,
     WORKER_DATABASE_URL: config.WORKER_DATABASE_URL,
+  };
+}
+
+export function loadWebhookServerConfig(
+  environment: NodeJS.ProcessEnv = process.env,
+): WebhookServerConfig {
+  const config = loadServerConfig(environment);
+  const webhookDatabaseUrl = config.WEBHOOK_DATABASE_URL;
+  const metaAppSecret = config.META_APP_SECRET;
+  const metaWebhookVerifyToken = config.META_WEBHOOK_VERIFY_TOKEN;
+  const missingFields = [
+    ...(webhookDatabaseUrl === undefined ? ["WEBHOOK_DATABASE_URL"] : []),
+    ...(metaAppSecret === undefined ? ["META_APP_SECRET"] : []),
+    ...(metaWebhookVerifyToken === undefined
+      ? ["META_WEBHOOK_VERIFY_TOKEN"]
+      : []),
+  ];
+  if (
+    missingFields.length > 0 ||
+    webhookDatabaseUrl === undefined ||
+    metaAppSecret === undefined ||
+    metaWebhookVerifyToken === undefined
+  ) {
+    throw new ConfigurationError(missingFields);
+  }
+  return {
+    NODE_ENV: config.NODE_ENV,
+    LOG_LEVEL: config.LOG_LEVEL,
+    WEBHOOK_DATABASE_URL: webhookDatabaseUrl,
+    WEBHOOK_HOST: config.WEBHOOK_HOST,
+    WEBHOOK_PORT: config.WEBHOOK_PORT,
+    READINESS_TIMEOUT_MS: config.READINESS_TIMEOUT_MS,
+    TRUST_PROXY: config.TRUST_PROXY,
+    TOKEN_ENCRYPTION_KEY: config.TOKEN_ENCRYPTION_KEY,
+    META_APP_SECRET: metaAppSecret,
+    META_GRAPH_VERSION: config.META_GRAPH_VERSION,
+    META_WEBHOOK_VERIFY_TOKEN: metaWebhookVerifyToken,
   };
 }

@@ -3,6 +3,7 @@
   "references": [
     { "path": "./apps/api" },
     { "path": "./apps/worker" },
+    { "path": "./apps/webhook" },
     { "path": "./packages/shared" },
     { "path": "./packages/auth" },
     { "path": "./packages/config" },

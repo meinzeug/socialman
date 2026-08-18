@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   loadApiServerConfig,
+  loadWebhookServerConfig,
   loadWorkerServerConfig,
   parseServerConfig,
 } from "./index.js";
@@ -10,6 +11,7 @@ const validEnvironment = {
   NODE_ENV: "test",
   DATABASE_URL: "postgresql://user:password@localhost:5432/socialman",
   WORKER_DATABASE_URL: "postgresql://user:password@localhost:5432/socialman",
+  WEBHOOK_DATABASE_URL: "postgresql://user:password@localhost:5432/socialman",
   REDIS_URL: "redis://localhost:6379",
   S3_ENDPOINT: "http://localhost:9000",
   S3_HEALTH_URL: "http://localhost:9000/minio/health/ready",
@@ -21,6 +23,8 @@ const validEnvironment = {
   API_BASE_URL: "http://localhost:3001",
   SESSION_SECRET: "12345678901234567890123456789012",
   TOKEN_ENCRYPTION_KEY: "12345678901234567890123456789012",
+  META_APP_SECRET: "meta-secret-at-least-sixteen",
+  META_WEBHOOK_VERIFY_TOKEN: "meta-webhook-token-at-least-32-characters",
 } as const;
 
 describe("parseServerConfig", () => {
@@ -129,6 +133,8 @@ describe("parseServerConfig", () => {
     const apiConfig = loadApiServerConfig(withoutWorkerDatabase);
     expect(apiConfig.SESSION_SECRET).toBeDefined();
     expect("WORKER_DATABASE_URL" in apiConfig).toBe(false);
+    expect("WEBHOOK_DATABASE_URL" in apiConfig).toBe(false);
+    expect("META_WEBHOOK_VERIFY_TOKEN" in apiConfig).toBe(false);
     expect(() => loadWorkerServerConfig(withoutWorkerDatabase)).toThrow(
       "WORKER_DATABASE_URL",
     );
@@ -140,7 +146,22 @@ describe("parseServerConfig", () => {
     expect("SESSION_SECRET" in workerConfig).toBe(false);
     expect("SESSION_TTL_SECONDS" in workerConfig).toBe(false);
     expect("DATABASE_URL" in workerConfig).toBe(false);
+    expect("WEBHOOK_DATABASE_URL" in workerConfig).toBe(false);
+    expect("META_WEBHOOK_VERIFY_TOKEN" in workerConfig).toBe(false);
     expect(() => loadApiServerConfig(withoutSession)).toThrow("SESSION_SECRET");
+
+    const webhookConfig = loadWebhookServerConfig(validEnvironment);
+    expect(webhookConfig.WEBHOOK_DATABASE_URL).toContain("postgresql://");
+    expect("SESSION_SECRET" in webhookConfig).toBe(false);
+    expect("REDIS_URL" in webhookConfig).toBe(false);
+    const withoutWebhookDatabase = { ...validEnvironment } as Record<
+      string,
+      string
+    >;
+    delete withoutWebhookDatabase["WEBHOOK_DATABASE_URL"];
+    expect(() => loadWebhookServerConfig(withoutWebhookDatabase)).toThrow(
+      "WEBHOOK_DATABASE_URL",
+    );
   });
 
   it("rejects development placeholders and malformed encryption keys in production", () => {

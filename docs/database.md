@@ -139,8 +139,10 @@ is derived when published and failed/cancelled targets coexist.
 
 ### Integration and operations
 
-- `webhook_events.deduplication_key` is globally unique and stores verification status,
-  received/provider times, body hash and encrypted/retention-controlled raw payload.
+- `webhook_events` is unique by workspace/account/deduplication key, allowing one
+  provider delivery to fan out safely when the same provider account is intentionally
+  connected to multiple workspaces. It stores verification state, event/body hashes,
+  received/provider times and an AES-GCM encrypted, retention-controlled payload.
 - `sync_cursors` is unique by account/resource, has explicit claim ownership/versioning,
   and advances transactionally with comment or analytics data.
 - `outbox_events` stores versioned domain events, claim state and publication time.
@@ -159,18 +161,18 @@ is derived when published and failed/cancelled targets coexist.
 
 ## Required indexes
 
-| Query | Leading index columns |
+| Query                   | Leading index columns                                                    |
 | --- | --- |
-| Inbox by newest | `workspace_id, published_at DESC, id DESC` |
-| Inbox by account/status | `workspace_id, social_account_id, status, published_at DESC` |
-| Moderation queue | `workspace_id, needs_review, published_at DESC` (partial where possible) |
-| Scheduled publishing | `status, scheduled_at, id` |
-| Target operations | `workspace_id, social_account_id, status, scheduled_at` |
-| Token refresh | `status, access_expires_at` |
-| Outbox claim | `published_at, available_at, id` (partial unpublished) |
-| Webhook processing | `processing_status, received_at` |
-| Analytics series | `workspace_id, metric_definition_id, subject_key, observed_at` |
-| Audit lookup | `workspace_id, occurred_at DESC, id DESC` |
+| Inbox by newest         | `workspace_id, published_at DESC, id DESC`                               |
+| Inbox by account/status | `workspace_id, social_account_id, status, published_at DESC`             |
+| Moderation queue        | `workspace_id, needs_review, published_at DESC` (partial where possible) |
+| Scheduled publishing    | `status, scheduled_at, id`                                               |
+| Target operations       | `workspace_id, social_account_id, status, scheduled_at`                  |
+| Token refresh           | `status, access_expires_at`                                              |
+| Outbox claim            | `published_at, available_at, id` (partial unpublished)                   |
+| Webhook processing      | `processing_status, received_at`                                         |
+| Analytics series        | `workspace_id, metric_definition_id, subject_key, observed_at`           |
+| Audit lookup            | `workspace_id, occurred_at DESC, id DESC`                                |
 
 PostgreSQL GIN search indexes are added for normalized comment/content search vectors.
 JSON indexes require a measured query and are not added speculatively.

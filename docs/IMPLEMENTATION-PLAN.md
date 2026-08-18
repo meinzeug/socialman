@@ -388,10 +388,12 @@ Instagram Professional JPEG/Reel/video-Story content. Instagram container state 
 checkpointed and polled; Facebook mutations and Instagram `media_publish` are
 checkpointed before their non-idempotent request and never blindly repeated after an
 ambiguous outcome. Meta receives one-hour signed pull URLs without storage credentials.
-Facebook video/Reels, webhooks, insights, dynamic usage-header projection and live
-reviewed-account validation remain open. Facebook/Instagram post→comment→reply cursor
-polling plus reply/hide/unhide/delete mutations are fixture-tested and wired to the
-existing leased sync/moderation workers; webhooks are still the intended primary path.
+Facebook video/Reels, insights, dynamic usage-header projection and live reviewed-account
+validation remain open. Facebook/Instagram post→comment→reply cursor polling plus
+reply/hide/unhide/delete mutations are fixture-tested and wired to the existing leased
+sync/moderation workers. The isolated Meta webhook ingress now verifies raw-body HMAC,
+fans out tenant-safely, stores encrypted/deduplicated evidence and wakes full official-API
+comment reconciliation.
 
 - **Goal:** deliver official image/video/Reel publishing and unified comments.
 - **Files:** Meta operation modules, webhook fixtures, analytics mapping.
@@ -440,6 +442,6 @@ official access and cost may reorder it.
 The credential-free vertical slice now includes Tasks **1.1–1.6**, **2.1–2.2**,
 original-media portions of **3.1–3.2**, the core of **3.3**, **4.1–4.3**, and the
 analysis/human-execution core of **5.2–5.4**. Operational calendar, analytics, AI usage,
-  notifications, audit, search and system projections are also live. Remaining critical
-  path: live Meta adapters, platform transcodes, privacy lifecycle and production
-  drills. YouTube still needs provider-approved live validation.
+notifications, audit, search and system projections are also live. Remaining critical
+path: live Meta adapters, platform transcodes, privacy lifecycle and production
+drills. YouTube still needs provider-approved live validation.

@@ -22,12 +22,14 @@ The idempotent demo seed requires `DEMO_MODE=true`, refuses production and creat
 owner/workspace, three brands, six Mock accounts, twenty posts, two hundred comments,
 analytics and twenty-five human-review moderation items.
 
-The API, multi-purpose worker and Next.js web app are real host processes; application
-container images remain a deployment task. After `npm run build`, start them separately with:
+The API, webhook ingress, multi-purpose worker and Next.js web app are real host
+processes; application container images remain a deployment task. After `npm run build`,
+start them separately with:
 
 ```bash
 node --env-file=.env apps/api/dist/server.js
 node --env-file=.env apps/worker/dist/server.js
+node --env-file=.env apps/webhook/dist/server.js
 npm run start --workspace @social-man/web
 ```
 
@@ -45,6 +47,13 @@ deliberately pinned (`v26.0`, released 2026-07-29) and must be upgraded only aft
 changelog/capability review and fixture/live-account regression run. External customers
 still require the relevant Advanced Access/App Review and normally Business
 Verification; configuration alone does not grant API access.
+
+Meta callback delivery uses the separate `WEBHOOK_DATABASE_URL` role and listener on
+`WEBHOOK_PORT` (default `3002`). Configure an independently generated
+`META_WEBHOOK_VERIFY_TOKEN` and the exact HTTPS callback paths
+`/webhooks/meta/facebook` and `/webhooks/meta/instagram`. The ingress receives no OAuth
+credentials or session secret. Its database role is `BYPASSRLS` solely for cross-tenant
+installation lookup and is explicitly restricted by migration grants.
 
 `YOUTUBE_ALLOW_PUBLIC_UPLOADS` must remain `false` until Google's upload audit has passed
 for the deployed API project. The worker then forces `private` even when the requested

@@ -9,6 +9,7 @@ services:
       POSTGRES_USER: socialman_owner
       SOCIALMAN_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:-socialman_dev_app_password}
       SOCIALMAN_WORKER_PASSWORD: ${POSTGRES_WORKER_PASSWORD:-socialman_dev_worker_password}
+      SOCIALMAN_WEBHOOK_PASSWORD: ${POSTGRES_WEBHOOK_PASSWORD:-socialman_dev_webhook_password}
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U socialman_owner -d socialman"]
       interval: 5s

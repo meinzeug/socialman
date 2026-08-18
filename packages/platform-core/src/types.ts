@@ -250,6 +250,7 @@ export interface WebhookVerificationRequest {
 
 export interface VerifiedWebhookEvent {
   readonly verified: boolean;
+  readonly providerAccountId: string;
   readonly providerEventId: string | null;
   readonly providerOccurredAt: string | null;
   readonly eventType: string | null;

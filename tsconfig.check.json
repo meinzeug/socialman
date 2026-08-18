@@ -9,6 +9,7 @@
   "include": [
     "apps/api/src/**/*.ts",
     "apps/worker/src/**/*.ts",
+    "apps/webhook/src/**/*.ts",
     "packages/*/src/**/*.ts",
     "packages/database/prisma.config.ts",
     "vitest.config.ts"

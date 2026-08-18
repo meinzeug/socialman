@@ -5,21 +5,21 @@ a penetration test.
 
 ## Threats and required controls
 
-| Threat | Controls |
+| Threat                       | Controls                                                                                                                   |
 | --- | --- |
-| OAuth CSRF/code interception | hashed one-time state, PKCE where supported, exact redirect allowlist, short expiry, atomic callback consume |
-| Token/secret leakage | server-only exchange, envelope encryption, KMS key versions, rotation locks, log/error/queue redaction, secret scanning |
-| CSRF/session attacks | `HttpOnly`, `Secure`, appropriate `SameSite`, origin and CSRF token checks, rotation and revocation |
-| XSS | escaped text, no raw provider HTML, CSP, sanitized rich content, safe link handling |
-| SQL injection | typed/parameterized access, no untrusted raw SQL, least-privilege DB roles |
-| IDOR/cross-tenant access | server-derived workspace, resource authorization, composite tenant keys, RLS and negative tests |
-| Webhook forgery/replay | raw-body signature, timestamp window, constant-time compare, event/hash dedupe, secret overlap rotation |
-| SSRF | approved provider hosts/endpoints, HTTPS, DNS/IP checks, redirect/body/time limits, private-network deny by default |
-| File upload attacks | direct quarantine upload, magic-byte/probe/scan, immutable hashes, sandboxed FFmpeg without network, resource limits |
-| Queue/retry abuse | ID-only payloads, signed/internal context, leases, hard attempts/time budget, account/platform concurrency limits |
-| Prompt injection | system/data separation, bounded untrusted JSON, strict schema, tool allowlist, policy gate, no AI credentials to platforms |
-| Broken access control | deny-by-default RBAC plus brand/account grants, executor-time recheck, auditable admin changes |
-| Rate/cost abuse | API/user/workspace/account limits, quota reservation, spend caps and circuit breakers |
+| OAuth CSRF/code interception | hashed one-time state, PKCE where supported, exact redirect allowlist, short expiry, atomic callback consume               |
+| Token/secret leakage         | server-only exchange, envelope encryption, KMS key versions, rotation locks, log/error/queue redaction, secret scanning    |
+| CSRF/session attacks         | `HttpOnly`, `Secure`, appropriate `SameSite`, origin and CSRF token checks, rotation and revocation                        |
+| XSS                          | escaped text, no raw provider HTML, CSP, sanitized rich content, safe link handling                                        |
+| SQL injection                | typed/parameterized access, no untrusted raw SQL, least-privilege DB roles                                                 |
+| IDOR/cross-tenant access     | server-derived workspace, resource authorization, composite tenant keys, RLS and negative tests                            |
+| Webhook forgery/replay       | raw-body signature, timestamp window, constant-time compare, event/hash dedupe, secret overlap rotation                    |
+| SSRF                         | approved provider hosts/endpoints, HTTPS, DNS/IP checks, redirect/body/time limits, private-network deny by default        |
+| File upload attacks          | direct quarantine upload, magic-byte/probe/scan, immutable hashes, sandboxed FFmpeg without network, resource limits       |
+| Queue/retry abuse            | ID-only payloads, signed/internal context, leases, hard attempts/time budget, account/platform concurrency limits          |
+| Prompt injection             | system/data separation, bounded untrusted JSON, strict schema, tool allowlist, policy gate, no AI credentials to platforms |
+| Broken access control        | deny-by-default RBAC plus brand/account grants, executor-time recheck, auditable admin changes                             |
+| Rate/cost abuse              | API/user/workspace/account limits, quota reservation, spend caps and circuit breakers                                      |
 
 ## Credential envelope
 
@@ -79,9 +79,13 @@ development fixture, never a production fallback; no real provider credential is
 ## Webhook boundary
 
 Each platform route has a small raw-body limit and provider-specific verifier. JSON
-parsing and account lookup happen after signature/time validation. A verified raw event
-is committed before acknowledgment; processing is asynchronous and idempotent. Signature
-failure responses are deliberately unspecific.
+parsing and account lookup happen only after raw-body signature validation. The Meta
+verifier uses constant-time HMAC-SHA-256 comparison; because Meta's signature contains
+no signed timestamp, replay protection comes from deterministic per-change deduplication.
+A verified payload is encrypted and committed before acknowledgment, then wakes
+idempotent official-API reconciliation. Signature failure responses are deliberately
+unspecific. The isolated ingress role bypasses RLS only to resolve installations and has
+explicit grants limited to accounts, webhook events, sync cursors and outbox records.
 
 ## Media boundary
 

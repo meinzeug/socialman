@@ -106,8 +106,10 @@ text/image publishing and Instagram JPEG/Reel/video-Story publishing. Instagram 
 the official create-container → status → publish sequence. Provider-pulled media URLs
 expire after one hour. Non-idempotent Graph writes are checkpointed before dispatch;
 after a lost response they are never issued again automatically. Facebook video/Reels
-and all Meta insight/webhook capabilities stay unavailable in account capability
-snapshots until their adapter methods ship. Comment fallback polling now traverses
+and all Meta insight capabilities stay unavailable in account capability snapshots until
+their adapter methods ship. Meta webhooks verify the exact raw body with
+`X-Hub-Signature-256`, split deliveries into deterministic events and persist them
+through the isolated ingress process. Comment fallback polling traverses
 posts/media, top-level comments and reply edges with a bounded opaque cursor. Reply,
 hide/unhide and delete are separate Graph mutations and ambiguous writes are not
 replayed.

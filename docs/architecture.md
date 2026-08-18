@@ -6,12 +6,13 @@ This document is the implementation view of the target architecture defined in
 ## Chosen shape
 
 Social MAN is a TypeScript modular monolith in an npm-workspace monorepo, deployed as
-three processes:
+four processes:
 
 | Process | Responsibility | Must not do |
 | --- | --- | --- |
 | `web` | Next.js UI, server rendering, browser-safe client | hold provider secrets or run FFmpeg |
-| `api` | REST, sessions/RBAC, OAuth callbacks, webhooks, SSE | block on transcodes or long provider workflows |
+| `api` | REST, sessions/RBAC, OAuth callbacks, SSE | block on transcodes or long provider workflows |
+| `webhook` | public provider callbacks, raw-body verification, inbox dedupe | access user sessions, OAuth tokens or publishing operations |
 | `worker` | outbox, media, publishing, sync, AI, analytics | accept public traffic or infer user authorization |
 
 The packages implement ports and domain logic. Applications assemble them. Concrete
@@ -48,9 +49,10 @@ The outbox dispatcher publishes the event's ID to BullMQ. A worker loads the eve
 current aggregate state, uses a claim/lease, performs an idempotent step and records the
 result plus subsequent event transactionally. At-least-once queue delivery is expected.
 
-Inbound provider events follow the inverse inbox pattern: verify raw request, insert a
-deduplicated `webhook_event`, acknowledge, then process asynchronously. Provider API
-responses alone are never used as the only evidence that a publish occurred.
+Inbound provider events follow the inverse inbox pattern: the isolated ingress verifies
+the raw request, fans out to matching tenant accounts, encrypts and inserts a
+deduplicated `webhook_event`, schedules official-API reconciliation and acknowledges.
+Provider API responses alone are never used as the only evidence that a publish occurred.
 
 ## Consistency model
 

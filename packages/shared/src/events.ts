@@ -20,6 +20,7 @@ export const DOMAIN_EVENT_NAMES = [
   "moderation.completed",
   "analytics.updated",
   "automation.rule_changed",
+  "webhook.received",
 ] as const;
 
 export type DomainEventName = (typeof DOMAIN_EVENT_NAMES)[number];

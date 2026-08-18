@@ -38,13 +38,13 @@ and provider policy may require refresh or deletion of externally sourced data.
 
 ## 4. User roles
 
-| Role | Core permissions |
+| Role      | Core permissions                                                                 |
 | --- | --- |
-| OWNER | Workspace lifecycle, billing/security, all administration |
-| ADMIN | Members, brands, platform accounts, integrations and settings |
-| EDITOR | Create/edit content, media variants, schedule and publish within assigned brands |
-| MODERATOR | Read inbox, use AI suggestions and perform allowed moderation actions |
-| VIEWER | Read dashboards, content, inbox and analytics without mutations |
+| OWNER     | Workspace lifecycle, billing/security, all administration                        |
+| ADMIN     | Members, brands, platform accounts, integrations and settings                    |
+| EDITOR    | Create/edit content, media variants, schedule and publish within assigned brands |
+| MODERATOR | Read inbox, use AI suggestions and perform allowed moderation actions            |
+| VIEWER    | Read dashboards, content, inbox and analytics without mutations                  |
 
 Roles are workspace memberships. Brand/account grants may narrow them. Authorization
 is deny-by-default and evaluated server-side from workspace, role, resource and action.
@@ -132,7 +132,7 @@ apps/web (Next.js) ─────► apps/api (Fastify)
                               ▼                              │
                          S3-compatible storage ◄────────────┘
 
-Official platforms ──signed webhooks──► API inbox ──queue──► worker
+Official platforms ──signed webhooks──► apps/webhook ──reconcile hint──► worker
 Official platforms ◄────adapter calls / idempotency──────── worker
 ```
 
@@ -145,7 +145,8 @@ database commits to BullMQ; inbox/deduplication records protect inbound webhooks
 ```text
 apps/
   web/       user interface and BFF-safe browser interactions
-  api/       auth, REST API, OAuth callbacks, webhooks, SSE
+  api/       auth, REST API, OAuth callbacks, SSE
+  webhook/   isolated raw-body verification, tenant fan-out and inbox dedupe
   worker/    media, publishing, sync, AI and outbox jobs
 packages/
   shared/              IDs, errors, events, DTO primitives
@@ -286,9 +287,10 @@ an explicit per-item preview.
 
 ## 17. Comment synchronization
 
-Verified webhooks are preferred. Their raw body is durably recorded before background
-processing. Provider event ID plus platform/account forms a unique deduplication key;
-where no ID exists, a canonical payload hash and time bucket are used.
+Verified webhooks are preferred. Their bounded normalized payload is encrypted and
+durably recorded before acknowledgment. Workspace, account and deterministic event hash
+form the unique deduplication boundary, so one provider installation may safely fan out
+to multiple tenants without duplicating work inside a tenant.
 
 Polling uses one cursor per account/resource, overlap windows for eventually consistent
 APIs, high-water timestamps and idempotent upserts. The cursor advances only in the
@@ -357,11 +359,13 @@ outbox dispatcher republishes missing queue messages.
 
 ## 23. Webhook architecture
 
-The webhook route reads a size-limited raw body, verifies provider signature/challenge
-and timestamp before JSON parsing, maps the installation/account, then inserts a unique
-event record and quickly acknowledges. Heavy processing is queued. Secrets are rotated
-with an overlap window. Duplicate deliveries return success. Unknown or stale/replayed
-events are recorded in security telemetry without leaking verification detail.
+The isolated webhook process reads a size-limited raw body, verifies the provider
+signature/challenge before JSON parsing, maps all matching tenant accounts, then inserts
+an encrypted unique event and wakes official-API reconciliation before acknowledging.
+Duplicate deliveries return success. Meta's signature has no signed timestamp, so its
+replay defense is deterministic delivery/change deduplication; providers with signed
+timestamps additionally enforce a bounded clock window. Verification failures never
+leak which check failed.
 
 ## 24. Analytics architecture
 
@@ -492,18 +496,18 @@ contracts and outbox storage preserve that migration path.
 
 ## 34. Risks
 
-| Risk | Impact | Mitigation |
+| Risk                                 | Impact                                  | Mitigation                                                                       |
 | --- | --- | --- |
-| App review rejected/delayed | Blocks live MVP capability | Mock vertical slice, staged provider submissions, honest feature flags |
-| Platform API changes/version sunsets | Runtime failures | Version pins, capability provenance, scheduled docs/contract revalidation |
-| TikTok comment gap | Incomplete “all communities” claim | Explicit unsupported state; no scraping; product wording says supported networks |
-| Quota/cost exhaustion | Delayed sync/publishing or cost overrun | Central budgets, headers, circuit breakers, freshness indicators |
-| Token rotation races | Account disconnects | Per-account locks and atomic credential version update |
-| Duplicate external posts | Reputational damage | Idempotency, persisted provider IDs, reconciliation before retry |
-| Malicious uploads | Host compromise/resource exhaustion | Quarantine, sandbox, validation and resource ceilings |
-| AI false positives/prompt injection | Harmful moderation | Human default, strict schemas, rules/policy gate, audit/reversibility |
-| Cross-tenant access | Severe privacy/security incident | Mandatory tenant context, RLS defense, negative isolation tests |
-| Metric semantic drift | Misleading analytics | Metric dictionary and provider-specific labels |
+| App review rejected/delayed          | Blocks live MVP capability              | Mock vertical slice, staged provider submissions, honest feature flags           |
+| Platform API changes/version sunsets | Runtime failures                        | Version pins, capability provenance, scheduled docs/contract revalidation        |
+| TikTok comment gap                   | Incomplete “all communities” claim      | Explicit unsupported state; no scraping; product wording says supported networks |
+| Quota/cost exhaustion                | Delayed sync/publishing or cost overrun | Central budgets, headers, circuit breakers, freshness indicators                 |
+| Token rotation races                 | Account disconnects                     | Per-account locks and atomic credential version update                           |
+| Duplicate external posts             | Reputational damage                     | Idempotency, persisted provider IDs, reconciliation before retry                 |
+| Malicious uploads                    | Host compromise/resource exhaustion     | Quarantine, sandbox, validation and resource ceilings                            |
+| AI false positives/prompt injection  | Harmful moderation                      | Human default, strict schemas, rules/policy gate, audit/reversibility            |
+| Cross-tenant access                  | Severe privacy/security incident        | Mandatory tenant context, RLS defense, negative isolation tests                  |
+| Metric semantic drift                | Misleading analytics                    | Metric dictionary and provider-specific labels                                   |
 
 ## 35. Technical debt policy
 
