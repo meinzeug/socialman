@@ -2,11 +2,13 @@ import {
   commentAnalysisSchema,
   createCommentAnalysisMessages,
   type AIProvider,
+  type AIProviderType,
   type CommentAnalysis,
   type StructuredGenerationResult,
 } from "@social-man/ai-core";
 import { decideRetry } from "@social-man/queue";
 import { DomainError, type ErrorCategory } from "@social-man/shared";
+import type { TokenEnvelope } from "@social-man/oauth-core";
 
 export interface AIAnalysisLease {
   readonly id: string;
@@ -15,12 +17,20 @@ export interface AIAnalysisLease {
   readonly stateVersion: number;
   readonly attemptNumber: number;
   readonly maxAttempts: number;
-  readonly providerType: string;
+  readonly providerConfigId: string;
+  readonly providerType: AIProviderType;
+  readonly providerEndpoint: string | null;
+  readonly credentialEnvelope: TokenEnvelope | null;
   readonly model: string;
   readonly promptVersion: string;
   readonly temperature: number;
   readonly maxOutputTokens: number;
   readonly timeoutMs: number;
+  readonly monthlyBudgetMicros: string | null;
+  readonly inputPriceMicrosPerMillion: string | null;
+  readonly outputPriceMicrosPerMillion: string | null;
+  readonly pricingCurrency: string | null;
+  readonly pricingVersion: string | null;
   readonly platform: string;
   readonly authorName: string;
   readonly commentText: string;
@@ -42,6 +52,10 @@ export interface AIAnalysisRepository {
     limit: number,
     staleAfterMs: number,
   ): Promise<readonly AIAnalysisLease[]>;
+  reserveBudget(
+    lease: AIAnalysisLease,
+    inputTokenUpperBound: number,
+  ): Promise<void>;
   completeAnalysis(
     lease: AIAnalysisLease,
     result: StructuredGenerationResult<CommentAnalysis>,
@@ -69,6 +83,9 @@ export interface AIAnalysisProcessorOptions {
   readonly staleAfterMs: number;
   readonly now?: () => Date;
   readonly random?: () => number;
+  readonly resolveProvider?: (
+    lease: AIAnalysisLease,
+  ) => Promise<AIProvider | undefined>;
 }
 
 function providerFailure(error: unknown): {
@@ -159,7 +176,22 @@ export class AIAnalysisProcessor {
     readonly applied: boolean;
     readonly outcome: "completed" | "retried" | "invalid" | "failed";
   }> {
-    const provider = this.options.providers.get(lease.providerType);
+    let provider: AIProvider | undefined;
+    try {
+      provider =
+        this.options.resolveProvider === undefined
+          ? this.options.providers.get(lease.providerType)
+          : await this.options.resolveProvider(lease);
+    } catch (error) {
+      const failure = providerFailure(error);
+      const applied = await this.options.repository.failAnalysis(lease, {
+        status: "FAILED",
+        category: failure.category,
+        safeMessage: "Configured AI provider could not be initialized",
+        nextAttemptAt: null,
+      });
+      return { applied, outcome: "failed" };
+    }
     if (provider === undefined) {
       const applied = await this.options.repository.failAnalysis(lease, {
         status: "FAILED",
@@ -170,11 +202,27 @@ export class AIAnalysisProcessor {
       return { applied, outcome: "failed" };
     }
     const timeoutMs = Math.max(250, Math.min(lease.timeoutMs, 120_000));
+    const messages = createCommentAnalysisMessages({
+      commentId: lease.commentId,
+      platform: lease.platform,
+      authorName: lease.authorName,
+      untrustedCommentText: lease.commentText,
+      brandLanguage: lease.brandLanguage,
+      brandTone: lease.brandTone,
+      brandRules: lease.brandRules,
+    });
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
     const abortFromParent = (): void => controller.abort();
     parentSignal.addEventListener("abort", abortFromParent, { once: true });
     try {
+      const inputTokenUpperBound =
+        messages.reduce(
+          (total, message) =>
+            total + Buffer.byteLength(message.content, "utf8"),
+          0,
+        ) + 256;
+      await this.options.repository.reserveBudget(lease, inputTokenUpperBound);
       const result = await provider.generateStructured(
         {
           workspaceId: lease.workspaceId,
@@ -186,15 +234,7 @@ export class AIAnalysisProcessor {
         },
         {
           model: lease.model,
-          messages: createCommentAnalysisMessages({
-            commentId: lease.commentId,
-            platform: lease.platform,
-            authorName: lease.authorName,
-            untrustedCommentText: lease.commentText,
-            brandLanguage: lease.brandLanguage,
-            brandTone: lease.brandTone,
-            brandRules: lease.brandRules,
-          }),
+          messages,
           outputSchema: commentAnalysisSchema,
           outputSchemaName: "comment_analysis",
           promptVersion: lease.promptVersion,

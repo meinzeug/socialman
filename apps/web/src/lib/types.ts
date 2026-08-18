@@ -304,6 +304,30 @@ export interface AIUsage {
   }[];
 }
 
+export type AIProviderType =
+  "DETERMINISTIC_MOCK" | "OPENAI" | "OPENROUTER" | "OPENAI_COMPATIBLE";
+
+export interface AIProviderConfig {
+  readonly id: string;
+  readonly name: string;
+  readonly providerType: AIProviderType;
+  readonly endpoint: string | null;
+  readonly model: string;
+  readonly temperature: number;
+  readonly maxOutputTokens: number;
+  readonly timeoutMs: number;
+  readonly hasCredential: boolean;
+  readonly enabled: boolean;
+  readonly monthlyBudgetMicros: string | null;
+  readonly budgetCurrency: string | null;
+  readonly inputPriceMicrosPerMillion: string | null;
+  readonly outputPriceMicrosPerMillion: string | null;
+  readonly pricingCurrency: string | null;
+  readonly pricingVersion: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
 export interface WorkspaceNotification {
   readonly id: string;
   readonly severity: "INFO" | "WARNING" | "ERROR" | "CRITICAL";

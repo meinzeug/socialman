@@ -67,6 +67,16 @@ Meta callback delivery uses the separate `WEBHOOK_DATABASE_URL` role and listene
 credentials or session secret. Its database role is `BYPASSRLS` solely for cross-tenant
 installation lookup and is explicitly restricted by migration grants.
 
+External AI providers are configured in the authenticated AI Control Center, not in
+client environment variables. OpenAI and OpenRouter use fixed official HTTPS bases.
+Self-hosted/OpenAI-compatible bases must be enumerated exactly in the server/worker
+`AI_ALLOWED_ENDPOINTS` value (comma separated); an empty value denies every custom
+endpoint. API keys are envelope-encrypted with `TOKEN_ENCRYPTION_KEY` locally and the
+production KMS implementation in managed environments. Record a dated per-model input
+and output price before enabling a monthly budget. Egress policy should independently
+allow only the same hosts. Provider credentials, privacy/DPA acceptance and an isolated
+structured-output contract run remain deployment-specific release evidence.
+
 `YOUTUBE_ALLOW_PUBLIC_UPLOADS` must remain `false` until Google's upload audit has passed
 for the deployed API project. The worker then forces `private` even when the requested
 variant says `public` or `unlisted`. Changing the flag requires recorded audit evidence,
@@ -83,7 +93,7 @@ The target PostgreSQL 17 Compose image, Redis and MinIO still require Docker/CI 
 on this host because the Docker CLI is unavailable.
 With those dependencies unavailable, `/health` stayed `200`, `/ready` returned a
 sanitized `503`; the worker showed sanitized exponential backoff and graceful shutdown.
-The complete 21-migration chain, demo seed and restricted-role privacy lifecycle were
+The complete 24-migration chain, demo seed and restricted-role privacy/AI lifecycle were
 also rerun from an empty database after reproducing the Compose role/bootstrap order.
 
 Privacy export workers require private ephemeral scratch sized for one complete

@@ -18,6 +18,7 @@ import {
 import { createApi } from "./app.js";
 import { createInfrastructureProbes } from "./infrastructure-probes.js";
 import { PostgresAuthRepository } from "./postgres-auth-repository.js";
+import { PostgresAISettingsRepository } from "./postgres-ai-settings-repository.js";
 import { PostgresMediaRepository } from "./postgres-media-repository.js";
 import { PostgresOperationsRepository } from "./postgres-operations-repository.js";
 import { PostgresOAuthRepository } from "./postgres-oauth-repository.js";
@@ -102,6 +103,16 @@ const api = await createApi({
     cookieName,
     cookieSecure: config.NODE_ENV === "production",
     sessionTtlSeconds: config.SESSION_TTL_SECONDS,
+  },
+  aiSettings: {
+    service: authService,
+    repository: new PostgresAISettingsRepository(
+      infrastructure.database,
+      new CredentialVault(oauthKeys),
+      config.AI_ALLOWED_ENDPOINTS,
+      config.DEMO_MODE,
+    ),
+    cookieName,
   },
   workspace: {
     service: authService,

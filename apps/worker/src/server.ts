@@ -27,6 +27,7 @@ import { OutboxDispatcher } from "@social-man/queue";
 
 import { abortableDelay } from "./abortable-delay.js";
 import { AIAnalysisProcessor } from "./ai-analysis-processor.js";
+import { AIProviderResolver } from "./ai-provider-resolver.js";
 import { AnalyticsSyncProcessor } from "./analytics-sync-processor.js";
 import { AutomationProcessor } from "./automation-processor.js";
 import { CommentSyncProcessor } from "./comment-sync-processor.js";
@@ -255,12 +256,18 @@ const analyticsSyncProcessor = new AnalyticsSyncProcessor({
     instagram: ["views", "reach", "profile_views"],
   },
 });
+const aiProviderResolver = new AIProviderResolver(
+  aiProviders,
+  credentialVault,
+  config.AI_ALLOWED_ENDPOINTS,
+);
 const aiAnalysisProcessor = new AIAnalysisProcessor({
   repository: new PostgresAIAnalysisRepository(database),
   providers: aiProviders,
   workerId,
   batchSize: config.OUTBOX_BATCH_SIZE,
   staleAfterMs: Math.max(config.OUTBOX_CLAIM_TTL_MS, 60_000),
+  resolveProvider: async (lease) => await aiProviderResolver.resolve(lease),
 });
 const automationProcessor = new AutomationProcessor({
   repository: new PostgresAutomationRepository(database),

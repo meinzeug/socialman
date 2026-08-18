@@ -16,6 +16,7 @@ export const WORKSPACE_SCOPED_TABLES = [
   "comments",
   "ai_provider_configs",
   "ai_analyses",
+  "ai_budget_reservations",
   "ai_tool_requests",
   "ai_usage_records",
   "moderation_rules",

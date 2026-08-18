@@ -68,6 +68,10 @@ waits for the destination-specific validated artifact. The web UI exposes those 
 endpoints, updates live and supports
 dark/light/system display modes. Calendar, definition-safe analytics, AI usage,
 notifications, audit/system views and global Ctrl/Cmd-K search use tenant-isolated APIs.
+The AI Control Center configures encrypted OpenAI Responses, OpenRouter and exact-
+allowlisted compatible endpoints without returning keys. Dated model prices feed
+atomic monthly cost reservations, hard budget enforcement and immutable usage history;
+the deterministic provider remains available only in demo mode.
 Versioned moderation automations use a bounded rule tree, a deduplicated evaluation
 ledger, current account capabilities and two separate automod opt-ins. The account
 center now has a real server-side OAuth boundary with one-time hashed state, PKCE,
@@ -93,8 +97,8 @@ discovery plus Facebook text/image/video/Reel and Instagram JPEG/Reel/video-Stor
 publishing are fixture-tested. Meta comment/reply fallback polling, explicit moderation mutations and
 signed webhook ingestion are also fixture-tested. Webhook bodies are encrypted at rest
 and duplicate deliveries wake tenant-safe official-API reconciliation only once.
-Facebook Page Insights and Instagram media-level Insights remain under implementation;
-definition-safe Instagram daily account Insights are fixture-tested. Facebook Reel
+Definition-safe Facebook Page and Instagram account Insights are fixture-tested;
+media-level Instagram Insights remain under implementation. Facebook Reel
 upload hosts are allowlisted before credentials are sent, and upload phases use encrypted
 restart checkpoints to prevent duplicate public posts.
 Validated app, Page and business-use-case usage pressure is projected per

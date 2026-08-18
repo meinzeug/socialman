@@ -33,6 +33,10 @@ Committed migrations are ordered as follows:
     migration runner while keeping receipts hidden from the API.
 22. `20260818015200_worker_heartbeats` adds a global, non-secret worker freshness signal
     that the API can only read and workers can maintain.
+23. `20260818015300_ai_provider_guards` constrains provider types, encrypted envelopes,
+    numeric ranges and exactly one active provider per workspace.
+24. `20260818015400_ai_cost_control` adds versioned model prices and serialized monthly
+    cost reservations that are hidden from the API role.
 
 ## Conventions
 
@@ -139,6 +143,14 @@ is derived when published and failed/cancelled targets coexist.
 - `ai_prompt_versions` is immutable and stores template/output-schema hashes.
 - `ai_analyses` is append-only per comment/task/input/prompt and stores model/provider,
   validated output, scores and usage.
+- `ai_provider_configs` stores the active adapter/model, encrypted credential envelope,
+  dated input/output price and an optional same-currency monthly hard budget.
+- `ai_budget_reservations` atomically reserves a conservative paid-call ceiling per
+  analysis/UTC month and reconciles it to frozen-version actual usage. Only the
+  cross-workspace worker role can access it.
+- `ai_usage_records` retains provider-reported tokens plus resolved integer-micro cost,
+  currency and immutable pricing version; unknown/unpriced usage remains explicitly
+  null rather than zero.
 - `ai_tool_requests` stores proposals only; it is not an executable callback.
 - `moderation_rules` stores versioned condition trees and action configuration.
 - `moderation_rule_evaluations` uniquely records every `(rule, analysis)` outcome and
@@ -177,7 +189,7 @@ is derived when published and failed/cancelled targets coexist.
 ## Required indexes
 
 | Query                   | Leading index columns                                                    |
-| --- | --- |
+| ----------------------- | ------------------------------------------------------------------------ |
 | Inbox by newest         | `workspace_id, published_at DESC, id DESC`                               |
 | Inbox by account/status | `workspace_id, social_account_id, status, published_at DESC`             |
 | Moderation queue        | `workspace_id, needs_review, published_at DESC` (partial where possible) |
@@ -225,7 +237,7 @@ cascade. A seven-day frozen grace state precedes official token revocation, cred
 destruction and object cleanup; only then does the transaction cascade relational data.
 See [privacy.md](privacy.md) for the exact export, retention and backup semantics.
 
-At this milestone, Prisma validation and migration/RLS source invariants pass. All 22
+At this milestone, Prisma validation and migration/RLS source invariants pass. All 24
 migrations were also applied to a disposable empty PostgreSQL 16 cluster. The demo seed
 was executed twice without duplicates; the API role saw zero tenant rows without
 context, three brands with the correct workspace context and zero with a different

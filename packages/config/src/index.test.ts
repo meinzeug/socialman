@@ -109,6 +109,16 @@ describe("parseServerConfig", () => {
     ).toThrow();
   });
 
+  it("parses a bounded custom AI endpoint allowlist", () => {
+    expect(
+      parseServerConfig({
+        ...validEnvironment,
+        AI_ALLOWED_ENDPOINTS:
+          "https://models-a.example/v1, https://models-b.example/v1",
+      }).AI_ALLOWED_ENDPOINTS,
+    ).toEqual(["https://models-a.example/v1", "https://models-b.example/v1"]);
+  });
+
   it("reports invalid field names without including secret values", () => {
     try {
       parseServerConfig({

@@ -58,7 +58,12 @@ of provider approval.
   Compose dependency startup, unprivileged read-only runtime containers and a
   least-privilege worker heartbeat exposed as non-critical readiness. Container-engine
   execution remains a CI/host gate because Docker is unavailable on this machine.
-- Next vertical work: Facebook Page Insights and production operations.
+- Implemented and API/worker/PostgreSQL/browser tested: encrypted OpenAI Responses,
+  OpenRouter structured-output and allowlisted OpenAI-compatible provider configuration,
+  exactly-one-active-provider switching, versioned model pricing, atomic hard monthly
+  budget reservations and the AI Control Center UI. Live provider calls remain gated by
+  operator credentials, privacy setup and an isolated contract run.
+- Next vertical work: editable brand voice/content variants and production operations.
   Live OAuth remains gated by provider credentials, exact redirect registration and
   review access.
 
@@ -294,6 +299,11 @@ fan-out remains an operational scale trigger; cursor recovery is already durable
   duplicate comment tests.
 
 ### TASK 5.2 — Deterministic AI and analysis pipeline
+
+**Status:** Implemented for deterministic, OpenAI Responses, OpenRouter and allowlisted
+OpenAI-compatible endpoints. API keys are encrypted, structured outputs are independently
+validated and priced calls use versioned atomic monthly reservations. Real-provider
+credentials and contract evidence remain deployment release gates.
 
 - **Goal:** analyze comments through the provider contract with cost/provenance records.
 - **Files:** deterministic provider, AI worker/API, analysis schema/UI.

@@ -31,6 +31,7 @@ export const PRIVACY_EXPORT_TABLES = [
   "ai_analyses",
   "ai_tool_requests",
   "ai_usage_records",
+  "ai_budget_reservations",
   "moderation_rules",
   "moderation_rule_evaluations",
   "moderation_actions",

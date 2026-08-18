@@ -39,6 +39,7 @@ export const SERVER_CONFIG_KEYS = [
   "ENABLE_META",
   "ENABLE_TIKTOK",
   "ENABLE_AI_AUTOMOD",
+  "AI_ALLOWED_ENDPOINTS",
   "YOUTUBE_CLIENT_ID",
   "YOUTUBE_CLIENT_SECRET",
   "YOUTUBE_ALLOW_PUBLIC_UPLOADS",
@@ -69,6 +70,17 @@ const optionalString = (minimumLength: number) =>
     (value) => (value === "" ? undefined : value),
     z.string().trim().min(minimumLength).optional(),
   );
+
+const urlList = z.preprocess(
+  (value) =>
+    typeof value === "string"
+      ? value
+          .split(",")
+          .map((item) => item.trim())
+          .filter((item) => item.length > 0)
+      : [],
+  z.array(z.url()).max(20),
+);
 
 const baseConfigSchema = z
   .object({
@@ -157,6 +169,7 @@ const baseConfigSchema = z
     ENABLE_META: booleanString.default(false),
     ENABLE_TIKTOK: booleanString.default(false),
     ENABLE_AI_AUTOMOD: booleanString.default(false),
+    AI_ALLOWED_ENDPOINTS: urlList,
     YOUTUBE_CLIENT_ID: optionalString(1),
     YOUTUBE_CLIENT_SECRET: optionalString(8),
     YOUTUBE_ALLOW_PUBLIC_UPLOADS: booleanString.default(false),

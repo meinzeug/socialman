@@ -14,6 +14,10 @@ import Fastify, {
 import { DomainError } from "@social-man/shared";
 
 import {
+  registerAISettingsRoutes,
+  type AISettingsRoutesOptions,
+} from "./ai-settings-routes.js";
+import {
   registerOperationsRoutes,
   type OperationsRoutesOptions,
 } from "./operations-routes.js";
@@ -77,6 +81,7 @@ export interface CreateApiOptions {
   readonly config: ApiConfig;
   readonly readinessProbes: readonly ReadinessProbe[];
   readonly auth?: Omit<AuthRoutesOptions, "allowedOrigin">;
+  readonly aiSettings?: Omit<AISettingsRoutesOptions, "allowedOrigin">;
   readonly media?: Omit<MediaRoutesOptions, "allowedOrigin">;
   readonly oauth?: Omit<OAuthRoutesOptions, "allowedOrigin">;
   readonly privacy?: Omit<PrivacyRoutesOptions, "allowedOrigin">;
@@ -181,6 +186,15 @@ export async function createApi(
     }
     registerWorkspaceRoutes(api, {
       ...options.workspace,
+      allowedOrigin,
+    });
+  }
+  if (options.aiSettings !== undefined) {
+    if (options.auth === undefined) {
+      throw new Error("AI settings routes require authentication routes");
+    }
+    registerAISettingsRoutes(api, {
+      ...options.aiSettings,
       allowedOrigin,
     });
   }

@@ -46,69 +46,73 @@ Error shape:
 
 Implemented endpoints in the current vertical slice:
 
-| Method | Route | Permission / behavior |
-| --- | --- | --- |
-| `GET` | `/api/v1/workspaces/:workspaceId/dashboard` | `WORKSPACE_READ`; counters and recent target states |
-| `GET` | `/api/v1/workspaces/:workspaceId/brands` | `WORKSPACE_READ` |
-| `GET` | `/api/v1/workspaces/:workspaceId/accounts` | `WORKSPACE_READ`; account capabilities |
-| `GET` | `/api/v1/workspaces/:workspaceId/oauth/providers` | `WORKSPACE_READ`; only configured live providers and requested scopes |
-| `POST` | `/api/v1/workspaces/:workspaceId/accounts/connect` | exact-origin + `ACCOUNTS_MANAGE`; creates short-lived OAuth state and returns provider authorization URL |
-| `GET` | `/api/v1/oauth/:platform/callback` | authenticated one-time callback; binds user/workspace/platform and redirects to the account center |
-| `DELETE` | `/api/v1/workspaces/:workspaceId/accounts/:accountId` | exact-origin + `ACCOUNTS_MANAGE`; provider revoke where supported, credential destruction and audit |
-| `GET` | `/api/v1/workspaces/:workspaceId/content` | `CONTENT_READ`; bounded newest-first list |
-| `POST` | `/api/v1/workspaces/:workspaceId/content` | `CONTENT_WRITE`; master, variants and outbox event |
-| `PATCH` | `/api/v1/workspaces/:workspaceId/content/:contentId` | `CONTENT_WRITE`; optimistic `expectedVersion` |
-| `POST` | `/api/v1/workspaces/:workspaceId/content/:contentId/publish` | `CONTENT_PUBLISH`; capability validation and `202` |
-| `GET` | `/api/v1/workspaces/:workspaceId/publishing/:publishingJobId` | `CONTENT_READ`; target-level status/errors |
-| `GET` | `/api/v1/workspaces/:workspaceId/comments` | `COMMENTS_READ`; search/platform/review/unanswered filters |
-| `POST` | `/api/v1/workspaces/:workspaceId/comments/:commentId/analyze` | `COMMENTS_MODERATE`; deduplicated schema-validated AI job |
-| `POST` | `/api/v1/workspaces/:workspaceId/comments/:commentId/moderation` | `COMMENTS_MODERATE`; reply/hide/delete capability check, audit and queue intent |
-| `POST` | `/api/v1/workspaces/:workspaceId/media/uploads` | `MEDIA_WRITE`; exact-size direct S3 upload signature |
-| `POST` | `/api/v1/workspaces/:workspaceId/media/:mediaAssetId/complete` | `MEDIA_WRITE`; object metadata validation and quarantine |
-| `GET` | `/api/v1/workspaces/:workspaceId/media` | `WORKSPACE_READ`; bounded asset list |
-| `GET` | `/api/v1/workspaces/:workspaceId/media/:mediaAssetId` | `WORKSPACE_READ`; inspection status/result |
-| `GET` | `/api/v1/workspaces/:workspaceId/calendar` | `CONTENT_READ`; bounded ISO date range and target states |
-| `GET` | `/api/v1/workspaces/:workspaceId/analytics` | `ANALYTICS_READ`; latest raw subjects grouped only by provider metric definition |
-| `GET` | `/api/v1/workspaces/:workspaceId/ai/usage` | `WORKSPACE_READ`; provider/model/task token and priced-cost ledger |
-| `GET` | `/api/v1/workspaces/:workspaceId/notifications` | `WORKSPACE_READ`; bounded status filter |
-| `PATCH` | `/api/v1/workspaces/:workspaceId/notifications/:notificationId/read` | exact-origin mutation plus audit entry |
-| `GET` | `/api/v1/workspaces/:workspaceId/audit` | `WORKSPACE_READ`; newest append-only actions |
-| `GET` | `/api/v1/workspaces/:workspaceId/search` | `WORKSPACE_READ`; parameterized cross-domain search |
-| `GET` | `/api/v1/workspaces/:workspaceId/system` | `WORKSPACE_READ`; queue/media/rate-limit operational projection |
-| `GET` | `/api/v1/workspaces/:workspaceId/automation/rules` | `WORKSPACE_READ`; versioned scoped rules and match counts |
-| `POST` | `/api/v1/workspaces/:workspaceId/automation/rules` | `AUTOMATIONS_MANAGE`; bounded typed condition tree and explicit auto consent |
-| `PATCH` | `/api/v1/workspaces/:workspaceId/automation/rules/:ruleId` | `AUTOMATIONS_MANAGE`; optimistic enable/disable mutation |
-| `GET` | `/api/v1/workspaces/:workspaceId/privacy` | `WORKSPACE_READ`; policy, recent exports and deletion state |
-| `PATCH` | `/api/v1/workspaces/:workspaceId/privacy/retention` | exact-origin + `WORKSPACE_MANAGE`; bounded retention values |
-| `POST` | `/api/v1/workspaces/:workspaceId/privacy/exports` | exact-origin + `WORKSPACE_MANAGE`; one active export, `202` |
-| `GET` | `/api/v1/workspaces/:workspaceId/privacy/exports/:exportId/download` | `WORKSPACE_READ`; private URL valid for at most five minutes |
-| `POST` | `/api/v1/workspaces/:workspaceId/privacy/deletion` | exact-origin + OWNER-only `WORKSPACE_DELETE`; exact slug, seven-day grace, `202` |
-| `DELETE` | `/api/v1/workspaces/:workspaceId/privacy/deletion` | exact-origin + OWNER-only cancellation before active deletion |
+| Method   | Route                                                                | Permission / behavior                                                                                    |
+| -------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `GET`    | `/api/v1/workspaces/:workspaceId/dashboard`                          | `WORKSPACE_READ`; counters and recent target states                                                      |
+| `GET`    | `/api/v1/workspaces/:workspaceId/brands`                             | `WORKSPACE_READ`                                                                                         |
+| `GET`    | `/api/v1/workspaces/:workspaceId/accounts`                           | `WORKSPACE_READ`; account capabilities                                                                   |
+| `GET`    | `/api/v1/workspaces/:workspaceId/oauth/providers`                    | `WORKSPACE_READ`; only configured live providers and requested scopes                                    |
+| `POST`   | `/api/v1/workspaces/:workspaceId/accounts/connect`                   | exact-origin + `ACCOUNTS_MANAGE`; creates short-lived OAuth state and returns provider authorization URL |
+| `GET`    | `/api/v1/oauth/:platform/callback`                                   | authenticated one-time callback; binds user/workspace/platform and redirects to the account center       |
+| `DELETE` | `/api/v1/workspaces/:workspaceId/accounts/:accountId`                | exact-origin + `ACCOUNTS_MANAGE`; provider revoke where supported, credential destruction and audit      |
+| `GET`    | `/api/v1/workspaces/:workspaceId/content`                            | `CONTENT_READ`; bounded newest-first list                                                                |
+| `POST`   | `/api/v1/workspaces/:workspaceId/content`                            | `CONTENT_WRITE`; master, variants and outbox event                                                       |
+| `PATCH`  | `/api/v1/workspaces/:workspaceId/content/:contentId`                 | `CONTENT_WRITE`; optimistic `expectedVersion`                                                            |
+| `POST`   | `/api/v1/workspaces/:workspaceId/content/:contentId/publish`         | `CONTENT_PUBLISH`; capability validation and `202`                                                       |
+| `GET`    | `/api/v1/workspaces/:workspaceId/publishing/:publishingJobId`        | `CONTENT_READ`; target-level status/errors                                                               |
+| `GET`    | `/api/v1/workspaces/:workspaceId/comments`                           | `COMMENTS_READ`; search/platform/review/unanswered filters                                               |
+| `POST`   | `/api/v1/workspaces/:workspaceId/comments/:commentId/analyze`        | `COMMENTS_MODERATE`; deduplicated schema-validated AI job                                                |
+| `POST`   | `/api/v1/workspaces/:workspaceId/comments/:commentId/moderation`     | `COMMENTS_MODERATE`; reply/hide/delete capability check, audit and queue intent                          |
+| `POST`   | `/api/v1/workspaces/:workspaceId/media/uploads`                      | `MEDIA_WRITE`; exact-size direct S3 upload signature                                                     |
+| `POST`   | `/api/v1/workspaces/:workspaceId/media/:mediaAssetId/complete`       | `MEDIA_WRITE`; object metadata validation and quarantine                                                 |
+| `GET`    | `/api/v1/workspaces/:workspaceId/media`                              | `WORKSPACE_READ`; bounded asset list                                                                     |
+| `GET`    | `/api/v1/workspaces/:workspaceId/media/:mediaAssetId`                | `WORKSPACE_READ`; inspection status/result                                                               |
+| `GET`    | `/api/v1/workspaces/:workspaceId/calendar`                           | `CONTENT_READ`; bounded ISO date range and target states                                                 |
+| `GET`    | `/api/v1/workspaces/:workspaceId/analytics`                          | `ANALYTICS_READ`; latest raw subjects grouped only by provider metric definition                         |
+| `GET`    | `/api/v1/workspaces/:workspaceId/ai/usage`                           | `WORKSPACE_READ`; provider/model/task token and priced-cost ledger                                       |
+| `GET`    | `/api/v1/workspaces/:workspaceId/ai/providers`                       | `WORKSPACE_READ`; secret-free provider/model/price/budget status                                         |
+| `POST`   | `/api/v1/workspaces/:workspaceId/ai/providers`                       | exact-origin + `AI_MANAGE`; allowlisted endpoint and encrypted key                                       |
+| `PUT`    | `/api/v1/workspaces/:workspaceId/ai/providers/:providerConfigId`     | exact-origin + `AI_MANAGE`; credential-preserving replacement and single-active switch                   |
+| `DELETE` | `/api/v1/workspaces/:workspaceId/ai/providers/:providerConfigId`     | exact-origin + `AI_MANAGE`; only unused, disabled configurations                                         |
+| `GET`    | `/api/v1/workspaces/:workspaceId/notifications`                      | `WORKSPACE_READ`; bounded status filter                                                                  |
+| `PATCH`  | `/api/v1/workspaces/:workspaceId/notifications/:notificationId/read` | exact-origin mutation plus audit entry                                                                   |
+| `GET`    | `/api/v1/workspaces/:workspaceId/audit`                              | `WORKSPACE_READ`; newest append-only actions                                                             |
+| `GET`    | `/api/v1/workspaces/:workspaceId/search`                             | `WORKSPACE_READ`; parameterized cross-domain search                                                      |
+| `GET`    | `/api/v1/workspaces/:workspaceId/system`                             | `WORKSPACE_READ`; queue/media/rate-limit operational projection                                          |
+| `GET`    | `/api/v1/workspaces/:workspaceId/automation/rules`                   | `WORKSPACE_READ`; versioned scoped rules and match counts                                                |
+| `POST`   | `/api/v1/workspaces/:workspaceId/automation/rules`                   | `AUTOMATIONS_MANAGE`; bounded typed condition tree and explicit auto consent                             |
+| `PATCH`  | `/api/v1/workspaces/:workspaceId/automation/rules/:ruleId`           | `AUTOMATIONS_MANAGE`; optimistic enable/disable mutation                                                 |
+| `GET`    | `/api/v1/workspaces/:workspaceId/privacy`                            | `WORKSPACE_READ`; policy, recent exports and deletion state                                              |
+| `PATCH`  | `/api/v1/workspaces/:workspaceId/privacy/retention`                  | exact-origin + `WORKSPACE_MANAGE`; bounded retention values                                              |
+| `POST`   | `/api/v1/workspaces/:workspaceId/privacy/exports`                    | exact-origin + `WORKSPACE_MANAGE`; one active export, `202`                                              |
+| `GET`    | `/api/v1/workspaces/:workspaceId/privacy/exports/:exportId/download` | `WORKSPACE_READ`; private URL valid for at most five minutes                                             |
+| `POST`   | `/api/v1/workspaces/:workspaceId/privacy/deletion`                   | exact-origin + OWNER-only `WORKSPACE_DELETE`; exact slug, seven-day grace, `202`                         |
+| `DELETE` | `/api/v1/workspaces/:workspaceId/privacy/deletion`                   | exact-origin + OWNER-only cancellation before active deletion                                            |
 
 The broader target resource surface remains:
 
-| Route | Representative operations |
-| --- | --- |
-| `/auth` | login, current session/workspaces, logout |
-| `/accounts` | list, OAuth begin/callback, reauthorize, disconnect, capabilities/health |
-| `/media` | create upload session, complete, status, variants |
-| `/content` | create/update draft, variants, validate, archive |
-| `/publishing` | request, target status, cancel eligible target, manual retry |
-| `/comments` | search/filter/list, thread, reply, bulk preview/request |
-| `/moderation` | queue, rule CRUD/version, approve/reject/action/undo |
-| `/analytics` | metric definitions, account/post series, freshness |
-| `/ai` | provider config, analysis request/status, usage/cost |
-| `/settings` | workspace, brands, members, feature flags, retention |
-| `/events` | authenticated workspace SSE |
+| Route         | Representative operations                                                |
+| ------------- | ------------------------------------------------------------------------ |
+| `/auth`       | login, current session/workspaces, logout                                |
+| `/accounts`   | list, OAuth begin/callback, reauthorize, disconnect, capabilities/health |
+| `/media`      | create upload session, complete, status, variants                        |
+| `/content`    | create/update draft, variants, validate, archive                         |
+| `/publishing` | request, target status, cancel eligible target, manual retry             |
+| `/comments`   | search/filter/list, thread, reply, bulk preview/request                  |
+| `/moderation` | queue, rule CRUD/version, approve/reject/action/undo                     |
+| `/analytics`  | metric definitions, account/post series, freshness                       |
+| `/ai`         | provider config, analysis request/status, usage/cost                     |
+| `/settings`   | workspace, brands, members, feature flags, retention                     |
+| `/events`     | authenticated workspace SSE                                              |
 
 Provider callbacks are deliberately not part of the session API. The separately
 deployed `apps/webhook` process exposes:
 
-| Method | Route | Behavior |
-| --- | --- | --- |
-| `GET` | `/webhooks/meta/:platform` | Meta subscription challenge; constant-time verify-token comparison |
+| Method | Route                      | Behavior                                                                      |
+| ------ | -------------------------- | ----------------------------------------------------------------------------- |
+| `GET`  | `/webhooks/meta/:platform` | Meta subscription challenge; constant-time verify-token comparison            |
 | `POST` | `/webhooks/meta/:platform` | size-limited raw body, HMAC verification, encrypted tenant fan-out and dedupe |
-| `GET` | `/health`, `/ready` | liveness and webhook-database readiness |
+| `GET`  | `/health`, `/ready`        | liveness and webhook-database readiness                                       |
 
 `:platform` is restricted to `facebook` or `instagram`. Callback failures never expose
 signature or account lookup details, and the process has no session/OAuth credentials.

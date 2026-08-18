@@ -309,6 +309,7 @@ model Workspace {
   aiAnalyses                AIAnalysis[]
   aiToolRequests            AIToolRequest[]
   aiUsageRecords            AIUsageRecord[]
+  aiBudgetReservations      AIBudgetReservation[]
   moderationRules           ModerationRule[]
   moderationRuleEvaluations ModerationRuleEvaluation[]
   moderationActions         ModerationAction[]
@@ -796,32 +797,61 @@ model Comment {
 }
 
 model AIProviderConfig {
-  id                   String          @id @default(uuid()) @db.Uuid
-  workspaceId          String          @db.Uuid
-  name                 String          @db.VarChar(160)
-  providerType         String          @db.VarChar(100)
-  endpoint             String?         @db.Text
-  model                String          @db.VarChar(200)
-  temperature          Float           @default(0)
-  maxOutputTokens      Int             @default(1000)
-  timeoutMs            Int             @default(30000)
-  credentialCiphertext Bytes?
-  credentialNonce      Bytes?
-  credentialTag        Bytes?
-  wrappedDataKey       Bytes?
-  keyVersion           String?         @db.VarChar(100)
-  enabled              Boolean         @default(true)
-  monthlyBudgetMicros  BigInt?
-  budgetCurrency       String?         @db.Char(3)
-  createdAt            DateTime        @default(now()) @db.Timestamptz(3)
-  updatedAt            DateTime        @updatedAt @db.Timestamptz(3)
-  workspace            Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  analyses             AIAnalysis[]
-  usageRecords         AIUsageRecord[]
+  id                          String                @id @default(uuid()) @db.Uuid
+  workspaceId                 String                @db.Uuid
+  name                        String                @db.VarChar(160)
+  providerType                String                @db.VarChar(100)
+  endpoint                    String?               @db.Text
+  model                       String                @db.VarChar(200)
+  temperature                 Float                 @default(0)
+  maxOutputTokens             Int                   @default(1000)
+  timeoutMs                   Int                   @default(30000)
+  credentialCiphertext        Bytes?
+  credentialNonce             Bytes?
+  credentialTag               Bytes?
+  wrappedDataKey              Bytes?
+  keyVersion                  String?               @db.VarChar(100)
+  enabled                     Boolean               @default(true)
+  monthlyBudgetMicros         BigInt?
+  budgetCurrency              String?               @db.Char(3)
+  inputPriceMicrosPerMillion  BigInt?
+  outputPriceMicrosPerMillion BigInt?
+  pricingCurrency             String?               @db.Char(3)
+  pricingVersion              String?               @db.VarChar(100)
+  createdAt                   DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt                   DateTime              @updatedAt @db.Timestamptz(3)
+  workspace                   Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  analyses                    AIAnalysis[]
+  usageRecords                AIUsageRecord[]
+  budgetReservations          AIBudgetReservation[]
 
   @@unique([workspaceId, name])
   @@unique([workspaceId, id])
   @@map("ai_provider_configs")
+}
+
+model AIBudgetReservation {
+  id                          String           @id @default(uuid()) @db.Uuid
+  workspaceId                 String           @db.Uuid
+  providerConfigId            String           @db.Uuid
+  analysisId                  String           @db.Uuid
+  windowStart                 DateTime         @db.Date
+  reservedMicros              BigInt
+  actualMicros                BigInt?
+  currency                    String           @db.Char(3)
+  inputPriceMicrosPerMillion  BigInt
+  outputPriceMicrosPerMillion BigInt
+  pricingVersion              String           @db.VarChar(100)
+  status                      String           @default("RESERVED") @db.VarChar(30)
+  createdAt                   DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt                   DateTime         @updatedAt @db.Timestamptz(3)
+  workspace                   Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  providerConfig              AIProviderConfig @relation(fields: [workspaceId, providerConfigId], references: [workspaceId, id], onDelete: Cascade)
+  analysis                    AIAnalysis       @relation(fields: [workspaceId, analysisId], references: [workspaceId, id], onDelete: Cascade)
+
+  @@unique([analysisId, windowStart])
+  @@index([workspaceId, providerConfigId, windowStart, status])
+  @@map("ai_budget_reservations")
 }
 
 model AIPromptVersion {
@@ -878,6 +908,7 @@ model AIAnalysis {
   toolRequests        AIToolRequest[]
   moderationActions   ModerationAction[]
   ruleEvaluations     ModerationRuleEvaluation[]
+  budgetReservations  AIBudgetReservation[]
 
   @@unique([commentId, taskType, inputHash, promptVersionId, providerConfigId, model])
   @@unique([workspaceId, id])

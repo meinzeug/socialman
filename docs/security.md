@@ -6,7 +6,7 @@ a penetration test.
 ## Threats and required controls
 
 | Threat                       | Controls                                                                                                                   |
-| --- | --- |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | OAuth CSRF/code interception | hashed one-time state, PKCE where supported, exact redirect allowlist, short expiry, atomic callback consume               |
 | Token/secret leakage         | server-only exchange, envelope encryption, KMS key versions, rotation locks, log/error/queue redaction, secret scanning    |
 | CSRF/session attacks         | `HttpOnly`, `Secure`, appropriate `SameSite`, origin and CSRF token checks, rotation and revocation                        |
@@ -100,6 +100,19 @@ Comments, author names and raw platform fields are attacker-controlled. They can
 select models/endpoints/tools or alter system prompts. Structured output is parsed with
 strict schemas and stored as a proposal. The policy/executor layers independently reject
 unsupported, unauthorized or stale actions.
+
+OpenAI/OpenRouter endpoints are fixed and custom compatible endpoints require an exact
+HTTPS allowlist match. Redirects and oversized responses fail closed; upstream bodies
+are never copied into public errors. Provider keys are encrypted with record-bound
+authenticated encryption and decrypted only in bounded worker memory. Strict JSON
+Schema is requested from the provider and Zod validates the returned data again.
+
+Paid calls use a PostgreSQL-serialized monthly reservation. The reserved bound uses
+input UTF-8 bytes as a conservative token ceiling and the configured maximum output;
+retries reuse it, completion reconciles actual usage, missing usage remains conservatively
+charged, and terminal failure releases it. Price/currency/version are frozen on the
+reservation and usage record. This prevents parallel workers from racing past the hard
+cap and prevents unknown prices from silently being interpreted as free.
 
 ## Logging
 
