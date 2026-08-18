@@ -156,15 +156,33 @@ export const INSTAGRAM_OFFICIAL_CAPABILITIES = withCapabilities(
   },
 );
 
+export const FACEBOOK_CAPABILITIES = withCapabilities(
+  unsupportedCapabilities(FACEBOOK_SOURCE, VERIFIED_AT),
+  {
+    ACCOUNT_READ: FACEBOOK_OFFICIAL_CAPABILITIES.ACCOUNT_READ,
+    PUBLISH_TEXT: FACEBOOK_OFFICIAL_CAPABILITIES.PUBLISH_TEXT,
+    PUBLISH_IMAGE: FACEBOOK_OFFICIAL_CAPABILITIES.PUBLISH_IMAGE,
+  },
+);
+
+export const INSTAGRAM_CAPABILITIES = withCapabilities(
+  unsupportedCapabilities(INSTAGRAM_SOURCE, VERIFIED_AT),
+  {
+    ACCOUNT_READ: INSTAGRAM_OFFICIAL_CAPABILITIES.ACCOUNT_READ,
+    PUBLISH_IMAGE: INSTAGRAM_OFFICIAL_CAPABILITIES.PUBLISH_IMAGE,
+    PUBLISH_VIDEO: INSTAGRAM_OFFICIAL_CAPABILITIES.PUBLISH_VIDEO,
+    PUBLISH_SHORT: INSTAGRAM_OFFICIAL_CAPABILITIES.PUBLISH_SHORT,
+    PUBLISH_STORY: INSTAGRAM_OFFICIAL_CAPABILITIES.PUBLISH_STORY,
+  },
+);
+
 export function metaCapabilitiesForScopes(
   platform: "facebook" | "instagram",
   grantedScopes: readonly string[],
   pageTasks: readonly string[] = [],
 ) {
   const capabilities =
-    platform === "facebook"
-      ? FACEBOOK_OFFICIAL_CAPABILITIES
-      : INSTAGRAM_OFFICIAL_CAPABILITIES;
+    platform === "facebook" ? FACEBOOK_CAPABILITIES : INSTAGRAM_CAPABILITIES;
   const granted = new Set(grantedScopes);
   const tasks = new Set(pageTasks);
   return CAPABILITY_KEYS.map((key) => {

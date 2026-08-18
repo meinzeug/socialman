@@ -208,6 +208,53 @@ describe("publishing processor", () => {
     expect(posts.items[0]?.raw).toMatchObject({ mediaCount: 1 });
   });
 
+  it("honors a provider-specific media pull window", async () => {
+    const mediaTarget: PublishingTargetLease = {
+      ...target,
+      media: [
+        {
+          mediaAssetId: "4514d9d2-eb90-4fa8-b158-c180a9621d63",
+          storageKey: "workspaces/w/media/a/original",
+          mimeType: "image/jpeg",
+          sha256: "a".repeat(64),
+          sizeBytes: 1_024,
+          width: 1080,
+          height: 1080,
+          durationSeconds: null,
+        },
+      ],
+    };
+    const repository = createRepository([mediaTarget]);
+    const base = new MockPlatformAdapter();
+    const adapter: PlatformAdapter = {
+      metadata: base.metadata,
+      capabilities: base.capabilities,
+      getCapabilities: (callContext) => base.getCapabilities(callContext),
+      publishing: {
+        ...base.publishing,
+        mediaUrlTtlSeconds: 3_600,
+      },
+    };
+    const signer = {
+      createDownloadUrl: vi.fn().mockResolvedValue({
+        url: "https://storage.example.test/signed-media",
+        expiresAt: new Date("2026-08-18T13:00:00.000Z"),
+      }),
+    };
+    const processor = createProcessor(
+      repository,
+      new Map([["mock", adapter]]),
+      signer,
+    );
+
+    await processor.processDue(new AbortController().signal);
+
+    expect(signer.createDownloadUrl).toHaveBeenCalledWith(
+      "workspaces/w/media/a/original",
+      3_600,
+    );
+  });
+
   it("does not claim work after shutdown is requested", async () => {
     const repository = createRepository();
     const processor = createProcessor(repository, new Map());

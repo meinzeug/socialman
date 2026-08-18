@@ -101,6 +101,14 @@ only a linked `instagram_business_account`; personal/unlinked accounts are never
 silently treated as supported. Facebook capabilities additionally require the Page task
 returned by `/me/accounts`, not only a nominal OAuth permission.
 
+The deployed Meta adapter currently exposes only operations it executes: Facebook Page
+text/image publishing and Instagram JPEG/Reel/video-Story publishing. Instagram uses
+the official create-container → status → publish sequence. Provider-pulled media URLs
+expire after one hour. Non-idempotent Graph writes are checkpointed before dispatch;
+after a lost response they are never issued again automatically. Facebook video/Reels
+and all Meta community/insight/webhook capabilities stay unavailable in account
+capability snapshots until their adapter methods ship.
+
 ## Error contract
 
 Adapters throw a typed `PlatformError` containing category, retryability, optional

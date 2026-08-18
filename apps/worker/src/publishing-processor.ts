@@ -218,7 +218,10 @@ export class PublishingProcessor {
     parentSignal.addEventListener("abort", abortFromParent, { once: true });
     let result: PublishResult;
     try {
-      const media = await this.resolveMedia(target);
+      const media = await this.resolveMedia(
+        target,
+        adapter.publishing.mediaUrlTtlSeconds ?? 15 * 60,
+      );
       const providerOperationState =
         await this.readProviderOperationState(target);
       const context = {
@@ -244,7 +247,10 @@ export class PublishingProcessor {
         title: target.title,
         text: target.text,
         media,
-        thumbnail: await this.resolveThumbnail(target),
+        thumbnail: await this.resolveThumbnail(
+          target,
+          adapter.publishing.mediaUrlTtlSeconds ?? 15 * 60,
+        ),
         platformFields: target.platformFields,
       };
       const quotaRequirements =
@@ -304,6 +310,7 @@ export class PublishingProcessor {
 
   private async resolveMedia(
     target: PublishingTargetLease,
+    expiresInSeconds: number,
   ): Promise<readonly PublishMedia[]> {
     if (target.media.length === 0) return [];
     if (this.options.mediaUrlSigner === undefined) {
@@ -316,7 +323,7 @@ export class PublishingProcessor {
       target.media.map(async (media) => {
         const signed = await this.options.mediaUrlSigner?.createDownloadUrl(
           media.storageKey,
-          15 * 60,
+          expiresInSeconds,
         );
         if (signed === undefined) {
           throw new DomainError(
@@ -340,12 +347,16 @@ export class PublishingProcessor {
 
   private async resolveThumbnail(
     target: PublishingTargetLease,
+    expiresInSeconds: number,
   ): Promise<PublishMedia | null> {
     if (target.thumbnail === null) return null;
-    const [thumbnail] = await this.resolveMedia({
-      ...target,
-      media: [target.thumbnail],
-    });
+    const [thumbnail] = await this.resolveMedia(
+      {
+        ...target,
+        media: [target.thumbnail],
+      },
+      expiresInSeconds,
+    );
     return thumbnail ?? null;
   }
 

@@ -8,5 +8,9 @@
   },
   "exclude": ["src/**/*.test.ts"],
   "include": ["src/**/*.ts"],
-  "references": [{ "path": "../oauth-core" }, { "path": "../platform-core" }]
+  "references": [
+    { "path": "../oauth-core" },
+    { "path": "../platform-core" },
+    { "path": "../shared" }
+  ]
 }

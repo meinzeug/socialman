@@ -83,8 +83,9 @@ validated daily reports with definition-versioned raw observations, safe aggrega
 metadata, leased refresh and a configurable local request ceiling. YouTube custom
 thumbnails are retry-safe and fixture-tested. YouTube live-account validation plus Meta
 App Review/live-account validation remain release gates. Meta Page/Instagram account
-discovery is fixture-tested; publishing, webhook and community operations remain under
-implementation. A passing
+discovery plus Facebook text/image and Instagram JPEG/Reel/video-Story publishing are
+fixture-tested; Facebook video, webhooks, insights and community operations remain
+under implementation. A passing
 mock or HTTP fixture does **not** imply that a real
 platform integration has been approved or
 credential-tested. Live integration status and prerequisites are tracked in

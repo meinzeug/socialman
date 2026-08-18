@@ -71,6 +71,14 @@ API accept only separately inspected JPEG/PNG assets up to the official 2 MB lim
 the provider's channel-eligibility decision remains authoritative. Both upload costs
 are reserved before the first mutation.
 
+Meta's pull-based media APIs receive adapter-requested one-hour signed object URLs;
+other adapters retain the 15-minute default. Instagram stores the returned media
+container before polling it and checkpoints a `PUBLISHING` phase before
+`media_publish`. Facebook Page writes likewise checkpoint before the request. Because
+these Graph mutations expose no Social MAN idempotency key, a transport-ambiguous call
+is not replayed: it remains a bounded reconciliation/manual-review case. This trades
+automatic liveness for protection against duplicate public posts.
+
 ## Retry classification
 
 | Category | Default |

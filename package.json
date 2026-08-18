@@ -24,6 +24,7 @@
     "db:validate": "npm run db:validate --workspace @social-man/database",
     "format": "prettier --write \"**/*.{ts,tsx,json,yml,yaml,css}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,json,yml,yaml,css}\"",
+    "prelint": "npm run build:server",
     "lint": "eslint .",
     "pretest": "npm run build:server",
     "test": "vitest run",

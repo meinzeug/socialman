@@ -1,0 +1,268 @@
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  ids,
+  type AccountId,
+  type PublishingTargetId,
+  type WorkspaceId,
+} from "@social-man/shared";
+import {
+  inspectAdapterContract,
+  type PlatformCallContext,
+  type PublishRequest,
+} from "@social-man/platform-core";
+
+import { MetaPlatformAdapter } from "./meta-platform-adapter.js";
+
+const workspaceId: WorkspaceId = ids.workspace(
+  "80e33247-6d86-443f-b8c5-06358af9700f",
+);
+const accountId: AccountId = ids.account(
+  "9b7039c2-93c2-4980-bae5-0c65f803498e",
+);
+const targetId: PublishingTargetId = ids.publishingTarget(
+  "f7229de1-e2b7-44e9-b80c-970c12bd2544",
+);
+
+function context(
+  providerOperationState?: Readonly<Record<string, unknown>>,
+  checkpointProviderOperation = vi.fn().mockResolvedValue(undefined),
+): PlatformCallContext {
+  return {
+    workspaceId,
+    accountId,
+    requestId: "request-1",
+    correlationId: "correlation-1",
+    deadline: new Date("2026-08-18T13:00:00.000Z"),
+    signal: new AbortController().signal,
+    idempotencyKey: "target-1",
+    ...(providerOperationState === undefined ? {} : { providerOperationState }),
+    checkpointProviderOperation,
+  };
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+function credentials(providerAccountId: string) {
+  return {
+    getCredential: vi.fn().mockResolvedValue({
+      accessToken: "page-access-token",
+      providerAccountId,
+    }),
+  };
+}
+
+const textRequest: PublishRequest = {
+  targetId,
+  kind: "TEXT",
+  title: null,
+  text: "A Facebook Page post",
+  media: [],
+  thumbnail: null,
+  platformFields: {},
+};
+const reelRequest: PublishRequest = {
+  targetId,
+  kind: "SHORT",
+  title: "A Reel",
+  text: "A Reel caption",
+  media: [
+    {
+      mediaAssetId: "video-asset",
+      downloadUrl: "https://storage.example.test/signed-reel",
+      mimeType: "video/mp4",
+      sha256: "a".repeat(64),
+      sizeBytes: 1_024,
+      width: 1080,
+      height: 1920,
+      durationSeconds: 30,
+    },
+  ],
+  thumbnail: null,
+  platformFields: {},
+};
+
+describe("MetaPlatformAdapter publishing", () => {
+  it("reports only the operations exposed by each deployed adapter", () => {
+    for (const platform of ["facebook", "instagram"] as const) {
+      const adapter = new MetaPlatformAdapter({
+        platform,
+        credentials: credentials(`${platform}-account`),
+      });
+      expect(inspectAdapterContract(adapter)).toEqual([]);
+      expect(adapter.publishing.mediaUrlTtlSeconds).toBe(3_600);
+      expect(adapter.metadata.apiVersion).toBe("v26.0");
+    }
+  });
+
+  it("checkpoints Facebook before a non-idempotent Page mutation", async () => {
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(json({ id: "page-1_123" }));
+    const checkpoint = vi.fn().mockResolvedValue(undefined);
+    const adapter = new MetaPlatformAdapter({
+      platform: "facebook",
+      credentials: credentials("page-1"),
+      fetch: request,
+      now: () => new Date("2026-08-18T12:00:00.000Z"),
+    });
+
+    const result = await adapter.publishing.publish(
+      context(undefined, checkpoint),
+      textRequest,
+    );
+
+    expect(result).toMatchObject({
+      status: "PUBLISHED",
+      platformPostId: "page-1_123",
+    });
+    expect(checkpoint).toHaveBeenCalledWith({
+      kind: "meta-facebook-publish-v1",
+      phase: "PUBLISHING",
+      startedAt: "2026-08-18T12:00:00.000Z",
+    });
+    expect(checkpoint.mock.invocationCallOrder[0]).toBeLessThan(
+      request.mock.invocationCallOrder[0] ?? Number.MAX_SAFE_INTEGER,
+    );
+    const body = request.mock.calls[0]?.[1]?.body;
+    expect(body).toBeInstanceOf(URLSearchParams);
+    expect(body instanceof URLSearchParams ? body.get("message") : null).toBe(
+      "A Facebook Page post",
+    );
+  });
+
+  it("never repeats an ambiguous Facebook mutation", async () => {
+    const request = vi.fn<typeof fetch>();
+    const adapter = new MetaPlatformAdapter({
+      platform: "facebook",
+      credentials: credentials("page-1"),
+      fetch: request,
+    });
+
+    await expect(
+      adapter.publishing.publish(
+        context({
+          kind: "meta-facebook-publish-v1",
+          phase: "PUBLISHING",
+          startedAt: "2026-08-18T12:00:00Z",
+        }),
+        textRequest,
+      ),
+    ).rejects.toMatchObject({
+      category: "OUTCOME_UNKNOWN",
+      retryable: false,
+    });
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("creates and polls an Instagram container before publication", async () => {
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(json({ id: "container-1" }))
+      .mockResolvedValueOnce(
+        json({ id: "container-1", status_code: "IN_PROGRESS" }),
+      );
+    const checkpoint = vi.fn().mockResolvedValue(undefined);
+    const adapter = new MetaPlatformAdapter({
+      platform: "instagram",
+      credentials: credentials("ig-1"),
+      fetch: request,
+      now: () => new Date("2026-08-18T12:00:00.000Z"),
+    });
+
+    const result = await adapter.publishing.publish(
+      context(undefined, checkpoint),
+      reelRequest,
+    );
+
+    expect(result).toMatchObject({
+      status: "PROCESSING",
+      raw: { containerId: "container-1", status: "IN_PROGRESS" },
+    });
+    expect(checkpoint).toHaveBeenCalledWith({
+      kind: "meta-instagram-publish-v1",
+      phase: "CONTAINER",
+      containerId: "container-1",
+      createdAt: "2026-08-18T12:00:00.000Z",
+    });
+    const body = request.mock.calls[0]?.[1]?.body;
+    expect(body).toBeInstanceOf(URLSearchParams);
+    expect(
+      body instanceof URLSearchParams ? body.get("media_type") : null,
+    ).toBe("REELS");
+  });
+
+  it("publishes a finished Instagram container after a second checkpoint", async () => {
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        json({ id: "container-1", status_code: "FINISHED" }),
+      )
+      .mockResolvedValueOnce(json({ id: "ig-media-1" }));
+    const checkpoint = vi.fn().mockResolvedValue(undefined);
+    const adapter = new MetaPlatformAdapter({
+      platform: "instagram",
+      credentials: credentials("ig-1"),
+      fetch: request,
+      now: () => new Date("2026-08-18T12:00:30.000Z"),
+    });
+
+    const result = await adapter.publishing.publish(
+      context(
+        {
+          kind: "meta-instagram-publish-v1",
+          phase: "CONTAINER",
+          containerId: "container-1",
+          createdAt: "2026-08-18T12:00:00Z",
+        },
+        checkpoint,
+      ),
+      reelRequest,
+    );
+
+    expect(result).toMatchObject({
+      status: "PUBLISHED",
+      platformPostId: "ig-media-1",
+      raw: { containerId: "container-1" },
+    });
+    expect(checkpoint).toHaveBeenCalledWith({
+      kind: "meta-instagram-publish-v1",
+      phase: "PUBLISHING",
+      containerId: "container-1",
+      startedAt: "2026-08-18T12:00:30.000Z",
+    });
+    expect(checkpoint.mock.invocationCallOrder[0]).toBeLessThan(
+      request.mock.invocationCallOrder[1] ?? Number.MAX_SAFE_INTEGER,
+    );
+  });
+
+  it("never repeats an ambiguous Instagram media_publish mutation", async () => {
+    const request = vi.fn<typeof fetch>();
+    const adapter = new MetaPlatformAdapter({
+      platform: "instagram",
+      credentials: credentials("ig-1"),
+      fetch: request,
+    });
+
+    await expect(
+      adapter.publishing.publish(
+        context({
+          kind: "meta-instagram-publish-v1",
+          phase: "PUBLISHING",
+          containerId: "container-1",
+          startedAt: "2026-08-18T12:00:00Z",
+        }),
+        reelRequest,
+      ),
+    ).rejects.toMatchObject({
+      category: "OUTCOME_UNKNOWN",
+      retryable: false,
+    });
+    expect(request).not.toHaveBeenCalled();
+  });
+});

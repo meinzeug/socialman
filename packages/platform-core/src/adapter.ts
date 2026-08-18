@@ -44,6 +44,8 @@ export interface AccountConnectionOperations {
 }
 
 export interface PublishingOperations {
+  /** Signed pull URLs must remain valid long enough for the provider to ingest media. */
+  readonly mediaUrlTtlSeconds?: number;
   getQuotaRequirements?(
     context: PlatformCallContext,
     request: PublishRequest,

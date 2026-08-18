@@ -15,7 +15,10 @@ import {
 } from "@social-man/oauth-core";
 import type { PlatformAdapter } from "@social-man/platform-core";
 import { MockPlatformAdapter } from "@social-man/platform-mock";
-import { MetaOAuthProvider } from "@social-man/platform-meta";
+import {
+  MetaOAuthProvider,
+  MetaPlatformAdapter,
+} from "@social-man/platform-meta";
 import {
   YouTubeOAuthProvider,
   YouTubePlatformAdapter,
@@ -157,6 +160,26 @@ if (
       dailyAnalyticsSafetyLimit: config.YOUTUBE_ANALYTICS_DAILY_SAFETY_LIMIT,
     }),
   );
+}
+if (
+  config.ENABLE_META &&
+  config.META_APP_ID !== undefined &&
+  config.META_APP_SECRET !== undefined &&
+  config.META_LOGIN_CONFIGURATION_ID !== undefined
+) {
+  for (const platform of ["facebook", "instagram"] as const) {
+    adapters.set(
+      platform,
+      new MetaPlatformAdapter({
+        platform,
+        graphVersion: config.META_GRAPH_VERSION,
+        credentials: new PostgresPlatformCredentialProvider(
+          database,
+          credentialVault,
+        ),
+      }),
+    );
+  }
 }
 const oauthRefreshProcessor = new OAuthRefreshProcessor({
   repository: new PostgresOAuthRefreshRepository(database),

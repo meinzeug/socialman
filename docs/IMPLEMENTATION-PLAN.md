@@ -383,6 +383,14 @@ Verification, real account evidence and expiry/reauthorization exercises remain 
 
 ### TASK 7.2 — Meta publishing, webhooks, moderation and insights
 
+**Status:** The v26.0 adapter now publishes Facebook Page text/image posts and
+Instagram Professional JPEG/Reel/video-Story content. Instagram container state is
+checkpointed and polled; Facebook mutations and Instagram `media_publish` are
+checkpointed before their non-idempotent request and never blindly repeated after an
+ambiguous outcome. Meta receives one-hour signed pull URLs without storage credentials.
+Facebook video/Reels, comments, webhooks, insights, dynamic usage-header projection and
+live reviewed-account validation remain open.
+
 - **Goal:** deliver official image/video/Reel publishing and unified comments.
 - **Files:** Meta operation modules, webhook fixtures, analytics mapping.
 - **Dependencies:** Task 7.1 and required Advanced Access.
