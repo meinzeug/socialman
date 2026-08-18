@@ -112,7 +112,14 @@ their adapter methods ship. Meta webhooks verify the exact raw body with
 through the isolated ingress process. Comment fallback polling traverses
 posts/media, top-level comments and reply edges with a bounded opaque cursor. Reply,
 hide/unhide and delete are separate Graph mutations and ambiguous writes are not
-replayed.
+replayed. Instagram account Insights currently ingest only the documented daily
+`views`, `reach` and `profile_views` series; empty provider data remains empty, and
+non-additive reach is definition-tagged rather than summed as views. Facebook Page and
+Instagram media Insights stay capability-disabled until their v26 metric catalogs have
+fixture and approved-account evidence. Valid Meta app, Page and business-use-case usage
+headers become percentage-based account rate-limit projections; access tokens and
+provider business IDs are never stored in those snapshots. Absent or malformed optional
+headers do not invent a fixed quota or fail otherwise successful provider work.
 
 ## Error contract
 

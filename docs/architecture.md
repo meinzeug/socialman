@@ -91,6 +91,12 @@ providers are optional/degraded dependencies. `/ready` checks only required loca
 dependencies. Platform circuit breakers, rate states and token problems are reported in
 account health and notifications, not global readiness.
 
+Meta app, Page and business-use-case headers are dynamic pressure signals, not fixed
+quotas. The adapter validates and retains them only by an in-memory access-token digest;
+workers persist a separate workspace/account projection with a 100-percent ceiling and
+without provider business IDs. A missing header remains unknown, and telemetry
+persistence is best-effort so it can never trigger a duplicate provider mutation.
+
 ## Versioning
 
 - REST begins under `/api/v1`; compatible fields are additive.

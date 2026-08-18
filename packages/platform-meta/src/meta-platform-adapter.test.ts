@@ -365,6 +365,205 @@ describe("MetaPlatformAdapter webhooks", () => {
   });
 });
 
+describe("MetaPlatformAdapter analytics", () => {
+  it("normalizes bounded Instagram daily account insights without equating reach and views", async () => {
+    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      json({
+        data: [
+          {
+            id: "ig-1/insights/views/day",
+            name: "views",
+            period: "day",
+            values: [{ value: 42, end_time: "2026-08-17T00:00:00+0000" }],
+          },
+          {
+            id: "ig-1/insights/reach/day",
+            name: "reach",
+            period: "day",
+            values: [{ value: 31, end_time: "2026-08-17T00:00:00+0000" }],
+          },
+        ],
+      }),
+    );
+    const adapter = new MetaPlatformAdapter({
+      platform: "instagram",
+      appSecret,
+      credentials: credentials("ig-1"),
+      fetch: request,
+    });
+
+    const report = await adapter.analytics.query(context(), {
+      subjectType: "ACCOUNT",
+      startAt: "2026-08-01T00:00:00.000Z",
+      endAt: "2026-08-16T00:00:00.000Z",
+      metrics: ["views", "reach"],
+    });
+
+    expect(report).toEqual([
+      expect.objectContaining({
+        providerMetric: "views",
+        normalizedName: "VIEWS",
+        value: 42,
+        aggregationSafe: true,
+        windowStart: "2026-08-16T00:00:00.000Z",
+        windowEnd: "2026-08-17T00:00:00.000Z",
+      }),
+      expect.objectContaining({
+        providerMetric: "reach",
+        normalizedName: "REACH",
+        value: 31,
+        aggregationSafe: false,
+      }),
+    ]);
+    const url = request.mock.calls[0]?.[0];
+    expect(url).toBeInstanceOf(URL);
+    expect(url instanceof URL ? url.pathname : "").toBe("/v26.0/ig-1/insights");
+    expect(url instanceof URL ? url.searchParams.get("metric") : null).toBe(
+      "views,reach",
+    );
+    expect(url instanceof URL ? url.searchParams.get("period") : null).toBe(
+      "day",
+    );
+  });
+
+  it("preserves unavailable Instagram insight data as an empty report", async () => {
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(json({ data: [] }));
+    const adapter = new MetaPlatformAdapter({
+      platform: "instagram",
+      appSecret,
+      credentials: credentials("ig-1"),
+      fetch: request,
+    });
+
+    await expect(
+      adapter.analytics.query(context(), {
+        subjectType: "ACCOUNT",
+        startAt: "2026-08-01T00:00:00.000Z",
+        endAt: "2026-08-16T00:00:00.000Z",
+        metrics: ["profile_views"],
+      }),
+    ).resolves.toEqual([]);
+  });
+
+  it("rejects unverified metrics and unsupported Facebook reports before I/O", async () => {
+    const request = vi.fn<typeof fetch>();
+    const instagram = new MetaPlatformAdapter({
+      platform: "instagram",
+      appSecret,
+      credentials: credentials("ig-1"),
+      fetch: request,
+    });
+    const facebook = new MetaPlatformAdapter({
+      platform: "facebook",
+      appSecret,
+      credentials: credentials("page-1"),
+      fetch: request,
+    });
+    const query = {
+      subjectType: "ACCOUNT" as const,
+      startAt: "2026-08-01T00:00:00.000Z",
+      endAt: "2026-08-16T00:00:00.000Z",
+      metrics: ["impressions"],
+    };
+
+    await expect(
+      instagram.analytics.query(context(), query),
+    ).rejects.toMatchObject({ category: "VALIDATION_ERROR" });
+    await expect(
+      facebook.analytics.query(context(), { ...query, metrics: ["views"] }),
+    ).rejects.toMatchObject({ category: "VALIDATION_ERROR" });
+    expect(request).not.toHaveBeenCalled();
+  });
+});
+
+describe("MetaPlatformAdapter rate-limit telemetry", () => {
+  it("projects app and Page usage percentages without storing access tokens", async () => {
+    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(JSON.stringify({ data: [] }), {
+        headers: {
+          "content-type": "application/json",
+          "x-app-usage": JSON.stringify({
+            call_count: 28,
+            total_cputime: 25,
+            total_time: 24.2,
+          }),
+          "x-page-usage": JSON.stringify({ call_count: 92 }),
+          "x-business-use-case-usage": JSON.stringify({
+            "business-id-must-not-be-stored": [
+              { type: "pages", call_count: 67 },
+            ],
+          }),
+        },
+      }),
+    );
+    const adapter = new MetaPlatformAdapter({
+      platform: "facebook",
+      appSecret,
+      credentials: credentials("page-1"),
+      fetch: request,
+      now: () => new Date("2026-08-18T12:00:00.000Z"),
+    });
+
+    await adapter.comments.list(context(), {
+      limit: 25,
+      platformPostId: "post-1",
+    });
+    const statuses = await adapter.rateLimits.getStatus(context());
+
+    expect(statuses).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          bucketKey: "meta:app:call_count",
+          limit: 100,
+          remaining: 72,
+          source: "HEADER",
+        }),
+        expect.objectContaining({
+          bucketKey: "meta:page:call_count",
+          limit: 100,
+          remaining: 8,
+          resetAt: null,
+        }),
+        expect.objectContaining({
+          bucketKey: "meta:business:pages:call_count",
+          remaining: 33,
+        }),
+      ]),
+    );
+    expect(JSON.stringify(statuses)).not.toContain("page-access-token");
+    expect(JSON.stringify(statuses)).not.toContain(
+      "business-id-must-not-be-stored",
+    );
+  });
+
+  it("ignores malformed optional usage headers without failing provider work", async () => {
+    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(JSON.stringify({ data: [] }), {
+        headers: {
+          "content-type": "application/json",
+          "x-app-usage": "not-json",
+        },
+      }),
+    );
+    const adapter = new MetaPlatformAdapter({
+      platform: "instagram",
+      appSecret,
+      credentials: credentials("ig-1"),
+      fetch: request,
+    });
+
+    await expect(
+      adapter.comments.list(context(), {
+        limit: 25,
+        platformPostId: "post-1",
+      }),
+    ).resolves.toMatchObject({ items: [] });
+    await expect(adapter.rateLimits.getStatus(context())).resolves.toEqual([]);
+  });
+});
+
 describe("MetaPlatformAdapter comments", () => {
   it("walks Facebook posts, comments and replies with an opaque cursor", async () => {
     const request = vi

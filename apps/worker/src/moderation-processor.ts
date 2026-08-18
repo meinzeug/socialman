@@ -5,7 +5,10 @@ import type {
 import { decideRetry } from "@social-man/queue";
 import { DomainError, ids, type ErrorCategory } from "@social-man/shared";
 
-import type { RateLimitManager } from "./rate-limit-manager.js";
+import {
+  bestEffortObserveRateLimits,
+  type RateLimitManager,
+} from "./rate-limit-manager.js";
 
 export interface ModerationLease {
   readonly id: string;
@@ -252,12 +255,40 @@ export class ModerationProcessor {
           lease.action,
         );
       }
+      await bestEffortObserveRateLimits(
+        this.options.rateLimitManager,
+        adapter,
+        context,
+        {
+          workspaceId: lease.workspaceId,
+          socialAccountId: lease.socialAccountId,
+          platform: lease.platform,
+        },
+      );
       const applied = await this.options.repository.completeAction(
         lease,
         result,
       );
       return { applied, outcome: "completed" };
     } catch (error) {
+      await bestEffortObserveRateLimits(
+        this.options.rateLimitManager,
+        adapter,
+        {
+          workspaceId: ids.workspace(lease.workspaceId),
+          accountId: ids.account(lease.socialAccountId),
+          requestId: `moderation:${lease.id}:${String(lease.attemptNumber)}`,
+          correlationId: lease.id,
+          deadline: new Date(this.now().getTime() + this.options.callTimeoutMs),
+          signal: controller.signal,
+          idempotencyKey: lease.idempotencyKey,
+        },
+        {
+          workspaceId: lease.workspaceId,
+          socialAccountId: lease.socialAccountId,
+          platform: lease.platform,
+        },
+      );
       const failure = failureDetails(error);
       const decision = decideRetry({
         category: failure.category,

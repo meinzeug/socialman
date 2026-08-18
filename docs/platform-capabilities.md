@@ -103,7 +103,7 @@ each, with daily reset at midnight Pacific Time.
 | Delete | ✅ | comment delete endpoint | `instagram_business_manage_comments` | Only where connected account is authorized to moderate; audit as irreversible unless provider behavior proves otherwise. |
 | Hide/unhide | ✅ | comment hide endpoint | `instagram_business_manage_comments` | Moderatable comments only; separate from disabling comments on a media object. |
 | Likes | 🟨 read counts | comment/media fields and Insights | basic/comment or insights scope by field | Counts may be available; no general comment like/unlike operation in the intended API surface. |
-| Analytics | ✅ | Account/Media Insights | `instagram_business_manage_insights` plus basic | Owned professional accounts/media; follower threshold, media age, metric/time range and ads exclusions apply. Empty data is not zero. |
+| Analytics | ✅ account implemented; media pending | Account/Media Insights | `instagram_manage_insights` + `instagram_basic` for the implemented Facebook Login flow; `instagram_business_manage_insights` + basic for Instagram Login | Deployed adapter ingests definition-versioned daily account `views`, `reach` and `profile_views`; media metrics remain capability-disabled. Owned professional accounts/media; follower threshold, media age, metric/time range and ads exclusions apply. Empty data is not zero. |
 | Webhooks | ✅ | Instagram Webhooks (`comments`, `live_comments`, etc.) | app subscription plus granted product permissions | Verify signature, subscribe correct account/app and deduplicate delivery. |
 
 ### Facebook Pages

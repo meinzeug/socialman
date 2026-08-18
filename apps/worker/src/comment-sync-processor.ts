@@ -5,7 +5,10 @@ import type {
 import { decideRetry } from "@social-man/queue";
 import { DomainError, ids, type ErrorCategory } from "@social-man/shared";
 
-import type { RateLimitManager } from "./rate-limit-manager.js";
+import {
+  bestEffortObserveRateLimits,
+  type RateLimitManager,
+} from "./rate-limit-manager.js";
 
 export interface CommentSyncLease {
   readonly id: string;
@@ -204,6 +207,16 @@ export class CommentSyncProcessor {
         }
       }
       const page = await adapter.comments.list(context, request);
+      await bestEffortObserveRateLimits(
+        this.options.rateLimitManager,
+        adapter,
+        context,
+        {
+          workspaceId: lease.workspaceId,
+          socialAccountId: lease.socialAccountId,
+          platform: lease.platform,
+        },
+      );
       const completedCycle = page.nextCursor === null;
       const applied = await this.options.repository.completePage(
         lease,
@@ -218,6 +231,23 @@ export class CommentSyncProcessor {
         completedCycle,
       };
     } catch (error) {
+      await bestEffortObserveRateLimits(
+        this.options.rateLimitManager,
+        adapter,
+        {
+          workspaceId: ids.workspace(lease.workspaceId),
+          accountId: ids.account(lease.socialAccountId),
+          requestId: `comment-sync:${lease.id}:${String(lease.stateVersion)}`,
+          correlationId: lease.id,
+          deadline: new Date(this.now().getTime() + this.options.callTimeoutMs),
+          signal: controller.signal,
+        },
+        {
+          workspaceId: lease.workspaceId,
+          socialAccountId: lease.socialAccountId,
+          platform: lease.platform,
+        },
+      );
       const details = failure(error);
       const decision = decideRetry({
         category: details.category,

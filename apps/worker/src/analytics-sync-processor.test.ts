@@ -36,6 +36,8 @@ function processor(
   rateLimitManager: RateLimitManager = {
     reserve: () => Promise.resolve({ allowed: true }),
   },
+  metricsByPlatform?: Readonly<Record<string, readonly string[]>>,
+  lookbackDaysByPlatform?: Readonly<Record<string, number>>,
 ): AnalyticsSyncProcessor {
   return new AnalyticsSyncProcessor({
     repository: repo,
@@ -48,6 +50,8 @@ function processor(
     syncIntervalMs: 21_600_000,
     lookbackDays: 30,
     metrics: ["views"],
+    ...(metricsByPlatform === undefined ? {} : { metricsByPlatform }),
+    ...(lookbackDaysByPlatform === undefined ? {} : { lookbackDaysByPlatform }),
     now: () => new Date("2026-08-18T12:00:00.000Z"),
     random: () => 0.5,
   });
@@ -132,5 +136,35 @@ describe("AnalyticsSyncProcessor", () => {
     expect(result.rateLimited).toBe(1);
     expect(repo.deferForRateLimit).toHaveBeenCalledWith(lease, resetAt);
     expect(query).not.toHaveBeenCalled();
+  });
+
+  it("uses the adapter-specific metric vocabulary", async () => {
+    const repo = repository();
+    const mock = new MockPlatformAdapter();
+    const query = vi.fn(mock.analytics.query);
+    const adapter: PlatformAdapter = {
+      metadata: mock.metadata,
+      capabilities: mock.capabilities,
+      getCapabilities: (context) => mock.getCapabilities(context),
+      analytics: { query },
+    };
+
+    await processor(
+      adapter,
+      repo,
+      undefined,
+      {
+        mock: ["reach", "profile_views"],
+      },
+      { mock: 7 },
+    ).processDue(new AbortController().signal);
+
+    expect(query).toHaveBeenCalledWith(
+      expect.any(Object),
+      expect.objectContaining({
+        metrics: ["reach", "profile_views"],
+        startAt: "2026-08-11T00:00:00.000Z",
+      }),
+    );
   });
 });

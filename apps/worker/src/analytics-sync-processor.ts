@@ -5,7 +5,10 @@ import type {
 import { decideRetry } from "@social-man/queue";
 import { DomainError, ids, type ErrorCategory } from "@social-man/shared";
 
-import type { RateLimitManager } from "./rate-limit-manager.js";
+import {
+  bestEffortObserveRateLimits,
+  type RateLimitManager,
+} from "./rate-limit-manager.js";
 
 export interface AnalyticsSyncLease {
   readonly id: string;
@@ -62,7 +65,9 @@ export interface AnalyticsSyncProcessorOptions {
   readonly callTimeoutMs: number;
   readonly syncIntervalMs: number;
   readonly lookbackDays: number;
+  readonly lookbackDaysByPlatform?: Readonly<Record<string, number>>;
   readonly metrics: readonly string[];
+  readonly metricsByPlatform?: Readonly<Record<string, readonly string[]>>;
   readonly now?: () => Date;
   readonly random?: () => number;
 }
@@ -100,6 +105,16 @@ export class AnalyticsSyncProcessor {
       options.metrics.length < 1
     ) {
       throw new Error("Analytics sync configuration is invalid");
+    }
+    if (
+      Object.values(options.metricsByPlatform ?? {}).some(
+        (metrics) => metrics.length < 1,
+      ) ||
+      Object.values(options.lookbackDaysByPlatform ?? {}).some(
+        (days) => !Number.isInteger(days) || days < 1 || days > 366,
+      )
+    ) {
+      throw new Error("Platform analytics configuration is invalid");
     }
     this.now = options.now ?? (() => new Date());
     this.random = options.random ?? Math.random;
@@ -175,9 +190,10 @@ export class AnalyticsSyncProcessor {
         observedAt.getUTCDate(),
       );
       const end = new Date(currentDay - 86_400_000);
-      const start = new Date(
-        end.getTime() - (this.options.lookbackDays - 1) * 86_400_000,
-      );
+      const lookbackDays =
+        this.options.lookbackDaysByPlatform?.[lease.platform] ??
+        this.options.lookbackDays;
+      const start = new Date(end.getTime() - (lookbackDays - 1) * 86_400_000);
       const context = {
         workspaceId: ids.workspace(lease.workspaceId),
         accountId: ids.account(lease.socialAccountId),
@@ -190,7 +206,9 @@ export class AnalyticsSyncProcessor {
         subjectType: "ACCOUNT" as const,
         startAt: start.toISOString(),
         endAt: end.toISOString(),
-        metrics: this.options.metrics,
+        metrics:
+          this.options.metricsByPlatform?.[lease.platform] ??
+          this.options.metrics,
       };
       const requirements =
         adapter.analytics.getQuotaRequirements?.(context, query) ?? [];
@@ -213,6 +231,16 @@ export class AnalyticsSyncProcessor {
         }
       }
       const metrics = await adapter.analytics.query(context, query);
+      await bestEffortObserveRateLimits(
+        this.options.rateLimitManager,
+        adapter,
+        context,
+        {
+          workspaceId: lease.workspaceId,
+          socialAccountId: lease.socialAccountId,
+          platform: lease.platform,
+        },
+      );
       const applied = await this.options.repository.complete(
         lease,
         metrics,
@@ -224,6 +252,23 @@ export class AnalyticsSyncProcessor {
         observations: metrics.length,
       };
     } catch (error) {
+      await bestEffortObserveRateLimits(
+        this.options.rateLimitManager,
+        adapter,
+        {
+          workspaceId: ids.workspace(lease.workspaceId),
+          accountId: ids.account(lease.socialAccountId),
+          requestId: `analytics-sync:${lease.id}:${String(lease.stateVersion)}`,
+          correlationId: lease.id,
+          deadline: new Date(this.now().getTime() + this.options.callTimeoutMs),
+          signal: controller.signal,
+        },
+        {
+          workspaceId: lease.workspaceId,
+          socialAccountId: lease.socialAccountId,
+          platform: lease.platform,
+        },
+      );
       const details = errorDetails(error);
       const decision = decideRetry({
         category: details.category,

@@ -2,7 +2,12 @@ import { createHash, randomUUID } from "node:crypto";
 
 import type { Pool, PoolClient, QueryResultRow } from "pg";
 
-import type { ProviderQuotaRequirement } from "@social-man/platform-core";
+import type {
+  PlatformAdapter,
+  PlatformCallContext,
+  ProviderQuotaRequirement,
+  RateLimitStatus,
+} from "@social-man/platform-core";
 import { DomainError } from "@social-man/shared";
 
 export interface QuotaReservationInput {
@@ -27,6 +32,29 @@ export type QuotaReservationResult =
 
 export interface RateLimitManager {
   reserve(input: QuotaReservationInput): Promise<QuotaReservationResult>;
+  observe?(input: RateLimitObservationInput): Promise<void>;
+}
+
+export interface RateLimitObservationInput {
+  readonly workspaceId: string;
+  readonly socialAccountId: string;
+  readonly platform: string;
+  readonly statuses: readonly RateLimitStatus[];
+}
+
+export async function bestEffortObserveRateLimits(
+  manager: RateLimitManager,
+  adapter: PlatformAdapter,
+  context: PlatformCallContext,
+  input: Omit<RateLimitObservationInput, "statuses">,
+): Promise<void> {
+  if (manager.observe === undefined || adapter.rateLimits === undefined) return;
+  try {
+    const statuses = await adapter.rateLimits.getStatus(context);
+    if (statuses.length > 0) await manager.observe({ ...input, statuses });
+  } catch {
+    // Usage telemetry must never turn a successful provider mutation into a retry.
+  }
 }
 
 interface BucketRow extends QueryResultRow {
@@ -272,6 +300,71 @@ export class PostgresRateLimitManager implements RateLimitManager {
       });
     } finally {
       client.release();
+    }
+  }
+
+  public async observe(input: RateLimitObservationInput): Promise<void> {
+    if (
+      !/^[a-z0-9-]{1,40}$/u.test(input.platform) ||
+      input.statuses.length > 50
+    ) {
+      throw new DomainError(
+        "VALIDATION_ERROR",
+        "Provider rate-limit observation is invalid",
+      );
+    }
+    for (const status of input.statuses) {
+      const observedAt = new Date(status.observedAt);
+      const resetAt = status.resetAt === null ? null : new Date(status.resetAt);
+      if (
+        !/^[a-zA-Z0-9._:-]{1,100}$/u.test(status.bucketKey) ||
+        !Number.isFinite(observedAt.getTime()) ||
+        (resetAt !== null && !Number.isFinite(resetAt.getTime())) ||
+        (status.limit !== null &&
+          (!Number.isSafeInteger(status.limit) || status.limit < 0)) ||
+        (status.remaining !== null &&
+          (!Number.isSafeInteger(status.remaining) || status.remaining < 0)) ||
+        !new Set(["HEADER", "BODY", "CONFIG", "UNKNOWN"]).has(status.source) ||
+        (status.limit !== null &&
+          status.remaining !== null &&
+          status.remaining > status.limit)
+      ) {
+        throw new DomainError(
+          "VALIDATION_ERROR",
+          "Provider rate-limit observation is invalid",
+        );
+      }
+      const digest = createHash("sha256")
+        .update(`${input.platform}:${status.bucketKey}`)
+        .digest("hex")
+        .slice(0, 24);
+      await this.database.query(
+        `
+          INSERT INTO "rate_limit_buckets" (
+            "id", "workspaceId", "socialAccountId", "platformSlug", "bucketKey",
+            "quotaType", "limit", "remaining", "resetAt", "observedAt", "source",
+            "confidence"
+          ) VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7::bigint,
+            $8::bigint, $9, $10, $11, 1)
+          ON CONFLICT ("bucketKey") DO UPDATE SET
+            "limit" = EXCLUDED."limit", "remaining" = EXCLUDED."remaining",
+            "resetAt" = EXCLUDED."resetAt", "observedAt" = EXCLUDED."observedAt",
+            "source" = EXCLUDED."source", "confidence" = 1
+        `,
+        [
+          randomUUID(),
+          input.workspaceId,
+          input.socialAccountId,
+          input.platform,
+          `workspace:${input.workspaceId}:account:${input.socialAccountId}:${digest}`,
+          status.bucketKey,
+          status.limit,
+          status.remaining,
+          resetAt,
+          observedAt,
+          status.source,
+        ],
+      );
     }
   }
 

@@ -10,7 +10,10 @@ import type {
 import { DomainError, ids, type ErrorCategory } from "@social-man/shared";
 import { decideRetry } from "@social-man/queue";
 
-import type { RateLimitManager } from "./rate-limit-manager.js";
+import {
+  bestEffortObserveRateLimits,
+  type RateLimitManager,
+} from "./rate-limit-manager.js";
 
 export interface PublishingTargetLease {
   readonly id: string;
@@ -283,7 +286,41 @@ export class PublishingProcessor {
         }
       }
       result = await adapter.publishing.publish(context, publishRequest);
+      if (this.options.rateLimitManager !== undefined) {
+        await bestEffortObserveRateLimits(
+          this.options.rateLimitManager,
+          adapter,
+          context,
+          {
+            workspaceId: target.workspaceId,
+            socialAccountId: target.socialAccountId,
+            platform: target.platform,
+          },
+        );
+      }
     } catch (error) {
+      if (this.options.rateLimitManager !== undefined) {
+        await bestEffortObserveRateLimits(
+          this.options.rateLimitManager,
+          adapter,
+          {
+            workspaceId: ids.workspace(target.workspaceId),
+            accountId: ids.account(target.socialAccountId),
+            requestId: `publish:${target.id}:${String(target.attemptNumber)}`,
+            correlationId: target.correlationId,
+            deadline: new Date(
+              this.now().getTime() + this.options.callTimeoutMs,
+            ),
+            signal: controller.signal,
+            idempotencyKey: target.idempotencyKey,
+          },
+          {
+            workspaceId: target.workspaceId,
+            socialAccountId: target.socialAccountId,
+            platform: target.platform,
+          },
+        );
+      }
       return await this.completeAdapterFailure(target, error);
     } finally {
       clearTimeout(timeout);

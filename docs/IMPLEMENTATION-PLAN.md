@@ -48,8 +48,8 @@ of provider approval.
 - Implemented and unit/PostgreSQL-tested: cross-workspace skip-locked OAuth refresh
   leases, encrypted atomic rotation, preservation of stable refresh tokens, bounded
   retry/backoff and audited `REAUTHORIZATION_REQUIRED` notifications.
-- Next vertical work: Meta OAuth/adapters, platform-specific transcode plans, privacy
-  lifecycle and production operations.
+- Next vertical work: Facebook video/Page Insights, platform-specific transcode plans,
+  privacy lifecycle and production operations.
   Live OAuth remains gated by provider credentials, exact redirect registration and
   review access.
 
@@ -388,8 +388,13 @@ Instagram Professional JPEG/Reel/video-Story content. Instagram container state 
 checkpointed and polled; Facebook mutations and Instagram `media_publish` are
 checkpointed before their non-idempotent request and never blindly repeated after an
 ambiguous outcome. Meta receives one-hour signed pull URLs without storage credentials.
-Facebook video/Reels, insights, dynamic usage-header projection and live reviewed-account
-validation remain open. Facebook/Instagram post→comment→reply cursor polling plus
+Facebook video/Reels, Facebook Page/media-level insights and live reviewed-account
+validation remain open. Definition-versioned Instagram daily
+account `views`, `reach` and `profile_views` reports are fixture-tested; empty data is
+not converted to zero and reach is non-additive. Valid `X-App-Usage`, `X-Page-Usage` and
+`X-Business-Use-Case-Usage` percentages are projected tenant-safely without provider
+business IDs, while malformed/absent headers remain unknown.
+Facebook/Instagram post→comment→reply cursor polling plus
 reply/hide/unhide/delete mutations are fixture-tested and wired to the existing leased
 sync/moderation workers. The isolated Meta webhook ingress now verifies raw-body HMAC,
 fans out tenant-safely, stores encrypted/deduplicated evidence and wakes full official-API
@@ -443,5 +448,5 @@ The credential-free vertical slice now includes Tasks **1.1–1.6**, **2.1–2.2
 original-media portions of **3.1–3.2**, the core of **3.3**, **4.1–4.3**, and the
 analysis/human-execution core of **5.2–5.4**. Operational calendar, analytics, AI usage,
 notifications, audit, search and system projections are also live. Remaining critical
-path: live Meta adapters, platform transcodes, privacy lifecycle and production
-drills. YouTube still needs provider-approved live validation.
+path: remaining Facebook operations, platform transcodes, privacy lifecycle and
+production drills. YouTube and Meta still need provider-approved live validation.

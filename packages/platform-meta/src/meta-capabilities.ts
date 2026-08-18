@@ -11,6 +11,8 @@ const FACEBOOK_SOURCE =
   "https://developers.facebook.com/docs/pages-api/getting-started";
 const INSTAGRAM_SOURCE =
   "https://developers.facebook.com/docs/instagram-platform/instagram-api-with-facebook-login";
+const RATE_LIMIT_SOURCE =
+  "https://developers.facebook.com/docs/graph-api/overview/rate-limiting";
 
 function restricted(
   requiredScopes: readonly string[],
@@ -87,6 +89,9 @@ export const FACEBOOK_OFFICIAL_CAPABILITIES = withCapabilities(
       FACEBOOK_SOURCE,
       pageReview,
     ),
+    RATE_LIMIT_STATUS: restricted([], RATE_LIMIT_SOURCE, [
+      "Dynamic usage headers can be absent and report percentage pressure rather than a fixed request quota.",
+    ]),
   },
 );
 
@@ -153,6 +158,9 @@ export const INSTAGRAM_OFFICIAL_CAPABILITIES = withCapabilities(
       INSTAGRAM_SOURCE,
       professionalReview,
     ),
+    RATE_LIMIT_STATUS: restricted([], RATE_LIMIT_SOURCE, [
+      "Dynamic usage headers can be absent and report percentage pressure rather than a fixed request quota.",
+    ]),
   },
 );
 
@@ -166,6 +174,8 @@ export const FACEBOOK_CAPABILITIES = withCapabilities(
     COMMENTS_REPLY: FACEBOOK_OFFICIAL_CAPABILITIES.COMMENTS_REPLY,
     COMMENTS_DELETE: FACEBOOK_OFFICIAL_CAPABILITIES.COMMENTS_DELETE,
     COMMENTS_HIDE: FACEBOOK_OFFICIAL_CAPABILITIES.COMMENTS_HIDE,
+    WEBHOOKS: FACEBOOK_OFFICIAL_CAPABILITIES.WEBHOOKS,
+    RATE_LIMIT_STATUS: FACEBOOK_OFFICIAL_CAPABILITIES.RATE_LIMIT_STATUS,
   },
 );
 
@@ -181,6 +191,9 @@ export const INSTAGRAM_CAPABILITIES = withCapabilities(
     COMMENTS_REPLY: INSTAGRAM_OFFICIAL_CAPABILITIES.COMMENTS_REPLY,
     COMMENTS_DELETE: INSTAGRAM_OFFICIAL_CAPABILITIES.COMMENTS_DELETE,
     COMMENTS_HIDE: INSTAGRAM_OFFICIAL_CAPABILITIES.COMMENTS_HIDE,
+    ANALYTICS_READ: INSTAGRAM_OFFICIAL_CAPABILITIES.ANALYTICS_READ,
+    WEBHOOKS: INSTAGRAM_OFFICIAL_CAPABILITIES.WEBHOOKS,
+    RATE_LIMIT_STATUS: INSTAGRAM_OFFICIAL_CAPABILITIES.RATE_LIMIT_STATUS,
   },
 );
 

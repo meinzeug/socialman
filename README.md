@@ -90,7 +90,10 @@ discovery plus Facebook text/image and Instagram JPEG/Reel/video-Story publishin
 fixture-tested. Meta comment/reply fallback polling, explicit moderation mutations and
 signed webhook ingestion are also fixture-tested. Webhook bodies are encrypted at rest
 and duplicate deliveries wake tenant-safe official-API reconciliation only once.
-Facebook video and Meta insights remain under implementation. A passing
+Facebook video, Facebook Page Insights and Instagram media-level Insights remain under
+implementation; definition-safe Instagram daily account Insights are fixture-tested.
+Validated app, Page and business-use-case usage pressure is projected per
+workspace/account without persisting access tokens or provider business IDs. A passing
 mock or HTTP fixture does **not** imply that a real
 platform integration has been approved or
 credential-tested. Live integration status and prerequisites are tracked in

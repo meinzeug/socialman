@@ -225,6 +225,9 @@ const analyticsSyncProcessor = new AnalyticsSyncProcessor({
   callTimeoutMs: 30_000,
   syncIntervalMs: config.ANALYTICS_SYNC_INTERVAL_MS,
   lookbackDays: config.ANALYTICS_LOOKBACK_DAYS,
+  lookbackDaysByPlatform: {
+    instagram: Math.min(config.ANALYTICS_LOOKBACK_DAYS, 90),
+  },
   metrics: [
     "views",
     "engagedViews",
@@ -237,6 +240,9 @@ const analyticsSyncProcessor = new AnalyticsSyncProcessor({
     "subscribersGained",
     "subscribersLost",
   ],
+  metricsByPlatform: {
+    instagram: ["views", "reach", "profile_views"],
+  },
 });
 const aiAnalysisProcessor = new AIAnalysisProcessor({
   repository: new PostgresAIAnalysisRepository(database),

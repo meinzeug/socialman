@@ -4,6 +4,8 @@ import { z } from "zod";
 
 import {
   PlatformError,
+  type AnalyticsMetric,
+  type AnalyticsQuery,
   type CommentModerationAction,
   type CommentMutationResult,
   type CursorPage,
@@ -13,6 +15,7 @@ import {
   type PublishMedia,
   type PublishRequest,
   type PublishResult,
+  type RateLimitStatus,
   type ReplyToCommentRequest,
   type UnifiedPlatformComment,
   type VerifiedWebhookEvent,
@@ -29,6 +32,10 @@ const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 const PULL_URL_TTL_SECONDS = 60 * 60;
 const CURSOR_MAX_BYTES = 32_768;
 const WEBHOOK_MAX_BYTES = 1024 * 1024;
+const INSTAGRAM_INSIGHTS_SOURCE =
+  "https://www.postman.com/meta/instagram/documentation/6yqw8pt/instagram-api";
+const INSTAGRAM_ANALYTICS_DEFINITION_VERSION =
+  "meta-instagram-v26.0-2026-08-18";
 
 const instagramFieldsSchema = z
   .object({
@@ -128,6 +135,78 @@ const webhookPayloadSchema = z
       .max(100),
   })
   .strict();
+const instagramInsightNameSchema = z.enum(["views", "reach", "profile_views"]);
+const instagramInsightsSchema = z.looseObject({
+  data: z
+    .array(
+      z.looseObject({
+        id: z.string().max(1_000).optional(),
+        name: instagramInsightNameSchema,
+        period: z.literal("day"),
+        values: z
+          .array(
+            z.looseObject({
+              value: z.number().nonnegative(),
+              end_time: z.string().min(1).max(100),
+            }),
+          )
+          .max(100),
+      }),
+    )
+    .max(3),
+});
+const INSTAGRAM_ANALYTICS_METRICS = {
+  views: {
+    normalizedName: "VIEWS",
+    definition:
+      "Provider-defined Instagram professional-account views reported for the daily window.",
+    aggregationSafe: true,
+  },
+  reach: {
+    normalizedName: "REACH",
+    definition:
+      "Instagram accounts that uniquely viewed the professional account's media in the daily window.",
+    aggregationSafe: false,
+  },
+  profile_views: {
+    normalizedName: "PROFILE_VIEWS",
+    definition:
+      "Instagram professional-account profile views reported for the daily window.",
+    aggregationSafe: true,
+  },
+} as const satisfies Readonly<
+  Record<
+    z.output<typeof instagramInsightNameSchema>,
+    {
+      readonly normalizedName: string;
+      readonly definition: string;
+      readonly aggregationSafe: boolean;
+    }
+  >
+>;
+const metaUsageSchema = z.object({
+  call_count: z.number().nonnegative().max(10_000).optional(),
+  total_cputime: z.number().nonnegative().max(10_000).optional(),
+  total_time: z.number().nonnegative().max(10_000).optional(),
+});
+const metaBusinessUsageSchema = z.record(
+  z.string().min(1).max(200),
+  z
+    .array(
+      metaUsageSchema.extend({
+        type: z
+          .string()
+          .regex(/^[a-zA-Z0-9._:-]{1,60}$/u)
+          .optional(),
+        estimated_time_to_regain_access: z
+          .number()
+          .nonnegative()
+          .max(525_600)
+          .optional(),
+      }),
+    )
+    .max(50),
+);
 const commentCursorSchema = z.discriminatedUnion("mode", [
   z
     .object({
@@ -486,9 +565,14 @@ export class MetaPlatformAdapter implements PlatformAdapter {
   public readonly metadata;
   public readonly capabilities;
   public readonly webhooks;
+  public readonly rateLimits;
   private readonly request: typeof fetch;
   private readonly graphVersion: string;
   private readonly now: () => Date;
+  private readonly usageByCredential = new Map<
+    string,
+    readonly RateLimitStatus[]
+  >();
 
   public constructor(private readonly options: MetaPlatformAdapterOptions) {
     if (options.appSecret.length < 16) {
@@ -501,7 +585,12 @@ export class MetaPlatformAdapter implements PlatformAdapter {
       throw new Error("Meta Graph API version is invalid");
     }
     this.graphVersion = options.graphVersion ?? "v26.0";
-    this.request = options.fetch ?? fetch;
+    const providerRequest = options.fetch ?? fetch;
+    this.request = async (input, init) => {
+      const response = await providerRequest(input, init);
+      this.captureUsageHeaders(init?.headers, response.headers);
+      return response;
+    };
     this.now = options.now ?? (() => new Date());
     this.capabilities =
       options.platform === "facebook"
@@ -522,6 +611,127 @@ export class MetaPlatformAdapter implements PlatformAdapter {
       ): Promise<readonly VerifiedWebhookEvent[]> =>
         await this.verifyAndParseWebhook(request),
     };
+    this.rateLimits = {
+      getStatus: async (
+        context: PlatformCallContext,
+      ): Promise<readonly RateLimitStatus[]> => {
+        const credential =
+          await this.options.credentials.getCredential(context);
+        return (
+          this.usageByCredential.get(
+            this.credentialDigest(credential.accessToken),
+          ) ?? []
+        );
+      },
+    };
+  }
+
+  private captureUsageHeaders(
+    requestHeaders: RequestInit["headers"],
+    responseHeaders: Headers,
+  ): void {
+    const authorization = new Headers(requestHeaders).get("authorization");
+    if (authorization?.startsWith("Bearer ") !== true) return;
+    const accessToken = authorization.slice("Bearer ".length);
+    if (accessToken.length === 0) return;
+    const observedAt = this.now().toISOString();
+    const statuses = [
+      ...this.parseUsageHeader(
+        "app",
+        responseHeaders.get("x-app-usage"),
+        observedAt,
+      ),
+      ...this.parseUsageHeader(
+        "page",
+        responseHeaders.get("x-page-usage"),
+        observedAt,
+      ),
+      ...this.parseBusinessUsageHeader(
+        responseHeaders.get("x-business-use-case-usage"),
+        observedAt,
+      ),
+    ];
+    if (statuses.length === 0) return;
+    const key = this.credentialDigest(accessToken);
+    this.usageByCredential.delete(key);
+    this.usageByCredential.set(key, statuses);
+    if (this.usageByCredential.size > 10_000) {
+      const oldest = this.usageByCredential.keys().next().value;
+      if (typeof oldest === "string") this.usageByCredential.delete(oldest);
+    }
+  }
+
+  private parseUsageHeader(
+    scope: "app" | "page",
+    header: string | null,
+    observedAt: string,
+  ): readonly RateLimitStatus[] {
+    if (header === null || Buffer.byteLength(header, "utf8") > 4_096) return [];
+    let raw: unknown;
+    try {
+      raw = JSON.parse(header) as unknown;
+    } catch {
+      return [];
+    }
+    const parsed = metaUsageSchema.safeParse(raw);
+    if (!parsed.success) return [];
+    return Object.entries(parsed.data).flatMap(([dimension, value]) => {
+      if (typeof value !== "number") return [];
+      return [
+        {
+          bucketKey: `meta:${scope}:${dimension}`,
+          limit: 100,
+          remaining: Math.max(0, 100 - Math.ceil(value)),
+          resetAt: null,
+          observedAt,
+          source: "HEADER" as const,
+        },
+      ];
+    });
+  }
+
+  private parseBusinessUsageHeader(
+    header: string | null,
+    observedAt: string,
+  ): readonly RateLimitStatus[] {
+    if (header === null || Buffer.byteLength(header, "utf8") > 32_768)
+      return [];
+    let raw: unknown;
+    try {
+      raw = JSON.parse(header) as unknown;
+    } catch {
+      return [];
+    }
+    const parsed = metaBusinessUsageSchema.safeParse(raw);
+    if (!parsed.success) return [];
+    const pressure = new Map<string, number>();
+    for (const entries of Object.values(parsed.data)) {
+      for (const entry of entries) {
+        const type = entry.type ?? "general";
+        for (const dimension of [
+          "call_count",
+          "total_cputime",
+          "total_time",
+        ] as const) {
+          const value = entry[dimension];
+          if (value === undefined) continue;
+          const key = `meta:business:${type}:${dimension}`;
+          pressure.set(key, Math.max(pressure.get(key) ?? 0, value));
+        }
+      }
+    }
+    return [...pressure.entries()].map(([bucketKey, value]) => ({
+      bucketKey,
+      limit: 100,
+      remaining: Math.max(0, 100 - Math.ceil(value)),
+      resetAt: null,
+      observedAt,
+      source: "HEADER" as const,
+    }));
+  }
+
+  private credentialDigest(accessToken: string): string {
+    return createHash("sha256").update(accessToken).digest("hex");
   }
 
   private verifyAndParseWebhook(
@@ -687,6 +897,14 @@ export class MetaPlatformAdapter implements PlatformAdapter {
       action: CommentModerationAction,
     ): Promise<CommentMutationResult> =>
       await this.moderateComment(context, platformCommentId, action),
+  } as const;
+
+  public readonly analytics = {
+    query: async (
+      context: PlatformCallContext,
+      query: AnalyticsQuery,
+    ): Promise<readonly AnalyticsMetric[]> =>
+      await this.queryInstagramAnalytics(context, query),
   } as const;
 
   private async publishFacebook(
@@ -962,6 +1180,130 @@ export class MetaPlatformAdapter implements PlatformAdapter {
         "Instagram video publishing requires an MP4 video",
       );
     }
+  }
+
+  private async queryInstagramAnalytics(
+    context: PlatformCallContext,
+    query: AnalyticsQuery,
+  ): Promise<readonly AnalyticsMetric[]> {
+    if (this.options.platform !== "instagram") {
+      throw new PlatformError(
+        "VALIDATION_ERROR",
+        "Facebook Page Insights are not enabled in this adapter version",
+      );
+    }
+    if (query.subjectType !== "ACCOUNT" || query.platformPostId !== undefined) {
+      throw new PlatformError(
+        "VALIDATION_ERROR",
+        "Instagram analytics currently supports account reports only",
+      );
+    }
+    const requested = [...new Set(query.metrics)];
+    const metrics = requested.flatMap((metric) => {
+      const parsed = instagramInsightNameSchema.safeParse(metric);
+      return parsed.success ? [parsed.data] : [];
+    });
+    if (metrics.length === 0 || metrics.length !== requested.length) {
+      throw new PlatformError(
+        "VALIDATION_ERROR",
+        "Instagram analytics contains an unsupported metric",
+      );
+    }
+    const startAt = new Date(query.startAt);
+    const endAt = new Date(query.endAt);
+    if (
+      !Number.isFinite(startAt.getTime()) ||
+      !Number.isFinite(endAt.getTime()) ||
+      startAt > endAt ||
+      endAt.getTime() - startAt.getTime() > 89 * 86_400_000
+    ) {
+      throw new PlatformError(
+        "VALIDATION_ERROR",
+        "Instagram analytics window must contain at most 90 days",
+      );
+    }
+    const until = new Date(endAt.getTime() + 86_400_000);
+    if (!Number.isFinite(until.getTime())) {
+      throw new PlatformError(
+        "VALIDATION_ERROR",
+        "Instagram analytics window end is invalid",
+      );
+    }
+    const credential = await this.options.credentials.getCredential(context);
+    const url = this.graphUrl(`${credential.providerAccountId}/insights`);
+    url.searchParams.set("metric", metrics.join(","));
+    url.searchParams.set("period", "day");
+    url.searchParams.set(
+      "since",
+      String(Math.floor(startAt.getTime() / 1_000)),
+    );
+    url.searchParams.set("until", String(Math.floor(until.getTime() / 1_000)));
+    const report = await requestJson(
+      this.request,
+      url,
+      {
+        headers: { authorization: `Bearer ${credential.accessToken}` },
+        signal: context.signal,
+      },
+      instagramInsightsSchema,
+      "Instagram account insights",
+    );
+    if (report.data.some((series) => !metrics.includes(series.name))) {
+      throw new PlatformError(
+        "PLATFORM_ERROR",
+        "Instagram analytics returned an unrequested metric",
+      );
+    }
+    const seen = new Set<string>();
+    return report.data.flatMap((series) =>
+      series.values.map((point) => {
+        const windowEnd = this.instagramInsightTime(point.end_time);
+        if (windowEnd <= startAt || windowEnd > until) {
+          throw new PlatformError(
+            "PLATFORM_ERROR",
+            "Instagram analytics returned an observation outside the requested window",
+          );
+        }
+        const key = `${series.name}:${windowEnd.toISOString()}`;
+        if (seen.has(key)) {
+          throw new PlatformError(
+            "PLATFORM_ERROR",
+            "Instagram analytics report contains duplicate observations",
+          );
+        }
+        seen.add(key);
+        const definition = INSTAGRAM_ANALYTICS_METRICS[series.name];
+        return {
+          providerMetric: series.name,
+          normalizedName: definition.normalizedName,
+          value: point.value,
+          unit: "COUNT" as const,
+          definition: definition.definition,
+          definitionVersion: INSTAGRAM_ANALYTICS_DEFINITION_VERSION,
+          aggregationSafe: definition.aggregationSafe,
+          windowStart: new Date(windowEnd.getTime() - 86_400_000).toISOString(),
+          windowEnd: windowEnd.toISOString(),
+          raw: {
+            source: "instagram-graph-api",
+            sourceUrl: INSTAGRAM_INSIGHTS_SOURCE,
+            period: series.period,
+            providerSeriesId: series.id ?? null,
+          },
+        };
+      }),
+    );
+  }
+
+  private instagramInsightTime(value: string): Date {
+    const normalized = value.replace(/([+-]\d{2})(\d{2})$/u, "$1:$2");
+    const parsed = new Date(normalized);
+    if (!Number.isFinite(parsed.getTime())) {
+      throw new PlatformError(
+        "PLATFORM_ERROR",
+        "Instagram analytics returned an invalid timestamp",
+      );
+    }
+    return parsed;
   }
 
   private async listComments(
