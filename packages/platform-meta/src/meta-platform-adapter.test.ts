@@ -51,6 +51,13 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
+function requestedUrl(input: Parameters<typeof fetch>[0] | undefined): string {
+  if (typeof input === "string") return input;
+  if (input instanceof URL) return input.toString();
+  if (input instanceof Request) return input.url;
+  throw new Error("fetch call is missing its URL");
+}
+
 function credentials(providerAccountId: string) {
   return {
     getCredential: vi.fn().mockResolvedValue({
@@ -88,6 +95,12 @@ const reelRequest: PublishRequest = {
   ],
   thumbnail: null,
   platformFields: {},
+};
+const videoRequest: PublishRequest = {
+  ...reelRequest,
+  kind: "VIDEO",
+  title: "A Page video",
+  text: "A Page video description",
 };
 
 describe("MetaPlatformAdapter publishing", () => {
@@ -164,6 +177,232 @@ describe("MetaPlatformAdapter publishing", () => {
       retryable: false,
     });
     expect(request).not.toHaveBeenCalled();
+  });
+
+  it("publishes a Facebook Page video through the videos edge", async () => {
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(json({ id: "page-video-1" }));
+    const checkpoint = vi.fn().mockResolvedValue(undefined);
+    const adapter = new MetaPlatformAdapter({
+      platform: "facebook",
+      appSecret,
+      credentials: credentials("page-1"),
+      fetch: request,
+      now: () => new Date("2026-08-18T12:00:00.000Z"),
+    });
+
+    const result = await adapter.publishing.publish(
+      context(undefined, checkpoint),
+      videoRequest,
+    );
+
+    expect(result).toMatchObject({
+      status: "PUBLISHED",
+      platformPostId: "page-video-1",
+      raw: { edge: "videos" },
+    });
+    expect(requestedUrl(request.mock.calls[0]?.[0])).toContain(
+      "/page-1/videos",
+    );
+    const body = request.mock.calls[0]?.[1]?.body;
+    expect(body).toBeInstanceOf(URLSearchParams);
+    if (!(body instanceof URLSearchParams)) throw new Error("missing form");
+    expect(Object.fromEntries(body.entries())).toMatchObject({
+      file_url: "https://storage.example.test/signed-reel",
+      title: "A Page video",
+      description: "A Page video description",
+      published: "true",
+    });
+    expect(checkpoint.mock.invocationCallOrder[0]).toBeLessThan(
+      request.mock.invocationCallOrder[0] ?? Number.MAX_SAFE_INTEGER,
+    );
+  });
+
+  it("publishes a Facebook Reel through start, transfer, and finish", async () => {
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        json({
+          video_id: "reel-video-1",
+          upload_url:
+            "https://rupload.facebook.com/video-upload/v26.0/reel-video-1",
+        }),
+      )
+      .mockResolvedValueOnce(json({ success: true }))
+      .mockResolvedValueOnce(
+        json({ success: true, post_id: "page-1_reel-video-1" }),
+      );
+    const checkpoint = vi.fn().mockResolvedValue(undefined);
+    const adapter = new MetaPlatformAdapter({
+      platform: "facebook",
+      appSecret,
+      credentials: credentials("page-1"),
+      fetch: request,
+      now: () => new Date("2026-08-18T12:00:00.000Z"),
+    });
+
+    const result = await adapter.publishing.publish(
+      context(undefined, checkpoint),
+      reelRequest,
+    );
+
+    expect(result).toMatchObject({
+      status: "PUBLISHED",
+      platformPostId: "page-1_reel-video-1",
+      raw: { videoId: "reel-video-1" },
+    });
+    expect(request).toHaveBeenCalledTimes(3);
+    expect(requestedUrl(request.mock.calls[0]?.[0])).toContain(
+      "/page-1/video_reels",
+    );
+    expect(requestedUrl(request.mock.calls[1]?.[0])).toBe(
+      "https://rupload.facebook.com/video-upload/v26.0/reel-video-1",
+    );
+    expect(request.mock.calls[1]?.[1]?.headers).toMatchObject({
+      authorization: "OAuth page-access-token",
+      file_url: "https://storage.example.test/signed-reel",
+    });
+    const finishBody = request.mock.calls[2]?.[1]?.body;
+    expect(finishBody).toBeInstanceOf(URLSearchParams);
+    if (!(finishBody instanceof URLSearchParams)) {
+      throw new Error("missing finish form");
+    }
+    expect(Object.fromEntries(finishBody.entries())).toMatchObject({
+      upload_phase: "finish",
+      video_id: "reel-video-1",
+      video_state: "PUBLISHED",
+      title: "A Reel",
+      description: "A Reel caption",
+    });
+    expect(checkpoint).toHaveBeenNthCalledWith(1, {
+      kind: "meta-facebook-reel-v1",
+      phase: "STARTING",
+      startedAt: "2026-08-18T12:00:00.000Z",
+    });
+    expect(checkpoint).toHaveBeenNthCalledWith(2, {
+      kind: "meta-facebook-reel-v1",
+      phase: "TRANSFER",
+      videoId: "reel-video-1",
+      uploadUrl: "https://rupload.facebook.com/video-upload/v26.0/reel-video-1",
+      createdAt: "2026-08-18T12:00:00.000Z",
+    });
+    expect(checkpoint).toHaveBeenNthCalledWith(3, {
+      kind: "meta-facebook-reel-v1",
+      phase: "UPLOADED",
+      videoId: "reel-video-1",
+      uploadedAt: "2026-08-18T12:00:00.000Z",
+    });
+    expect(checkpoint).toHaveBeenNthCalledWith(4, {
+      kind: "meta-facebook-reel-v1",
+      phase: "FINISHING",
+      videoId: "reel-video-1",
+      startedAt: "2026-08-18T12:00:00.000Z",
+    });
+    for (let index = 0; index < 3; index += 1) {
+      expect(checkpoint.mock.invocationCallOrder[index]).toBeLessThan(
+        request.mock.invocationCallOrder[index] ?? Number.MAX_SAFE_INTEGER,
+      );
+    }
+  });
+
+  it("resumes a Facebook Reel transfer without creating another video", async () => {
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(json({ success: true }))
+      .mockResolvedValueOnce(json({ success: true }));
+    const checkpoint = vi.fn().mockResolvedValue(undefined);
+    const adapter = new MetaPlatformAdapter({
+      platform: "facebook",
+      appSecret,
+      credentials: credentials("page-1"),
+      fetch: request,
+      now: () => new Date("2026-08-18T12:00:30.000Z"),
+    });
+
+    const result = await adapter.publishing.publish(
+      context(
+        {
+          kind: "meta-facebook-reel-v1",
+          phase: "TRANSFER",
+          videoId: "reel-video-1",
+          uploadUrl:
+            "https://rupload.facebook.com/video-upload/v26.0/reel-video-1",
+          createdAt: "2026-08-18T12:00:00Z",
+        },
+        checkpoint,
+      ),
+      reelRequest,
+    );
+
+    expect(result).toMatchObject({
+      status: "PUBLISHED",
+      platformPostId: "reel-video-1",
+    });
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(requestedUrl(request.mock.calls[0]?.[0])).toContain(
+      "rupload.facebook.com",
+    );
+    expect(requestedUrl(request.mock.calls[1]?.[0])).toContain(
+      "/page-1/video_reels",
+    );
+  });
+
+  it.each(["STARTING", "FINISHING"] as const)(
+    "never repeats an ambiguous Facebook Reel %s operation",
+    async (phase) => {
+      const request = vi.fn<typeof fetch>();
+      const adapter = new MetaPlatformAdapter({
+        platform: "facebook",
+        appSecret,
+        credentials: credentials("page-1"),
+        fetch: request,
+      });
+      const providerOperationState =
+        phase === "STARTING"
+          ? {
+              kind: "meta-facebook-reel-v1" as const,
+              phase,
+              startedAt: "2026-08-18T12:00:00Z",
+            }
+          : {
+              kind: "meta-facebook-reel-v1" as const,
+              phase,
+              videoId: "reel-video-1",
+              startedAt: "2026-08-18T12:00:00Z",
+            };
+
+      await expect(
+        adapter.publishing.publish(
+          context(providerOperationState),
+          reelRequest,
+        ),
+      ).rejects.toMatchObject({
+        category: "OUTCOME_UNKNOWN",
+        retryable: false,
+      });
+      expect(request).not.toHaveBeenCalled();
+    },
+  );
+
+  it("rejects an untrusted Facebook Reel upload URL before sending credentials", async () => {
+    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      json({
+        video_id: "reel-video-1",
+        upload_url: "https://attacker.example/video-upload/steal",
+      }),
+    );
+    const adapter = new MetaPlatformAdapter({
+      platform: "facebook",
+      appSecret,
+      credentials: credentials("page-1"),
+      fetch: request,
+    });
+
+    await expect(
+      adapter.publishing.publish(context(), reelRequest),
+    ).rejects.toMatchObject({ category: "PLATFORM_ERROR" });
+    expect(request).toHaveBeenCalledTimes(1);
   });
 
   it("creates and polls an Instagram container before publication", async () => {

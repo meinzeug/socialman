@@ -102,12 +102,16 @@ silently treated as supported. Facebook capabilities additionally require the Pa
 returned by `/me/accounts`, not only a nominal OAuth permission.
 
 The deployed Meta adapter currently exposes only operations it executes: Facebook Page
-text/image publishing and Instagram JPEG/Reel/video-Story publishing. Instagram uses
-the official create-container → status → publish sequence. Provider-pulled media URLs
-expire after one hour. Non-idempotent Graph writes are checkpointed before dispatch;
-after a lost response they are never issued again automatically. Facebook video/Reels
-and all Meta insight capabilities stay unavailable in account capability snapshots until
-their adapter methods ship. Meta webhooks verify the exact raw body with
+text/image/video/Reel publishing and Instagram JPEG/Reel/video-Story publishing.
+Instagram uses the official create-container → status → publish sequence. Facebook
+Reels use the official start → remote-media transfer → finish sequence; the provider
+upload URL must be HTTPS on the exact `rupload.facebook.com` host before a Page token is
+sent. Provider-pulled media URLs expire after one hour. Non-idempotent Graph writes are
+checkpointed before dispatch; after a lost response they are never issued again
+automatically. Facebook Reels additionally persist encrypted transfer checkpoints, so
+safe media transfer can resume without opening a second video session. Facebook Page
+Insights stay unavailable in account capability snapshots until its v26 metric catalog
+has fixture and approved-account evidence. Meta webhooks verify the exact raw body with
 `X-Hub-Signature-256`, split deliveries into deterministic events and persist them
 through the isolated ingress process. Comment fallback polling traverses
 posts/media, top-level comments and reply edges with a bounded opaque cursor. Reply,

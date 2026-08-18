@@ -74,10 +74,15 @@ are reserved before the first mutation.
 Meta's pull-based media APIs receive adapter-requested one-hour signed object URLs;
 other adapters retain the 15-minute default. Instagram stores the returned media
 container before polling it and checkpoints a `PUBLISHING` phase before
-`media_publish`. Facebook Page writes likewise checkpoint before the request. Because
-these Graph mutations expose no Social MAN idempotency key, a transport-ambiguous call
-is not replayed: it remains a bounded reconciliation/manual-review case. This trades
-automatic liveness for protection against duplicate public posts.
+`media_publish`. Facebook Page text, image and normal-video writes likewise checkpoint
+before the request. Facebook Reels persist `STARTING`, provider video/upload identity,
+`UPLOADED` and `FINISHING` phases around Meta's start → transfer → finish protocol. Only
+the transfer to the same provider video identity is automatically resumable; ambiguous
+start or finish calls require reconciliation. The transfer URL is accepted only on
+`https://rupload.facebook.com/video-upload/...`, preventing a provider response from
+redirecting Page credentials to another host. Because these Graph mutations expose no
+Social MAN idempotency key, a transport-ambiguous public mutation is not replayed. This
+trades automatic liveness for protection against duplicate public posts.
 
 ## Retry classification
 

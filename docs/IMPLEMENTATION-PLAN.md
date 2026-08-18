@@ -383,13 +383,14 @@ Verification, real account evidence and expiry/reauthorization exercises remain 
 
 ### TASK 7.2 — Meta publishing, webhooks, moderation and insights
 
-**Status:** The v26.0 adapter now publishes Facebook Page text/image posts and
+**Status:** The v26.0 adapter now publishes Facebook Page text/image/video/Reel posts and
 Instagram Professional JPEG/Reel/video-Story content. Instagram container state is
 checkpointed and polled; Facebook mutations and Instagram `media_publish` are
 checkpointed before their non-idempotent request and never blindly repeated after an
 ambiguous outcome. Meta receives one-hour signed pull URLs without storage credentials.
-Facebook video/Reels, Facebook Page/media-level insights and live reviewed-account
-validation remain open. Definition-versioned Instagram daily
+Facebook Reel start/transfer/finish uses encrypted resumable checkpoints and an exact
+`rupload.facebook.com` destination allowlist. Facebook Page/media-level insights and live
+reviewed-account validation remain open. Definition-versioned Instagram daily
 account `views`, `reach` and `profile_views` reports are fixture-tested; empty data is
 not converted to zero and reach is non-additive. Valid `X-App-Usage`, `X-Page-Usage` and
 `X-Business-Use-Case-Usage` percentages are projected tenant-safely without provider
@@ -448,5 +449,5 @@ The credential-free vertical slice now includes Tasks **1.1–1.6**, **2.1–2.2
 original-media portions of **3.1–3.2**, the core of **3.3**, **4.1–4.3**, and the
 analysis/human-execution core of **5.2–5.4**. Operational calendar, analytics, AI usage,
 notifications, audit, search and system projections are also live. Remaining critical
-path: remaining Facebook operations, platform transcodes, privacy lifecycle and
+path: Facebook Page insights, platform transcodes, privacy lifecycle and
 production drills. YouTube and Meta still need provider-approved live validation.

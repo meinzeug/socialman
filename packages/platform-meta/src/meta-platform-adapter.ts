@@ -47,6 +47,17 @@ const identifierSchema = z.looseObject({
   id: z.string().min(1).max(500).optional(),
   post_id: z.string().min(1).max(500).optional(),
 });
+const facebookReelStartSchema = z.looseObject({
+  video_id: z.string().min(1).max(500),
+  upload_url: z.url().max(4_096),
+});
+const facebookReelTransferSchema = z.looseObject({
+  success: z.literal(true),
+});
+const facebookReelFinishSchema = z.looseObject({
+  success: z.literal(true),
+  post_id: z.string().min(1).max(500).optional(),
+});
 const containerStatusSchema = z.looseObject({
   id: z.string().min(1).max(500).optional(),
   status_code: z
@@ -267,6 +278,42 @@ const facebookStateSchema = z
     startedAt: z.iso.datetime({ offset: true }),
   })
   .strict();
+const facebookReelStateSchema = z.discriminatedUnion("phase", [
+  z
+    .object({
+      kind: z.literal("meta-facebook-reel-v1"),
+      phase: z.literal("STARTING"),
+      startedAt: z.iso.datetime({ offset: true }),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("meta-facebook-reel-v1"),
+      phase: z.literal("TRANSFER"),
+      videoId: z.string().min(1).max(500),
+      uploadUrl: z.url().max(4_096),
+      createdAt: z.iso.datetime({ offset: true }),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("meta-facebook-reel-v1"),
+      phase: z.literal("UPLOADED"),
+      videoId: z.string().min(1).max(500),
+      uploadedAt: z.iso.datetime({ offset: true }),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("meta-facebook-reel-v1"),
+      phase: z.literal("FINISHING"),
+      videoId: z.string().min(1).max(500),
+      startedAt: z.iso.datetime({ offset: true }),
+    })
+    .strict(),
+]);
+
+type FacebookReelState = z.output<typeof facebookReelStateSchema>;
 
 export interface MetaCredentialProvider {
   getCredential(context: PlatformCallContext): Promise<{
@@ -458,6 +505,32 @@ function requireCheckpoint(
   return async (state) => {
     await context.checkpointProviderOperation?.(state);
   };
+}
+
+function validatedFacebookReelUploadUrl(value: string): URL {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new PlatformError(
+      "PLATFORM_ERROR",
+      "Facebook returned an invalid Reel upload URL",
+    );
+  }
+  if (
+    url.protocol !== "https:" ||
+    url.hostname !== "rupload.facebook.com" ||
+    (url.port !== "" && url.port !== "443") ||
+    url.username !== "" ||
+    url.password !== "" ||
+    !url.pathname.startsWith("/video-upload/")
+  ) {
+    throw new PlatformError(
+      "PLATFORM_ERROR",
+      "Facebook returned an untrusted Reel upload URL",
+    );
+  }
+  return url;
 }
 
 function decodeCommentCursor(value: string | undefined): MetaCommentCursor {
@@ -918,6 +991,9 @@ export class MetaPlatformAdapter implements PlatformAdapter {
         "Facebook platform fields are invalid",
       );
     }
+    if (request.kind === "SHORT") {
+      return await this.publishFacebookReel(context, request);
+    }
     if (facebookStateSchema.safeParse(context.providerOperationState).success) {
       throw new PlatformError(
         "OUTCOME_UNKNOWN",
@@ -954,10 +1030,25 @@ export class MetaPlatformAdapter implements PlatformAdapter {
       body.set("url", media.downloadUrl);
       body.set("caption", request.text);
       body.set("published", "true");
+    } else if (request.kind === "VIDEO") {
+      const media = onlyMedia(request);
+      if (media.mimeType !== "video/mp4") {
+        throw new PlatformError(
+          "MEDIA_ERROR",
+          "Facebook video publishing requires MP4",
+        );
+      }
+      edge = "videos";
+      body.set("file_url", media.downloadUrl);
+      body.set("description", request.text);
+      body.set("published", "true");
+      if (request.title !== null && request.title.trim().length > 0) {
+        body.set("title", request.title);
+      }
     } else {
       throw new PlatformError(
         "VALIDATION_ERROR",
-        "This Facebook adapter currently supports text and image posts",
+        "This Facebook adapter does not support the requested content kind",
       );
     }
     const credential = await this.options.credentials.getCredential(context);
@@ -996,6 +1087,150 @@ export class MetaPlatformAdapter implements PlatformAdapter {
       platformUrl: `https://www.facebook.com/${encodeURIComponent(id)}`,
       providerRequestId: null,
       raw: { publishedAt: this.now().toISOString(), edge },
+    };
+  }
+
+  private async publishFacebookReel(
+    context: PlatformCallContext,
+    request: PublishRequest,
+  ): Promise<PublishResult> {
+    const media = onlyMedia(request);
+    if (media.mimeType !== "video/mp4") {
+      throw new PlatformError(
+        "MEDIA_ERROR",
+        "Facebook Reel publishing requires MP4",
+      );
+    }
+    const credential = await this.options.credentials.getCredential(context);
+    let state = facebookReelStateSchema.safeParse(
+      context.providerOperationState,
+    );
+    if (context.providerOperationState !== undefined && !state.success) {
+      throw new PlatformError(
+        "PLATFORM_ERROR",
+        "Facebook Reel publishing checkpoint is invalid",
+      );
+    }
+    if (!state.success) {
+      await requireCheckpoint(context)({
+        kind: "meta-facebook-reel-v1",
+        phase: "STARTING",
+        startedAt: this.now().toISOString(),
+      });
+      const body = new URLSearchParams({ upload_phase: "start" });
+      const started = await requestJson(
+        this.request,
+        this.graphUrl(`${credential.providerAccountId}/video_reels`),
+        {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${credential.accessToken}`,
+            "content-type": "application/x-www-form-urlencoded",
+          },
+          body,
+          signal: context.signal,
+        },
+        facebookReelStartSchema,
+        "Facebook Reel upload start",
+        true,
+      );
+      validatedFacebookReelUploadUrl(started.upload_url);
+      const checkpoint = {
+        kind: "meta-facebook-reel-v1",
+        phase: "TRANSFER",
+        videoId: started.video_id,
+        uploadUrl: started.upload_url,
+        createdAt: this.now().toISOString(),
+      } as const;
+      await requireCheckpoint(context)(checkpoint);
+      state = facebookReelStateSchema.safeParse(checkpoint);
+    }
+    if (!state.success) {
+      throw new PlatformError("PLATFORM_ERROR", "Facebook Reel state failed");
+    }
+    if (state.data.phase === "STARTING") {
+      throw new PlatformError(
+        "OUTCOME_UNKNOWN",
+        "Facebook Reel upload-start outcome requires manual reconciliation",
+        { retryable: false },
+      );
+    }
+    if (state.data.phase === "FINISHING") {
+      throw new PlatformError(
+        "OUTCOME_UNKNOWN",
+        "Facebook Reel publish outcome requires manual reconciliation",
+        { retryable: false },
+      );
+    }
+    let uploadedState: FacebookReelState = state.data;
+    if (state.data.phase === "TRANSFER") {
+      const uploadUrl = validatedFacebookReelUploadUrl(state.data.uploadUrl);
+      await requestJson(
+        this.request,
+        uploadUrl,
+        {
+          method: "POST",
+          headers: {
+            authorization: `OAuth ${credential.accessToken}`,
+            file_url: media.downloadUrl,
+          },
+          signal: context.signal,
+        },
+        facebookReelTransferSchema,
+        "Facebook Reel media transfer",
+      );
+      uploadedState = {
+        kind: "meta-facebook-reel-v1",
+        phase: "UPLOADED",
+        videoId: state.data.videoId,
+        uploadedAt: this.now().toISOString(),
+      };
+      await requireCheckpoint(context)(uploadedState);
+    }
+    if (uploadedState.phase !== "UPLOADED") {
+      throw new PlatformError("PLATFORM_ERROR", "Facebook Reel state failed");
+    }
+    await requireCheckpoint(context)({
+      kind: "meta-facebook-reel-v1",
+      phase: "FINISHING",
+      videoId: uploadedState.videoId,
+      startedAt: this.now().toISOString(),
+    });
+    const body = new URLSearchParams({
+      upload_phase: "finish",
+      video_id: uploadedState.videoId,
+      video_state: "PUBLISHED",
+      description: request.text,
+    });
+    if (request.title !== null && request.title.trim().length > 0) {
+      body.set("title", request.title);
+    }
+    const finished = await requestJson(
+      this.request,
+      this.graphUrl(`${credential.providerAccountId}/video_reels`),
+      {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${credential.accessToken}`,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body,
+        signal: context.signal,
+      },
+      facebookReelFinishSchema,
+      "Facebook Reel publish",
+      true,
+    );
+    const platformPostId = finished.post_id ?? uploadedState.videoId;
+    return {
+      status: "PUBLISHED",
+      platformPostId,
+      platformUrl: `https://www.facebook.com/${encodeURIComponent(platformPostId)}`,
+      providerRequestId: null,
+      raw: {
+        publishedAt: this.now().toISOString(),
+        videoId: uploadedState.videoId,
+      },
     };
   }
 

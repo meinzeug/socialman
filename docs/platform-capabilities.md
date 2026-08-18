@@ -111,8 +111,8 @@ each, with daily reset at midnight Pacific Time.
 | Function | Status | Official API | Minimum representative permission | App gate and limits |
 | --- | --- | --- | --- | --- |
 | Login/Page discovery | 🟨 | Facebook Login + `/me/accounts` | `pages_show_list`, operation read permissions | Facebook Pages only; Page task/role. External customer use needs reviewed Advanced Access and commonly Business Verification. |
-| Text/image/video posts | ✅ | Pages Feed/Photos/Video APIs | `pages_manage_posts`, relevant read permissions | Page access token and task; no personal-profile publishing. Media/endpoint-specific limits and dynamic usage headers apply. |
-| Reels | ✅ | Page Video Reels publishing flow | `pages_manage_posts` | Page access/task; start/upload/finish flow and Reel media constraints. |
+| Text/image/video posts | ✅ | Pages Feed/Photos/Video APIs | `pages_manage_posts`, relevant read permissions | Page access token and task; no personal-profile publishing. Media/endpoint-specific limits and dynamic usage headers apply. The deployed adapter fixture-tests all three forms. |
+| Reels | ✅ | Page Video Reels publishing flow | `pages_manage_posts` | Page access/task; start/upload/finish flow and Reel media constraints. The deployed adapter checkpoints every phase and restricts credential-bearing transfer to Meta's exact upload host. |
 | Read comments | ✅ | Graph comments/feeds | `pages_read_engagement`; user-authored Page content may require `pages_read_user_content` | Page access and reviewed permission for external Pages. Cursor paging and dynamic Page/app quotas. |
 | Reply | ✅ | comments endpoint | `pages_manage_engagement` | Page task/authorization and App Review for managed external Pages. |
 | Delete | ✅ | Graph comment delete | `pages_manage_engagement` | Only comments the Page can moderate; provider semantics determine reversibility. |

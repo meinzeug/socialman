@@ -86,12 +86,14 @@ validated daily reports with definition-versioned raw observations, safe aggrega
 metadata, leased refresh and a configurable local request ceiling. YouTube custom
 thumbnails are retry-safe and fixture-tested. YouTube live-account validation plus Meta
 App Review/live-account validation remain release gates. Meta Page/Instagram account
-discovery plus Facebook text/image and Instagram JPEG/Reel/video-Story publishing are
-fixture-tested. Meta comment/reply fallback polling, explicit moderation mutations and
+discovery plus Facebook text/image/video/Reel and Instagram JPEG/Reel/video-Story
+publishing are fixture-tested. Meta comment/reply fallback polling, explicit moderation mutations and
 signed webhook ingestion are also fixture-tested. Webhook bodies are encrypted at rest
 and duplicate deliveries wake tenant-safe official-API reconciliation only once.
-Facebook video, Facebook Page Insights and Instagram media-level Insights remain under
-implementation; definition-safe Instagram daily account Insights are fixture-tested.
+Facebook Page Insights and Instagram media-level Insights remain under implementation;
+definition-safe Instagram daily account Insights are fixture-tested. Facebook Reel
+upload hosts are allowlisted before credentials are sent, and upload phases use encrypted
+restart checkpoints to prevent duplicate public posts.
 Validated app, Page and business-use-case usage pressure is projected per
 workspace/account without persisting access tokens or provider business IDs. A passing
 mock or HTTP fixture does **not** imply that a real
