@@ -27,6 +27,7 @@ Start with:
 - [Platform capability matrix](docs/platform-capabilities.md)
 - [Repository audit](docs/repository-audit.md)
 - [Architecture](docs/architecture.md)
+- [Privacy lifecycle](docs/privacy.md)
 
 ## Local foundation commands
 
@@ -97,7 +98,12 @@ definition-safe Instagram daily account Insights are fixture-tested. Facebook Re
 upload hosts are allowlisted before credentials are sent, and upload phases use encrypted
 restart checkpoints to prevent duplicate public posts.
 Validated app, Page and business-use-case usage pressure is projected per
-workspace/account without persisting access tokens or provider business IDs. A passing
+workspace/account without persisting access tokens or provider business IDs.
+The Settings area now exposes bounded retention policies, portable secret-free exports
+and an OWNER-only delayed Workspace deletion. Scheduling deletion freezes writes,
+revokes provider credentials, removes storage objects and finally cascades tenant data;
+only a hashed non-tenant receipt and expiring backups remain. Managed backup expiry and
+restore/re-deletion are still deployment release gates. A passing
 mock or HTTP fixture does **not** imply that a real
 platform integration has been approved or
 credential-tested. Live integration status and prerequisites are tracked in

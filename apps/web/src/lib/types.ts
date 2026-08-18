@@ -214,6 +214,47 @@ export interface MediaUploadSession {
   };
 }
 
+export interface RetentionPolicy {
+  readonly rawPayloadDays: number;
+  readonly commentRetentionDays: number;
+  readonly analyticsRetentionDays: number;
+  readonly aiPayloadDays: number;
+  readonly notificationDays: number;
+  readonly auditDays: number;
+  readonly outboxDays: number;
+  readonly exportAvailabilityDays: number;
+  readonly backupMaximumDays: number;
+  readonly lastAppliedAt: string | null;
+  readonly updatedAt: string;
+}
+
+export interface PrivacyExport {
+  readonly id: string;
+  readonly status: "QUEUED" | "PROCESSING" | "READY" | "FAILED" | "EXPIRED";
+  readonly sha256: string | null;
+  readonly sizeBytes: number | null;
+  readonly downloadAvailable: boolean;
+  readonly expiresAt: string | null;
+  readonly completedAt: string | null;
+  readonly errorMessage: string | null;
+  readonly createdAt: string;
+}
+
+export interface WorkspaceDeletion {
+  readonly id: string;
+  readonly status: "PENDING" | "PROCESSING" | "FAILED";
+  readonly scheduledFor: string;
+  readonly createdAt: string;
+  readonly lastError: string | null;
+}
+
+export interface PrivacyOverview {
+  readonly workspaceSlug: string;
+  readonly policy: RetentionPolicy;
+  readonly exports: readonly PrivacyExport[];
+  readonly deletion: WorkspaceDeletion | null;
+}
+
 export interface CalendarEntry {
   readonly id: string;
   readonly contentItemId: string;

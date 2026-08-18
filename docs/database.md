@@ -26,6 +26,11 @@ Committed migrations are ordered as follows:
 17. `20260818012000_live_sync_cursor_backfill` schedules eligible live integrations.
 18. `20260818013000_content_variant_thumbnails` adds a workspace-bound, inspected
     thumbnail asset relation to account-specific content variants.
+19. `20260818014000_webhook_ingress` isolates Meta callback ingestion.
+20. `20260818015000_privacy_lifecycle` adds retention, portable export, delayed deletion
+    and non-tenant deletion receipts.
+21. `20260818015100_privacy_runtime_grants` makes runtime privileges independent of the
+    migration runner while keeping receipts hidden from the API.
 
 ## Conventions
 
@@ -57,7 +62,8 @@ User ──< WorkspaceMember >── Workspace ──< Brand ──< SocialAccou
                                       ├──< CommentThread ──< Comment ──< AIAnalysis
                                       │                              └──< ModerationAction
                                       ├──< WebhookEvent / SyncCursor / OutboxEvent
-                                      └──< AnalyticsSnapshot / AuditLog / Notification
+                                      ├──< AnalyticsSnapshot / AuditLog / Notification
+                                      └── RetentionPolicy / PrivacyExport / DeletionRequest
 ```
 
 ## Core tables and constraints
@@ -159,6 +165,10 @@ is derived when published and failed/cancelled targets coexist.
   applying only definition-approved aggregation.
 - `audit_logs` are append-only, redacted and hash-chain-ready.
 - `notifications` store in-app delivery and future channel dispatch state.
+- `workspace_retention_policies` defines bounded category-level expiry and export/backup
+  availability. `privacy_exports` and `workspace_deletion_requests` use versioned,
+  bounded worker leases. `privacy_deletion_receipts` is deliberately global and stores
+  only hashed/minimal completion evidence after its workspace has been cascaded.
 
 ## Required indexes
 
@@ -207,10 +217,11 @@ and network identity, and keep `DATABASE_MIGRATION_URL` out of API/worker enviro
 Migrations are forward-only in production and tested from an empty database plus the
 previous release snapshot. Destructive column removal uses expand/migrate/contract.
 Workspace deletion is a state machine and deletion ledger, not one large synchronous
-cascade. Foreign-key cascades are limited to safe dependent configuration; audit and
-external cleanup require explicit jobs.
+cascade. A seven-day frozen grace state precedes official token revocation, credential
+destruction and object cleanup; only then does the transaction cascade relational data.
+See [privacy.md](privacy.md) for the exact export, retention and backup semantics.
 
-At this milestone, Prisma validation and migration/RLS source invariants pass. All seven
+At this milestone, Prisma validation and migration/RLS source invariants pass. All 21
 migrations were also applied to a disposable empty PostgreSQL 16 cluster. The demo seed
 was executed twice without duplicates; the API role saw zero tenant rows without
 context, three brands with the correct workspace context and zero with a different

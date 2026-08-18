@@ -145,6 +145,8 @@ packages are avoided.
 6. No comment or webhook ingestion without a provider-scoped deduplication key.
 7. No platform metric is normalized without its original definition and raw evidence.
 8. No unsupported provider operation is emulated with unofficial access.
+9. No workspace deletion cascades before provider credentials and referenced storage
+   objects have passed the retry-safe cleanup phase.
 
 ## ADR index
 
@@ -153,3 +155,6 @@ packages are avoided.
 - [ADR 0003 — SSE for MVP realtime](decisions/0003-sse-realtime.md)
 - [ADR 0004 — Capability descriptors](decisions/0004-capability-descriptors.md)
 - [ADR 0005 — Server-side sessions and Argon2id](decisions/0005-server-side-sessions-argon2id.md)
+- [ADR 0006 — YouTube comment polling](decisions/0006-youtube-comment-polling.md)
+- [ADR 0007 — Isolated webhook ingress](decisions/0007-isolated-webhook-ingress.md)
+- [ADR 0008 — Delayed workspace deletion](decisions/0008-delayed-workspace-deletion.md)

@@ -65,6 +65,7 @@ function storage(bytes: Buffer): ObjectStorage {
       await writeFile(destination, bytes, { mode: 0o600 });
     },
     uploadFile: () => Promise.resolve(),
+    deleteObject: () => Promise.resolve(),
   };
 }
 

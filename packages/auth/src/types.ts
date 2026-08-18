@@ -32,6 +32,7 @@ export interface WorkspaceMembership {
   readonly workspaceSlug: string;
   readonly workspaceName: string;
   readonly role: MemberRole;
+  readonly deletionScheduledAt?: Date | null;
 }
 
 export interface AuthRequestContext {

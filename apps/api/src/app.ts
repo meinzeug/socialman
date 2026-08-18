@@ -26,6 +26,10 @@ import {
   registerOAuthRoutes,
   type OAuthRoutesOptions,
 } from "./oauth-routes.js";
+import {
+  registerPrivacyRoutes,
+  type PrivacyRoutesOptions,
+} from "./privacy-routes.js";
 import { checkReadiness, type ReadinessProbe } from "./readiness.js";
 import {
   registerWorkspaceRoutes,
@@ -75,6 +79,7 @@ export interface CreateApiOptions {
   readonly auth?: Omit<AuthRoutesOptions, "allowedOrigin">;
   readonly media?: Omit<MediaRoutesOptions, "allowedOrigin">;
   readonly oauth?: Omit<OAuthRoutesOptions, "allowedOrigin">;
+  readonly privacy?: Omit<PrivacyRoutesOptions, "allowedOrigin">;
   readonly operations?: Omit<OperationsRoutesOptions, "allowedOrigin">;
   readonly workspaceEvents?: Omit<WorkspaceEventRoutesOptions, "allowedOrigin">;
   readonly workspace?: Omit<WorkspaceRoutesOptions, "allowedOrigin">;
@@ -203,6 +208,15 @@ export async function createApi(
     }
     registerOAuthRoutes(api, {
       ...options.oauth,
+      allowedOrigin,
+    });
+  }
+  if (options.privacy !== undefined) {
+    if (options.auth === undefined) {
+      throw new Error("Privacy routes require authentication routes");
+    }
+    registerPrivacyRoutes(api, {
+      ...options.privacy,
       allowedOrigin,
     });
   }

@@ -21,6 +21,7 @@ import { PostgresAuthRepository } from "./postgres-auth-repository.js";
 import { PostgresMediaRepository } from "./postgres-media-repository.js";
 import { PostgresOperationsRepository } from "./postgres-operations-repository.js";
 import { PostgresOAuthRepository } from "./postgres-oauth-repository.js";
+import { PostgresPrivacyRepository } from "./postgres-privacy-repository.js";
 import { PostgresWorkspaceRepository } from "./postgres-workspace-repository.js";
 import { PostgresWorkspaceEventRepository } from "./postgres-workspace-event-repository.js";
 
@@ -123,6 +124,12 @@ const api = await createApi({
     authService,
     appBaseUrl: config.APP_BASE_URL,
     apiBaseUrl: config.API_BASE_URL,
+    cookieName,
+  },
+  privacy: {
+    service: authService,
+    repository: new PostgresPrivacyRepository(infrastructure.database),
+    storage,
     cookieName,
   },
   operations: {

@@ -238,6 +238,41 @@ describe("AuthService", () => {
       service.authorizeWorkspace(login.principal, randomUUID(), "CONTENT_READ"),
     ).rejects.toThrow("Permission denied");
   });
+
+  it("freezes mutations but permits reads and cancellation after deletion is scheduled", async () => {
+    const { repository, service } = createFixture();
+    repository.credential = activeCredential();
+    repository.memberships.push({
+      workspaceId,
+      workspaceSlug: "demo",
+      workspaceName: "Demo",
+      role: "OWNER",
+      deletionScheduledAt: new Date("2026-08-25T00:00:00.000Z"),
+    });
+    const login = await service.login({
+      email: "user@example.test",
+      password: "correct-password",
+      ...requestContext,
+    });
+
+    await expect(
+      service.authorizeWorkspace(
+        login.principal,
+        workspaceId,
+        "WORKSPACE_READ",
+      ),
+    ).resolves.toMatchObject({ workspaceId });
+    await expect(
+      service.authorizeWorkspace(
+        login.principal,
+        workspaceId,
+        "WORKSPACE_DELETE",
+      ),
+    ).resolves.toMatchObject({ workspaceId });
+    await expect(
+      service.authorizeWorkspace(login.principal, workspaceId, "CONTENT_WRITE"),
+    ).rejects.toThrow("Workspace is frozen");
+  });
 });
 
 describe("normalizeEmail", () => {

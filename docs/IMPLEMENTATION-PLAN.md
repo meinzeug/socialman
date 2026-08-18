@@ -49,8 +49,12 @@ of provider approval.
 - Implemented and unit/PostgreSQL-tested: cross-workspace skip-locked OAuth refresh
   leases, encrypted atomic rotation, preservation of stable refresh tokens, bounded
   retry/backoff and audited `REAUTHORIZATION_REQUIRED` notifications.
-- Next vertical work: Facebook Page Insights, privacy lifecycle and production
-  operations.
+- Implemented and API/worker/PostgreSQL/browser tested: configurable retention,
+  secret-free portable workspace exports, short-lived downloads, a seven-day
+  owner-confirmed deletion freeze, provider credential revocation, storage cleanup,
+  relational cascade and non-tenant hashed deletion receipts. Restore/re-deletion and
+  immutable-backup expiry remain infrastructure release exercises.
+- Next vertical work: Facebook Page Insights and production operations.
   Live OAuth remains gated by provider credentials, exact redirect registration and
   review access.
 
@@ -418,6 +422,13 @@ comment reconciliation.
 
 ### TASK 8.1 — Privacy lifecycle and retention
 
+**Status:** Application lifecycle is implemented. Retention policies, portable exports,
+workspace freeze/cancellation, official credential revocation, object cleanup,
+transactional cascade and minimal hashed receipts are unit/API tested. Restricted API
+and worker role queries run against disposable PostgreSQL, and the Settings workflow is
+browser-tested. Managed-backup expiry evidence, restore/re-deletion and large-workspace
+scratch-volume tests remain production-environment gates.
+
 - **Goal:** make inventory, export, retention and deletion operational.
 - **Files:** privacy service/jobs/UI, retention policy tables, runbooks.
 - **Dependencies:** G2.
@@ -452,5 +463,5 @@ The credential-free vertical slice now includes Tasks **1.1–1.6**, **2.1–2.2
 **3.1–3.2**, the core of **3.3**, **4.1–4.3**, and the
 analysis/human-execution core of **5.2–5.4**. Operational calendar, analytics, AI usage,
 notifications, audit, search and system projections are also live. Remaining critical
-path: Facebook Page insights, privacy lifecycle and production drills. YouTube and Meta
-still need provider-approved live validation.
+path: Facebook Page insights and production drills. YouTube and Meta still need
+provider-approved live validation.

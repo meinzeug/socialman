@@ -41,6 +41,7 @@ interface MembershipRow extends QueryResultRow {
   readonly workspaceSlug: string;
   readonly workspaceName: string;
   readonly role: string;
+  readonly deletionScheduledAt: Date | null;
 }
 
 function parseUserStatus(value: string): UserStatus {
@@ -93,6 +94,7 @@ function mapMembership(row: MembershipRow): WorkspaceMembership {
     workspaceSlug: row.workspaceSlug,
     workspaceName: row.workspaceName,
     role: parseMemberRole(row.role),
+    deletionScheduledAt: row.deletionScheduledAt,
   };
 }
 
@@ -313,7 +315,7 @@ export class PostgresAuthRepository implements AuthRepository {
           SELECT
             membership."workspaceId"::text AS "workspaceId",
             workspace."slug" AS "workspaceSlug",
-            workspace."name" AS "workspaceName",
+            workspace."name" AS "workspaceName", workspace."deletionScheduledAt",
             membership."role"::text AS "role"
           FROM "workspace_members" AS membership
           INNER JOIN "workspaces" AS workspace
@@ -338,7 +340,7 @@ export class PostgresAuthRepository implements AuthRepository {
           SELECT
             membership."workspaceId"::text AS "workspaceId",
             workspace."slug" AS "workspaceSlug",
-            workspace."name" AS "workspaceName",
+            workspace."name" AS "workspaceName", workspace."deletionScheduledAt",
             membership."role"::text AS "role"
           FROM "workspace_members" AS membership
           INNER JOIN "workspaces" AS workspace

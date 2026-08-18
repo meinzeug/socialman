@@ -162,6 +162,16 @@ export class AuthService {
       throw new DomainError("PERMISSION_ERROR", "Permission denied");
     }
     requirePermission(membership.role, permission);
+    if (
+      membership.deletionScheduledAt != null &&
+      permission !== "WORKSPACE_READ" &&
+      permission !== "WORKSPACE_DELETE"
+    ) {
+      throw new DomainError(
+        "PERMISSION_ERROR",
+        "Workspace is frozen while deletion is scheduled",
+      );
+    }
     return membership;
   }
 

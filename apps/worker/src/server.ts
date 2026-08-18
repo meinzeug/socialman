@@ -42,8 +42,11 @@ import { PostgresMediaProcessingRepository } from "./postgres-media-repository.j
 import { PostgresModerationRepository } from "./postgres-moderation-repository.js";
 import { PostgresOAuthRefreshRepository } from "./postgres-oauth-refresh-repository.js";
 import { PostgresOutboxRepository } from "./postgres-outbox-repository.js";
-import { PostgresPublishingRepository } from "./postgres-publishing-repository.js";
 import { PostgresPlatformCredentialProvider } from "./postgres-platform-credential-provider.js";
+import { PostgresPrivacyProcessingRepository } from "./postgres-privacy-repository.js";
+import { PostgresPublishingRepository } from "./postgres-publishing-repository.js";
+import { PrivacyCredentialRevoker } from "./privacy-credential-revoker.js";
+import { PrivacyProcessor } from "./privacy-processor.js";
 import { PublishingProcessor } from "./publishing-processor.js";
 import { PostgresRateLimitManager } from "./rate-limit-manager.js";
 
@@ -274,6 +277,21 @@ const mediaProcessor = new MediaProcessor({
   processingTimeoutMs: 30 * 60_000,
   maxFileSizeBytes: 5 * 1024 * 1024 * 1024,
 });
+const privacyCredentialRevoker = new PrivacyCredentialRevoker(
+  database,
+  credentialVault,
+  oauthProviders,
+);
+const privacyProcessor = new PrivacyProcessor({
+  repository: new PostgresPrivacyProcessingRepository(database),
+  storage,
+  workerId,
+  batchSize: Math.min(config.OUTBOX_BATCH_SIZE, 10),
+  staleAfterMs: Math.max(config.OUTBOX_CLAIM_TTL_MS, 60 * 60_000),
+  processingTimeoutMs: 60 * 60_000,
+  disconnectAccount: async (input) =>
+    await privacyCredentialRevoker.disconnectAccount(input),
+});
 const controller = new AbortController();
 
 const requestShutdown = (signal: NodeJS.Signals): void => {
@@ -302,6 +320,7 @@ while (!controller.signal.aborted) {
       oauthRefresh,
       commentSync,
       analyticsSync,
+      privacy,
     ] = await Promise.all([
       dispatcher.dispatchOnce(controller.signal),
       publishingProcessor.processDue(controller.signal),
@@ -312,6 +331,7 @@ while (!controller.signal.aborted) {
       oauthRefreshProcessor.processDue(controller.signal),
       commentSyncProcessor.processDue(controller.signal),
       analyticsSyncProcessor.processDue(controller.signal),
+      privacyProcessor.processDue(controller.signal),
     ]);
     consecutiveFailures = 0;
     if (outbox.claimed > 0) {
@@ -346,6 +366,9 @@ while (!controller.signal.aborted) {
         { ...analyticsSync, workerId },
         "Analytics synchronization completed",
       );
+    }
+    if (Object.values(privacy).some((value) => value > 0)) {
+      logger.info({ ...privacy, workerId }, "Privacy lifecycle processed");
     }
   } catch (error) {
     consecutiveFailures += 1;

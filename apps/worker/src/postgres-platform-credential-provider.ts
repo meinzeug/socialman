@@ -7,7 +7,7 @@ import {
 } from "@social-man/platform-core";
 import type { YouTubeCredentialProvider } from "@social-man/platform-youtube";
 
-interface CredentialRow extends QueryResultRow {
+export interface StoredCredentialEnvelopeRow extends QueryResultRow {
   readonly platformSlug: string;
   readonly providerAccountId: string;
   readonly accountStatus: string;
@@ -22,7 +22,9 @@ interface CredentialRow extends QueryResultRow {
   readonly keyVersion: string;
 }
 
-function tokenEnvelope(row: CredentialRow): TokenEnvelope {
+export function storedTokenEnvelope(
+  row: StoredCredentialEnvelopeRow,
+): TokenEnvelope {
   const hasRefresh = row.refreshTokenCiphertext !== null;
   if (
     hasRefresh !== (row.refreshTokenNonce !== null) ||
@@ -65,7 +67,7 @@ export class PostgresPlatformCredentialProvider implements YouTubeCredentialProv
     readonly accessToken: string;
     readonly providerAccountId: string;
   }> {
-    const result = await this.database.query<CredentialRow>(
+    const result = await this.database.query<StoredCredentialEnvelopeRow>(
       `
         SELECT platform."slug" AS "platformSlug", account."providerAccountId",
           account."status"::text AS "accountStatus", credential."accessExpiresAt",
@@ -103,7 +105,10 @@ export class PostgresPlatformCredentialProvider implements YouTubeCredentialProv
       );
     }
     const binding = `${context.workspaceId}:${row.platformSlug}:${row.providerAccountId}`;
-    const tokens = await this.vault.decryptTokens(binding, tokenEnvelope(row));
+    const tokens = await this.vault.decryptTokens(
+      binding,
+      storedTokenEnvelope(row),
+    );
     return {
       accessToken: tokens.accessToken,
       providerAccountId: row.providerAccountId,

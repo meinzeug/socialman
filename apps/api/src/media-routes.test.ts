@@ -83,6 +83,7 @@ function fakes() {
     }),
     downloadToFile: vi.fn(),
     uploadFile: vi.fn(),
+    deleteObject: vi.fn(),
   };
   return { auth, repository, storage };
 }

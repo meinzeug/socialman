@@ -78,6 +78,12 @@ Implemented endpoints in the current vertical slice:
 | `GET` | `/api/v1/workspaces/:workspaceId/automation/rules` | `WORKSPACE_READ`; versioned scoped rules and match counts |
 | `POST` | `/api/v1/workspaces/:workspaceId/automation/rules` | `AUTOMATIONS_MANAGE`; bounded typed condition tree and explicit auto consent |
 | `PATCH` | `/api/v1/workspaces/:workspaceId/automation/rules/:ruleId` | `AUTOMATIONS_MANAGE`; optimistic enable/disable mutation |
+| `GET` | `/api/v1/workspaces/:workspaceId/privacy` | `WORKSPACE_READ`; policy, recent exports and deletion state |
+| `PATCH` | `/api/v1/workspaces/:workspaceId/privacy/retention` | exact-origin + `WORKSPACE_MANAGE`; bounded retention values |
+| `POST` | `/api/v1/workspaces/:workspaceId/privacy/exports` | exact-origin + `WORKSPACE_MANAGE`; one active export, `202` |
+| `GET` | `/api/v1/workspaces/:workspaceId/privacy/exports/:exportId/download` | `WORKSPACE_READ`; private URL valid for at most five minutes |
+| `POST` | `/api/v1/workspaces/:workspaceId/privacy/deletion` | exact-origin + OWNER-only `WORKSPACE_DELETE`; exact slug, seven-day grace, `202` |
+| `DELETE` | `/api/v1/workspaces/:workspaceId/privacy/deletion` | exact-origin + OWNER-only cancellation before active deletion |
 
 The broader target resource surface remains:
 
@@ -177,3 +183,9 @@ an explicit reset so clients reload current projections.
 The stream sends heartbeats, disables proxy buffering, applies bounded write
 backpressure and rotates long-lived connections. Browser credentials are accepted only
 for the configured application origin.
+
+Privacy endpoints always use `Cache-Control: no-store`. Export requests are limited to
+three per hour and never return an object key. A scheduled deletion centrally denies
+every permission except `WORKSPACE_READ` and `WORKSPACE_DELETE`, so adding a future
+mutation route cannot accidentally bypass the freeze. Full lifecycle semantics are in
+[privacy.md](privacy.md).

@@ -1370,6 +1370,106 @@ select:focus-visible {
   margin-right: 8px;
   color: var(--accent-dark);
 }
+.privacy-panel {
+  margin-top: 18px;
+  padding: 22px;
+}
+.privacy-panel .panel-heading {
+  align-items: flex-start;
+}
+.privacy-panel .panel-heading p:not(.eyebrow),
+.privacy-danger-card > p,
+.deletion-scheduled p {
+  max-width: 650px;
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.6;
+}
+.retention-grid {
+  margin-top: 20px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px 14px;
+}
+.retention-grid .field {
+  margin-bottom: 12px;
+}
+.retention-grid .field em {
+  min-height: 28px;
+  margin-top: 5px;
+  display: block;
+  color: var(--muted);
+  font-size: 8px;
+  font-style: normal;
+  line-height: 1.45;
+}
+.privacy-lower-grid {
+  margin-top: 18px;
+  align-items: start;
+}
+.compact-heading {
+  align-items: flex-start;
+}
+.privacy-export-list {
+  margin-top: 14px;
+}
+.privacy-export-list > article {
+  min-height: 65px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.privacy-export-list > article > div {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 5px 8px;
+}
+.privacy-export-list strong,
+.privacy-export-list small {
+  display: block;
+}
+.privacy-export-list strong {
+  font-size: 9px;
+}
+.privacy-export-list small {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 8px;
+}
+.privacy-danger-card {
+  border-color: color-mix(in srgb, var(--danger) 28%, var(--line));
+}
+.privacy-danger-card .field {
+  margin-top: 18px;
+}
+.privacy-danger-card .danger-button {
+  width: 100%;
+  min-height: 38px;
+}
+.deletion-scheduled {
+  margin-top: 18px;
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--danger) 28%, var(--line));
+  border-radius: 9px;
+  background: var(--danger-soft);
+}
+.deletion-scheduled strong {
+  margin: 10px 0 4px;
+  display: block;
+  font-size: 11px;
+}
+.deletion-scheduled .secondary-button {
+  margin-top: 12px;
+}
+.danger-text {
+  color: var(--danger) !important;
+}
 .inbox-shell {
   min-height: 650px;
   display: grid;
@@ -2531,6 +2631,9 @@ select:focus-visible {
   .system-health-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .retention-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .composer-targets {
     position: static;
   }
@@ -2612,6 +2715,7 @@ select:focus-visible {
   }
   .account-grid,
   .settings-layout,
+  .retention-grid,
   .analytics-grid,
   .system-health-grid {
     grid-template-columns: 1fr;

@@ -4,6 +4,7 @@ import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
 import {
+  DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
   PutObjectCommand,
@@ -56,6 +57,7 @@ export interface ObjectStorage {
     metadata: Readonly<Record<string, string>>,
     signal: AbortSignal,
   ): Promise<void>;
+  deleteObject(key: string, signal?: AbortSignal): Promise<void>;
 }
 
 export interface S3ObjectStorageOptions {
@@ -271,6 +273,17 @@ export class S3ObjectStorage implements ObjectStorage {
       );
     } catch (error) {
       throw storageFailure("upload", error);
+    }
+  }
+
+  public async deleteObject(key: string, signal?: AbortSignal): Promise<void> {
+    try {
+      await this.client.send(
+        new DeleteObjectCommand({ Bucket: this.options.bucket, Key: key }),
+        signal === undefined ? undefined : { abortSignal: signal },
+      );
+    } catch (error) {
+      throw storageFailure("deletion", error);
     }
   }
 }

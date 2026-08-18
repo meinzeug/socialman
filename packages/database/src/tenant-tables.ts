@@ -29,4 +29,7 @@ export const WORKSPACE_SCOPED_TABLES = [
   "provider_quota_debits",
   "audit_logs",
   "notifications",
+  "workspace_retention_policies",
+  "privacy_exports",
+  "workspace_deletion_requests",
 ] as const;

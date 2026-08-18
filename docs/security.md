@@ -121,6 +121,20 @@ Analytics responses use the same bounded JSON reader. Only allowlisted metric na
 validated numeric/day cells cross the adapter boundary; monetary and arbitrary filter
 metrics cannot be requested through the current worker profile.
 
+## Privacy lifecycle boundary
+
+Portable exports explicitly exclude all credential, PKCE, wrapped-key and encrypted
+webhook fields before serialization. Archives are private objects with SHA-256 evidence,
+short-lived signed downloads and automatic expiry. Workspace deletion has an OWNER-only
+exact-slug confirmation and seven-day grace period; central RBAC freezes new writes as
+soon as it is scheduled. External token revocation precedes local envelope destruction,
+and object deletion precedes the transactional relational cascade. The surviving
+receipt contains a one-way workspace identifier and is not selectable by the API role.
+
+Backup expiry is an infrastructure obligation and is never represented as immediate
+physical deletion. Restore procedures must replay deletion receipts before restored
+data becomes available. See [privacy.md](privacy.md).
+
 ## Review gates
 
 The dependency tree currently pins `deepmerge-ts` 8.0.1 through an npm override because

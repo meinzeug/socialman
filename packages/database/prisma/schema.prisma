@@ -199,25 +199,42 @@ enum NotificationStatus {
   DISMISSED
 }
 
+enum PrivacyExportStatus {
+  QUEUED
+  PROCESSING
+  READY
+  FAILED
+  EXPIRED
+}
+
+enum WorkspaceDeletionStatus {
+  PENDING
+  PROCESSING
+  FAILED
+}
+
 model User {
-  id                       String                    @id @default(uuid()) @db.Uuid
-  email                    String                    @unique @db.VarChar(320)
-  normalizedEmail          String                    @unique @db.VarChar(320)
-  displayName              String                    @db.VarChar(160)
-  passwordHash             String?                   @db.Text
-  status                   UserStatus                @default(PENDING)
-  createdAt                DateTime                  @default(now()) @db.Timestamptz(3)
-  updatedAt                DateTime                  @updatedAt @db.Timestamptz(3)
-  ownedWorkspaces          Workspace[]               @relation("WorkspaceOwner")
-  memberships              WorkspaceMember[]
-  sessions                 UserSession[]
-  authEvents               AuthEvent[]
-  uploadedMedia            MediaAsset[]              @relation("MediaUploader")
-  createdContent           ContentItem[]             @relation("ContentCreator")
-  requestedJobs            PublishingJob[]           @relation("PublishingRequester")
-  moderationActions        ModerationAction[]        @relation("ModerationActor")
-  auditLogs                AuditLog[]                @relation("AuditActor")
-  oauthAuthorizationStates OAuthAuthorizationState[]
+  id                        String                     @id @default(uuid()) @db.Uuid
+  email                     String                     @unique @db.VarChar(320)
+  normalizedEmail           String                     @unique @db.VarChar(320)
+  displayName               String                     @db.VarChar(160)
+  passwordHash              String?                    @db.Text
+  status                    UserStatus                 @default(PENDING)
+  createdAt                 DateTime                   @default(now()) @db.Timestamptz(3)
+  updatedAt                 DateTime                   @updatedAt @db.Timestamptz(3)
+  ownedWorkspaces           Workspace[]                @relation("WorkspaceOwner")
+  memberships               WorkspaceMember[]
+  sessions                  UserSession[]
+  authEvents                AuthEvent[]
+  uploadedMedia             MediaAsset[]               @relation("MediaUploader")
+  createdContent            ContentItem[]              @relation("ContentCreator")
+  requestedJobs             PublishingJob[]            @relation("PublishingRequester")
+  moderationActions         ModerationAction[]         @relation("ModerationActor")
+  auditLogs                 AuditLog[]                 @relation("AuditActor")
+  oauthAuthorizationStates  OAuthAuthorizationState[]
+  requestedPrivacyExports   PrivacyExport[]            @relation("PrivacyExportRequester")
+  requestedWorkspaceDeletes WorkspaceDeletionRequest[] @relation("WorkspaceDeletionRequester")
+  updatedRetentionPolicies  WorkspaceRetentionPolicy[] @relation("RetentionPolicyUpdater")
 
   @@map("users")
 }
@@ -267,6 +284,8 @@ model Workspace {
   defaultTimezone           String                     @default("UTC") @db.VarChar(100)
   moderationMode            ModerationMode             @default(ASSIST)
   ownerId                   String                     @db.Uuid
+  deletionScheduledAt       DateTime?                  @db.Timestamptz(3)
+  deletionStartedAt         DateTime?                  @db.Timestamptz(3)
   createdAt                 DateTime                   @default(now()) @db.Timestamptz(3)
   updatedAt                 DateTime                   @updatedAt @db.Timestamptz(3)
   owner                     User                       @relation("WorkspaceOwner", fields: [ownerId], references: [id], onDelete: Restrict)
@@ -301,6 +320,9 @@ model Workspace {
   providerQuotaDebits       ProviderQuotaDebit[]
   auditLogs                 AuditLog[]
   notifications             Notification[]
+  retentionPolicy           WorkspaceRetentionPolicy?
+  privacyExports            PrivacyExport[]
+  deletionRequest           WorkspaceDeletionRequest?
 
   @@index([ownerId])
   @@map("workspaces")
@@ -1214,4 +1236,91 @@ model Notification {
 
   @@index([workspaceId, status, createdAt(sort: Desc)])
   @@map("notifications")
+}
+
+model WorkspaceRetentionPolicy {
+  workspaceId            String    @id @db.Uuid
+  rawPayloadDays         Int       @default(30)
+  commentRetentionDays   Int       @default(730)
+  analyticsRetentionDays Int       @default(730)
+  aiPayloadDays          Int       @default(90)
+  notificationDays       Int       @default(180)
+  auditDays              Int       @default(2555)
+  outboxDays             Int       @default(30)
+  exportAvailabilityDays Int       @default(7)
+  backupMaximumDays      Int       @default(35)
+  lastAppliedAt          DateTime? @db.Timestamptz(3)
+  updatedById            String?   @db.Uuid
+  createdAt              DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime  @updatedAt @db.Timestamptz(3)
+  workspace              Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  updatedBy              User?     @relation("RetentionPolicyUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([lastAppliedAt])
+  @@map("workspace_retention_policies")
+}
+
+model PrivacyExport {
+  id                  String              @id @default(uuid()) @db.Uuid
+  workspaceId         String              @db.Uuid
+  requestedById       String              @db.Uuid
+  status              PrivacyExportStatus @default(QUEUED)
+  objectKey           String?             @unique @db.Text
+  sha256              String?             @db.Char(64)
+  sizeBytes           BigInt?
+  manifest            Json?
+  stateVersion        Int                 @default(1)
+  attemptCount        Int                 @default(0)
+  maxAttempts         Int                 @default(3)
+  nextAttemptAt       DateTime?           @db.Timestamptz(3)
+  processingStartedAt DateTime?           @db.Timestamptz(3)
+  errorCode           String?             @db.VarChar(100)
+  errorMessage        String?             @db.Text
+  expiresAt           DateTime?           @db.Timestamptz(3)
+  completedAt         DateTime?           @db.Timestamptz(3)
+  createdAt           DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime            @updatedAt @db.Timestamptz(3)
+  workspace           Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  requestedBy         User                @relation("PrivacyExportRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+
+  @@unique([workspaceId, id])
+  @@index([workspaceId, createdAt(sort: Desc)])
+  @@index([status, nextAttemptAt, createdAt])
+  @@map("privacy_exports")
+}
+
+model WorkspaceDeletionRequest {
+  id                  String                  @id @default(uuid()) @db.Uuid
+  workspaceId         String                  @unique @db.Uuid
+  requestedById       String                  @db.Uuid
+  status              WorkspaceDeletionStatus @default(PENDING)
+  scheduledFor        DateTime                @db.Timestamptz(3)
+  stateVersion        Int                     @default(1)
+  attemptCount        Int                     @default(0)
+  maxAttempts         Int                     @default(10)
+  nextAttemptAt       DateTime?               @db.Timestamptz(3)
+  processingStartedAt DateTime?               @db.Timestamptz(3)
+  lastError           String?                 @db.Text
+  createdAt           DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime                @updatedAt @db.Timestamptz(3)
+  workspace           Workspace               @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  requestedBy         User                    @relation("WorkspaceDeletionRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+
+  @@index([status, scheduledFor, nextAttemptAt])
+  @@map("workspace_deletion_requests")
+}
+
+model PrivacyDeletionReceipt {
+  id                     String   @id @default(uuid()) @db.Uuid
+  workspaceIdHash        String   @unique @db.Char(64)
+  requestId              String   @unique @db.Uuid
+  requestedAt            DateTime @db.Timestamptz(3)
+  completedAt            DateTime @db.Timestamptz(3)
+  backupExpiryExpectedAt DateTime @db.Timestamptz(3)
+  deletedObjectCount     Int
+  deletionCounts         Json
+  receiptHash            String   @unique @db.Char(64)
+
+  @@index([completedAt(sort: Desc)])
+  @@map("privacy_deletion_receipts")
 }

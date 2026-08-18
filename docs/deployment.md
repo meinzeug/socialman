@@ -63,7 +63,7 @@ an isolated-channel publish/reconcile smoke test and quota alerting.
 `videos.insert` allocation (default 100). A value larger than the Cloud Console grant can
 only weaken preflight protection; it does not increase provider quota.
 
-At the 2026-08-17 implementation host, Node.js and FFmpeg were available, but the Docker
+At the 2026-08-18 implementation host, Node.js and FFmpeg were available, but the Docker
 CLI was not installed. A disposable isolated PostgreSQL 16 cluster was therefore used
 to apply all migrations, run the seed twice, verify fail-closed/correct/wrong-workspace
 RLS behavior and execute real login/session/logout queries through `socialman_app`.
@@ -71,6 +71,16 @@ The target PostgreSQL 17 Compose image, Redis and MinIO still require Docker/CI 
 on this host because the Docker CLI is unavailable.
 With those dependencies unavailable, `/health` stayed `200`, `/ready` returned a
 sanitized `503`; the worker showed sanitized exponential backoff and graceful shutdown.
+The complete 21-migration chain, demo seed and restricted-role privacy lifecycle were
+also rerun from an empty database after reproducing the Compose role/bootstrap order.
+
+Privacy export workers require private ephemeral scratch sized for one complete
+workspace export plus archive overhead. Apply a filesystem quota, encrypt the worker
+volume, remove it on restart and permit egress only to PostgreSQL, configured OAuth
+revocation endpoints and private object storage. Configure object lifecycle as a second
+line of defense for `workspaces/*/privacy/exports/*`. Backup lifecycle must be no longer
+than each workspace's recorded `backupMaximumDays`; after restore, replay deletion
+receipts before opening traffic.
 
 ## Production topology
 
@@ -97,7 +107,8 @@ account/provider health and alerts; they do not make the complete application un
 5. deploy web;
 6. observe queue age/error/quota/token dashboards;
 7. run contract smoke tests with isolated accounts;
-8. contract/remove old schema only in a later release.
+8. verify export, workspace deletion and restored-backup re-deletion exercises;
+9. contract/remove old schema only in a later release.
 
 Rollback never reverses a destructive migration. Publishing workers are drained before
 incompatible adapter/state changes.
