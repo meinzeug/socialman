@@ -35,6 +35,7 @@ export const SERVER_CONFIG_KEYS = [
   "YOUTUBE_CLIENT_ID",
   "YOUTUBE_CLIENT_SECRET",
   "YOUTUBE_ALLOW_PUBLIC_UPLOADS",
+  "YOUTUBE_UPLOAD_DAILY_LIMIT",
 ] as const;
 
 const booleanString = z
@@ -118,6 +119,7 @@ const baseConfigSchema = z
     YOUTUBE_CLIENT_ID: optionalString(1),
     YOUTUBE_CLIENT_SECRET: optionalString(8),
     YOUTUBE_ALLOW_PUBLIC_UPLOADS: booleanString.default(false),
+    YOUTUBE_UPLOAD_DAILY_LIMIT: z.coerce.number().int().positive().default(100),
   })
   .strict()
   .superRefine((config, context) => {

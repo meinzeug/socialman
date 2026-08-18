@@ -11,7 +11,11 @@ import {
   formatNumber,
 } from "../../../components/ui";
 import { apiRequest, workspacePath } from "../../../lib/api";
-import type { AuditEntry, SystemStatus } from "../../../lib/types";
+import type {
+  AuditEntry,
+  RateLimitBucket,
+  SystemStatus,
+} from "../../../lib/types";
 import { subscribeWorkspaceRefresh } from "../../../lib/workspace-events";
 import { useAuth } from "../../providers";
 
@@ -19,18 +23,25 @@ export default function SystemPage() {
   const { workspaceId } = useAuth();
   const [status, setStatus] = useState<SystemStatus | null>(null);
   const [audit, setAudit] = useState<readonly AuditEntry[] | null>(null);
+  const [rateLimits, setRateLimits] = useState<
+    readonly RateLimitBucket[] | null
+  >(null);
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(async () => {
     if (workspaceId === null) return;
     try {
-      const [nextStatus, nextAudit] = await Promise.all([
+      const [nextStatus, nextAudit, nextRateLimits] = await Promise.all([
         apiRequest<SystemStatus>(workspacePath(workspaceId, "system")),
         apiRequest<readonly AuditEntry[]>(
           workspacePath(workspaceId, "audit?limit=100"),
         ),
+        apiRequest<readonly RateLimitBucket[]>(
+          workspacePath(workspaceId, "system/rate-limits"),
+        ),
       ]);
       setStatus(nextStatus);
       setAudit(nextAudit);
+      setRateLimits(nextRateLimits);
       setError(null);
     } catch (requestError) {
       setError(
@@ -53,7 +64,7 @@ export default function SystemPage() {
         description="Queues, Medienstatus, Quotas und revisionsfähige Benutzer-/Worker-Aktionen."
       />
       {error === null ? null : <ErrorBanner message={error} />}
-      {status === null || audit === null ? (
+      {status === null || audit === null || rateLimits === null ? (
         <LoadingPanel />
       ) : (
         <>
@@ -112,9 +123,49 @@ export default function SystemPage() {
               <div>
                 <small>Rate Limits</small>
                 <strong>{status.expiringRateLimits} kritisch</strong>
-                <p>Account-spezifische Buckets</p>
+                <p>Deployment- und Account-Buckets</p>
               </div>
             </article>
+          </section>
+          <section className="panel table-panel system-quota-panel">
+            <div className="panel-heading">
+              <div>
+                <p className="eyebrow">QUOTA BUDGETS</p>
+                <h2>Provider-Limits</h2>
+              </div>
+              <span className="count-badge">{rateLimits.length}</span>
+            </div>
+            <div className="operations-table">
+              <div className="operations-table-head">
+                <span>Plattform / Account</span>
+                <span>Bucket</span>
+                <span>Verbleibend</span>
+                <span>Limit</span>
+                <span>Reset</span>
+              </div>
+              {rateLimits.length === 0 ? (
+                <p className="muted table-empty">
+                  Noch keine Provider-Quota beobachtet. Der erste
+                  reservierungspflichtige Aufruf erzeugt einen Snapshot.
+                </p>
+              ) : (
+                rateLimits.map((bucket) => (
+                  <div className="operations-table-row" key={bucket.id}>
+                    <strong>
+                      {bucket.platform.toUpperCase()}
+                      <small>{bucket.accountDisplayName ?? "Deployment"}</small>
+                    </strong>
+                    <span>
+                      {bucket.quotaType}
+                      <small>{bucket.source}</small>
+                    </span>
+                    <span>{bucket.remaining ?? "—"}</span>
+                    <span>{bucket.limit ?? "—"}</span>
+                    <span>{formatDate(bucket.resetAt)}</span>
+                  </div>
+                ))
+              )}
+            </div>
           </section>
           <section className="panel table-panel">
             <div className="panel-heading">

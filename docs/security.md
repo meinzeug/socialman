@@ -104,6 +104,12 @@ platform, operation, duration and safe error category. Denylisted keys include t
 authorization, cookie, secret, password, code verifier, webhook signature, signed URL
 and raw comment/content bodies. Provider error bodies are redacted before persistence.
 
+Deployment-wide provider quota buckets are writable only by the cross-workspace worker;
+the API role is explicitly revoked. Tenant-owned debit evidence has RLS, while the UI
+receives a separately keyed workspace snapshot without the shared project bucket key.
+Quota reservation happens before provider mutation and is idempotent within the provider
+window; a crash can conservatively overcount but cannot overspend the configured budget.
+
 ## Review gates
 
 The dependency tree currently pins `deepmerge-ts` 8.0.1 through an npm override because

@@ -147,7 +147,7 @@ export class PostgresPublishingRepository implements PublishingRepository {
             SELECT target."id"
             FROM "publishing_targets" AS target
             WHERE (
-              target."status" IN ('QUEUED', 'RETRYING', 'RECONCILING')
+              target."status" IN ('QUEUED', 'RETRYING', 'RECONCILING', 'WAITING_RATE_LIMIT')
               OR (
                 target."status" IN ('PROCESSING', 'UPLOADING')
                 AND target."updatedAt" < NOW() - ($2::integer * INTERVAL '1 millisecond')
@@ -423,6 +423,47 @@ export class PostgresPublishingRepository implements PublishingRepository {
       ],
     );
     return updated.rowCount === 1;
+  }
+
+  public async deferForRateLimit(
+    target: PublishingTargetLease,
+    resetAt: Date,
+    _quotaTypes: readonly string[],
+  ): Promise<boolean> {
+    const client = await this.database.connect();
+    try {
+      await client.query("BEGIN");
+      const updated = await client.query(
+        `
+          UPDATE "publishing_targets"
+          SET "status" = 'WAITING_RATE_LIMIT', "nextAttemptAt" = $4,
+            "attemptCount" = GREATEST("attemptCount" - 1, 0),
+            "lastErrorCategory" = 'RATE_LIMIT',
+            "lastErrorMessage" = 'Platform quota reservation deferred',
+            "updatedAt" = NOW()
+          WHERE "id" = $1::uuid AND "workspaceId" = $2::uuid
+            AND "stateVersion" = $3 AND "status" = 'PROCESSING'
+        `,
+        [target.id, target.workspaceId, target.stateVersion, resetAt],
+      );
+      if (updated.rowCount !== 1) {
+        await client.query("ROLLBACK");
+        return false;
+      }
+      await client.query(
+        `DELETE FROM "publishing_attempts" WHERE "publishingTargetId" = $1::uuid
+          AND "attemptNumber" = $2 AND "status" = 'STARTED'`,
+        [target.id, target.attemptNumber],
+      );
+      await this.refreshJobStatus(client, target.id);
+      await client.query("COMMIT");
+      return true;
+    } catch (error) {
+      await rollback(client);
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   private async refreshJobStatus(

@@ -1,5 +1,5 @@
 import { hostname } from "node:os";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import { Pool } from "pg";
 import pino from "pino";
@@ -37,6 +37,7 @@ import { PostgresOutboxRepository } from "./postgres-outbox-repository.js";
 import { PostgresPublishingRepository } from "./postgres-publishing-repository.js";
 import { PostgresPlatformCredentialProvider } from "./postgres-platform-credential-provider.js";
 import { PublishingProcessor } from "./publishing-processor.js";
+import { PostgresRateLimitManager } from "./rate-limit-manager.js";
 
 const config = loadWorkerServerConfig();
 const logger = pino({
@@ -109,15 +110,24 @@ const oauthKeys = new LocalKeyEncryptionKeyProvider(
   config.TOKEN_ENCRYPTION_KEY,
 );
 const credentialVault = new CredentialVault(oauthKeys);
-if (config.ENABLE_YOUTUBE) {
+if (
+  config.ENABLE_YOUTUBE &&
+  config.YOUTUBE_CLIENT_ID !== undefined &&
+  config.YOUTUBE_CLIENT_SECRET !== undefined
+) {
   adapters.set(
     "youtube",
     new YouTubePlatformAdapter({
+      quotaProjectKey: createHash("sha256")
+        .update(config.YOUTUBE_CLIENT_ID)
+        .digest("hex")
+        .slice(0, 32),
       credentials: new PostgresPlatformCredentialProvider(
         database,
         credentialVault,
       ),
       allowPublicUploads: config.YOUTUBE_ALLOW_PUBLIC_UPLOADS,
+      dailyUploadLimit: config.YOUTUBE_UPLOAD_DAILY_LIMIT,
     }),
   );
 }
@@ -140,6 +150,7 @@ const publishingProcessor = new PublishingProcessor({
   callTimeoutMs: 60_000,
   mediaUrlSigner: storage,
   operationStateVault: new TransientSecretVault(oauthKeys),
+  rateLimitManager: new PostgresRateLimitManager(database),
 });
 const aiAnalysisProcessor = new AIAnalysisProcessor({
   repository: new PostgresAIAnalysisRepository(database),

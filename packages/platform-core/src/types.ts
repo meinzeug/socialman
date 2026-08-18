@@ -124,6 +124,18 @@ export interface PublishResult {
   readonly raw: Readonly<Record<string, unknown>>;
 }
 
+export interface ProviderQuotaRequirement {
+  /** Stable, non-secret deployment/provider bucket identity. */
+  readonly bucketKey: string;
+  readonly quotaType: string;
+  readonly scope: "DEPLOYMENT" | "ACCOUNT";
+  readonly units: number;
+  readonly limit: number;
+  readonly windowStartedAt: string;
+  readonly resetAt: string;
+  readonly sourceUrl: string;
+}
+
 export interface PlatformPost {
   readonly platformPostId: string;
   readonly url: string | null;

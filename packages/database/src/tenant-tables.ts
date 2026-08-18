@@ -26,6 +26,7 @@ export const WORKSPACE_SCOPED_TABLES = [
   "outbox_events",
   "analytics_snapshots",
   "rate_limit_buckets",
+  "provider_quota_debits",
   "audit_logs",
   "notifications",
 ] as const;

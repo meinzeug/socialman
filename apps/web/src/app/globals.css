@@ -2277,6 +2277,9 @@ select:focus-visible {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 13px;
 }
+.system-quota-panel {
+  margin-bottom: 18px;
+}
 .health-card {
   min-height: 116px;
   padding: 17px;

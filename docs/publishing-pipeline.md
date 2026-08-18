@@ -41,6 +41,13 @@ Aggregate status is derived:
 8. The worker stores provider IDs/result and emits the outcome in one transaction.
 9. SSE reports a projection update; clients may reload authoritative target state.
 
+Quota requirements are declared by the adapter before mutation. The worker serializes
+deployment-wide bucket updates in PostgreSQL and records a unique debit per target,
+attempt, provider bucket and quota window. An exhausted preflight moves the target to
+`WAITING_RATE_LIMIT`, removes the not-yet-started attempt and schedules it for the
+provider reset, so waiting does not burn through `maxAttempts`. Workspace UI reads only
+a tenant projection; the shared deployment key/ledger is inaccessible to the API role.
+
 ## Idempotency and uncertain outcomes
 
 The API accepts `Idempotency-Key` for request creation. Each target receives a separate

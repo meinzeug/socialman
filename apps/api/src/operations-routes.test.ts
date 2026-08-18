@@ -65,6 +65,7 @@ function createFakes() {
       expiringRateLimits: 0,
       lastEventAt: null,
     }),
+    listRateLimits: vi.fn().mockResolvedValue([]),
     listAutomationRules: vi.fn().mockResolvedValue([]),
     createAutomationRule: vi.fn().mockResolvedValue({
       id: "e51c2161-9715-4fad-b020-9764b8fc62d4",
@@ -191,6 +192,27 @@ describe("operations routes", () => {
       "statistik",
       12,
     );
+  });
+
+  it("exposes only the authorized workspace quota snapshots", async () => {
+    const fakes = createFakes();
+    const api = await testApi(fakes);
+    const response = await api.inject({
+      method: "GET",
+      url: `/api/v1/workspaces/${workspaceId}/system/rate-limits`,
+      headers: { cookie: `__Host-socialman_session=${"t".repeat(43)}` },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(fakes.auth.authorizeWorkspace).toHaveBeenCalledWith(
+      principal,
+      workspaceId,
+      "WORKSPACE_READ",
+    );
+    expect(fakes.repository.listRateLimits).toHaveBeenCalledWith({
+      userId,
+      workspaceId,
+    });
   });
 
   it("validates condition trees before creating versioned rules", async () => {

@@ -71,6 +71,7 @@ function response(
 describe("YouTubePlatformAdapter publishing", () => {
   it("reports only operations implemented by the deployed adapter", () => {
     const adapter = new YouTubePlatformAdapter({
+      quotaProjectKey: "test-project",
       credentials: {
         getAccessToken: vi.fn().mockResolvedValue("access-token"),
       },
@@ -91,6 +92,49 @@ describe("YouTubePlatformAdapter publishing", () => {
       effective.find((capability) => capability.key === "COMMENTS_READ")
         ?.available,
     ).toBe(false);
+  });
+
+  it("reserves one deployment upload call only before session creation", () => {
+    const adapter = new YouTubePlatformAdapter({
+      quotaProjectKey: "project-fingerprint",
+      dailyUploadLimit: 17,
+      credentials: {
+        getAccessToken: vi.fn().mockResolvedValue("access-token"),
+      },
+      now: () => new Date("2026-08-18T18:00:00.000Z"),
+    });
+
+    expect(
+      adapter.publishing.getQuotaRequirements(context, publishRequest),
+    ).toEqual([
+      {
+        bucketKey: "youtube:project-fingerprint:videos.insert",
+        quotaType: "videos.insert.daily",
+        scope: "DEPLOYMENT",
+        units: 1,
+        limit: 17,
+        windowStartedAt: "2026-08-18T07:00:00.000Z",
+        resetAt: "2026-08-19T07:00:00.000Z",
+        sourceUrl:
+          "https://developers.google.com/youtube/v3/determine_quota_cost",
+      },
+    ]);
+    expect(
+      adapter.publishing.getQuotaRequirements(
+        {
+          ...context,
+          providerOperationState: {
+            kind: "youtube-resumable-v1",
+            uploadUrl:
+              "https://www.googleapis.com/upload/youtube/v3/videos?upload_id=existing",
+            sizeBytes: 5,
+            mimeType: "video/mp4",
+            createdAt: "2026-08-18T18:00:00Z",
+          },
+        },
+        publishRequest,
+      ),
+    ).toEqual([]);
   });
 
   it("checkpoints a resumable session before streaming and defaults to private", async () => {
@@ -114,6 +158,7 @@ describe("YouTubePlatformAdapter publishing", () => {
       );
     const checkpoint = vi.fn().mockResolvedValue(undefined);
     const adapter = new YouTubePlatformAdapter({
+      quotaProjectKey: "test-project",
       credentials: {
         getAccessToken: vi.fn().mockResolvedValue("access-token"),
       },
@@ -161,6 +206,7 @@ describe("YouTubePlatformAdapter publishing", () => {
       )
       .mockResolvedValueOnce(response({ id: "video-2" }, { status: 200 }));
     const adapter = new YouTubePlatformAdapter({
+      quotaProjectKey: "test-project",
       credentials: {
         getAccessToken: vi.fn().mockResolvedValue("access-token"),
       },
@@ -200,6 +246,7 @@ describe("YouTubePlatformAdapter publishing", () => {
       }),
     );
     const adapter = new YouTubePlatformAdapter({
+      quotaProjectKey: "test-project",
       credentials: {
         getAccessToken: vi.fn().mockResolvedValue("access-token"),
       },
@@ -225,6 +272,7 @@ describe("YouTubePlatformAdapter publishing", () => {
       )
       .mockResolvedValueOnce(new Response("video", { status: 200 }));
     const adapter = new YouTubePlatformAdapter({
+      quotaProjectKey: "test-project",
       credentials: {
         getAccessToken: vi.fn().mockResolvedValue("access-token"),
       },

@@ -294,6 +294,18 @@ export interface SystemStatus {
   readonly lastEventAt: string | null;
 }
 
+export interface RateLimitBucket {
+  readonly id: string;
+  readonly platform: string;
+  readonly accountDisplayName: string | null;
+  readonly quotaType: string;
+  readonly limit: string | null;
+  readonly remaining: string | null;
+  readonly resetAt: string | null;
+  readonly observedAt: string;
+  readonly source: string;
+}
+
 export type AutomationRuleField =
   | "TEXT"
   | "HAS_URL"

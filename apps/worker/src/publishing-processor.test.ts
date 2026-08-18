@@ -19,6 +19,7 @@ import {
   type PublishingRepository,
   type PublishingTargetLease,
 } from "./publishing-processor.js";
+import type { RateLimitManager } from "./rate-limit-manager.js";
 
 const target: PublishingTargetLease = {
   id: "9946af01-5160-4fb5-9ccb-607478a21b86",
@@ -46,6 +47,7 @@ function createRepository(
     completePublished: vi.fn().mockResolvedValue(true),
     completeFailed: vi.fn().mockResolvedValue(true),
     checkpointProviderOperation: vi.fn().mockResolvedValue(true),
+    deferForRateLimit: vi.fn().mockResolvedValue(true),
   } satisfies PublishingRepository;
 }
 
@@ -59,6 +61,7 @@ function createProcessor(
     ): Promise<{ readonly url: string; readonly expiresAt: Date }>;
   },
   operationStateVault?: TransientSecretVault,
+  rateLimitManager?: RateLimitManager,
 ) {
   return new PublishingProcessor({
     repository,
@@ -71,6 +74,7 @@ function createProcessor(
     random: () => 0.5,
     ...(mediaUrlSigner === undefined ? {} : { mediaUrlSigner }),
     ...(operationStateVault === undefined ? {} : { operationStateVault }),
+    ...(rateLimitManager === undefined ? {} : { rateLimitManager }),
   });
 }
 
@@ -89,6 +93,7 @@ describe("publishing processor", () => {
       published: 1,
       retried: 0,
       reconciling: 0,
+      rateLimited: 0,
       failed: 0,
       staleCompletions: 0,
     });
@@ -212,6 +217,57 @@ describe("publishing processor", () => {
 
     expect(result.claimed).toBe(0);
     expect(repository.claimDueTargets).not.toHaveBeenCalled();
+  });
+
+  it("defers before provider I/O when the central quota is exhausted", async () => {
+    const repository = createRepository();
+    const base = new MockPlatformAdapter();
+    const publish = vi.fn(base.publishing.publish);
+    const resetAt = new Date("2026-08-19T07:00:00.000Z");
+    const adapter: PlatformAdapter = {
+      metadata: base.metadata,
+      capabilities: base.capabilities,
+      getCapabilities: base.getCapabilities.bind(base),
+      publishing: {
+        getQuotaRequirements: () => [
+          {
+            bucketKey: "mock:test:publish",
+            quotaType: "publish.daily",
+            scope: "DEPLOYMENT",
+            units: 1,
+            limit: 1,
+            windowStartedAt: "2026-08-18T07:00:00.000Z",
+            resetAt: resetAt.toISOString(),
+            sourceUrl: "https://example.test/quota",
+          },
+        ],
+        publish,
+        getPublishStatus: base.publishing.getPublishStatus,
+      },
+    };
+    const rateLimitManager: RateLimitManager = {
+      reserve: vi.fn().mockResolvedValue({
+        allowed: false,
+        resetAt,
+        quotaTypes: ["publish.daily"],
+      }),
+    };
+    const processor = createProcessor(
+      repository,
+      new Map([["mock", adapter]]),
+      undefined,
+      undefined,
+      rateLimitManager,
+    );
+
+    const result = await processor.processDue(new AbortController().signal);
+
+    expect(result.rateLimited).toBe(1);
+    expect(repository.deferForRateLimit).toHaveBeenCalledWith(target, resetAt, [
+      "publish.daily",
+    ]);
+    expect(publish).not.toHaveBeenCalled();
+    expect(repository.completeFailed).not.toHaveBeenCalled();
   });
 
   it("encrypts a provider checkpoint before allowing external continuation", async () => {

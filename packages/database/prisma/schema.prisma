@@ -298,6 +298,7 @@ model Workspace {
   outboxEvents              OutboxEvent[]
   analyticsSnapshots        AnalyticsSnapshot[]
   rateLimitBuckets          RateLimitBucket[]
+  providerQuotaDebits       ProviderQuotaDebit[]
   auditLogs                 AuditLog[]
   notifications             Notification[]
 
@@ -641,6 +642,7 @@ model PublishingTarget {
   contentVariant          ContentVariant         @relation(fields: [workspaceId, contentVariantId], references: [workspaceId, id], onDelete: Restrict)
   socialAccount           SocialAccount          @relation(fields: [workspaceId, socialAccountId], references: [workspaceId, id], onDelete: Restrict)
   attempts                PublishingAttempt[]
+  providerQuotaDebits     ProviderQuotaDebit[]
   platformPost            PlatformPost?
 
   @@unique([workspaceId, idempotencyKey])
@@ -1114,6 +1116,42 @@ model RateLimitBucket {
   @@index([workspaceId, platformSlug, resetAt])
   @@index([socialAccountId, quotaType])
   @@map("rate_limit_buckets")
+}
+
+model ProviderQuotaBucket {
+  id              String               @id @default(uuid()) @db.Uuid
+  platformSlug    String               @db.VarChar(40)
+  bucketKey       String               @unique @db.VarChar(200)
+  quotaType       String               @db.VarChar(100)
+  limit           BigInt
+  consumed        BigInt               @default(0)
+  windowStartedAt DateTime             @db.Timestamptz(3)
+  resetAt         DateTime             @db.Timestamptz(3)
+  sourceUrl       String               @db.VarChar(1000)
+  observedAt      DateTime             @db.Timestamptz(3)
+  updatedAt       DateTime             @updatedAt @db.Timestamptz(3)
+  debits          ProviderQuotaDebit[]
+
+  @@index([platformSlug, quotaType, resetAt])
+  @@map("provider_quota_buckets")
+}
+
+model ProviderQuotaDebit {
+  id                    String              @id @default(uuid()) @db.Uuid
+  workspaceId           String              @db.Uuid
+  publishingTargetId    String              @db.Uuid
+  providerQuotaBucketId String              @db.Uuid
+  operationKey          String              @db.VarChar(240)
+  units                 BigInt
+  createdAt             DateTime            @default(now()) @db.Timestamptz(3)
+  workspace             Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  publishingTarget      PublishingTarget    @relation(fields: [workspaceId, publishingTargetId], references: [workspaceId, id], onDelete: Cascade)
+  providerQuotaBucket   ProviderQuotaBucket @relation(fields: [providerQuotaBucketId], references: [id], onDelete: Restrict)
+
+  @@unique([publishingTargetId, operationKey])
+  @@index([workspaceId, createdAt(sort: Desc)])
+  @@index([providerQuotaBucketId, createdAt(sort: Desc)])
+  @@map("provider_quota_debits")
 }
 
 model AuditLog {

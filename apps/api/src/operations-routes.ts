@@ -163,6 +163,18 @@ export interface SystemStatusView {
   readonly lastEventAt: string | null;
 }
 
+export interface RateLimitBucketView {
+  readonly id: string;
+  readonly platform: string;
+  readonly accountDisplayName: string | null;
+  readonly quotaType: string;
+  readonly limit: string | null;
+  readonly remaining: string | null;
+  readonly resetAt: string | null;
+  readonly observedAt: string;
+  readonly source: string;
+}
+
 export interface AutomationRuleView {
   readonly id: string;
   readonly name: string;
@@ -218,6 +230,9 @@ export interface OperationsRepository {
     limit: number,
   ): Promise<readonly SearchResultView[]>;
   getSystemStatus(actor: OperationsActor): Promise<SystemStatusView>;
+  listRateLimits(
+    actor: OperationsActor,
+  ): Promise<readonly RateLimitBucketView[]>;
   listAutomationRules(
     actor: OperationsActor,
   ): Promise<readonly AutomationRuleView[]>;
@@ -426,6 +441,18 @@ export function registerOperationsRoutes(
     );
     void reply.header("cache-control", "no-store");
     return { data: await options.repository.getSystemStatus(actor) };
+  });
+
+  api.get(`${base}/system/rate-limits`, async (request, reply) => {
+    const params = parseOrThrow(workspaceParamsSchema, request.params);
+    const actor = await authorize(
+      request,
+      options,
+      params.workspaceId,
+      "WORKSPACE_READ",
+    );
+    void reply.header("cache-control", "no-store");
+    return { data: await options.repository.listRateLimits(actor) };
   });
 
   api.get(`${base}/automation/rules`, async (request, reply) => {

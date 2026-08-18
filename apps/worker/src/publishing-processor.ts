@@ -10,6 +10,8 @@ import type {
 import { DomainError, ids, type ErrorCategory } from "@social-man/shared";
 import { decideRetry } from "@social-man/queue";
 
+import type { RateLimitManager } from "./rate-limit-manager.js";
+
 export interface PublishingTargetLease {
   readonly id: string;
   readonly workspaceId: string;
@@ -51,7 +53,8 @@ export interface PublishingFailure {
   readonly providerCode: string | null;
   readonly safeMessage: string;
   readonly retryable: boolean;
-  readonly nextStatus: "RETRYING" | "RECONCILING" | "FAILED";
+  readonly nextStatus:
+    "RETRYING" | "WAITING_RATE_LIMIT" | "RECONCILING" | "FAILED";
   readonly nextAttemptAt: Date | null;
 }
 
@@ -73,6 +76,11 @@ export interface PublishingRepository {
     target: PublishingTargetLease,
     encryptedState: EncryptedSecret,
   ): Promise<boolean>;
+  deferForRateLimit(
+    target: PublishingTargetLease,
+    resetAt: Date,
+    quotaTypes: readonly string[],
+  ): Promise<boolean>;
 }
 
 export interface PublishingCycleResult {
@@ -80,6 +88,7 @@ export interface PublishingCycleResult {
   readonly published: number;
   readonly retried: number;
   readonly reconciling: number;
+  readonly rateLimited: number;
   readonly failed: number;
   readonly staleCompletions: number;
 }
@@ -93,6 +102,7 @@ export interface PublishingProcessorOptions {
   readonly callTimeoutMs: number;
   readonly mediaUrlSigner?: MediaDownloadUrlSigner;
   readonly operationStateVault?: TransientSecretVault;
+  readonly rateLimitManager?: RateLimitManager;
   readonly now?: () => Date;
   readonly random?: () => number;
 }
@@ -143,6 +153,7 @@ export class PublishingProcessor {
         published: 0,
         retried: 0,
         reconciling: 0,
+        rateLimited: 0,
         failed: 0,
         staleCompletions: 0,
       };
@@ -157,6 +168,7 @@ export class PublishingProcessor {
       published: 0,
       retried: 0,
       reconciling: 0,
+      rateLimited: 0,
       failed: 0,
       staleCompletions: 0,
     };
@@ -180,7 +192,8 @@ export class PublishingProcessor {
     parentSignal: AbortSignal,
   ): Promise<{
     readonly applied: boolean;
-    readonly outcome: "published" | "retried" | "reconciling" | "failed";
+    readonly outcome:
+      "published" | "retried" | "reconciling" | "rateLimited" | "failed";
   }> {
     const adapter = this.options.adapters.get(target.platform);
     if (adapter?.publishing === undefined) {
@@ -207,31 +220,59 @@ export class PublishingProcessor {
       const media = await this.resolveMedia(target);
       const providerOperationState =
         await this.readProviderOperationState(target);
-      result = await adapter.publishing.publish(
-        {
-          workspaceId: ids.workspace(target.workspaceId),
-          accountId: ids.account(target.socialAccountId),
-          requestId: `publish:${target.id}:${String(target.attemptNumber)}`,
-          correlationId: target.correlationId,
-          deadline: new Date(this.now().getTime() + this.options.callTimeoutMs),
-          signal: controller.signal,
-          idempotencyKey: target.idempotencyKey,
-          ...(providerOperationState === undefined
-            ? {}
-            : { providerOperationState }),
-          checkpointProviderOperation: async (state) => {
-            await this.checkpointProviderOperation(target, state);
-          },
+      const context = {
+        workspaceId: ids.workspace(target.workspaceId),
+        accountId: ids.account(target.socialAccountId),
+        requestId: `publish:${target.id}:${String(target.attemptNumber)}`,
+        correlationId: target.correlationId,
+        deadline: new Date(this.now().getTime() + this.options.callTimeoutMs),
+        signal: controller.signal,
+        idempotencyKey: target.idempotencyKey,
+        ...(providerOperationState === undefined
+          ? {}
+          : { providerOperationState }),
+        checkpointProviderOperation: async (
+          state: Readonly<Record<string, unknown>>,
+        ) => {
+          await this.checkpointProviderOperation(target, state);
         },
-        {
-          targetId: ids.publishingTarget(target.id),
-          kind: target.kind,
-          title: target.title,
-          text: target.text,
-          media,
-          platformFields: target.platformFields,
-        },
-      );
+      };
+      const publishRequest = {
+        targetId: ids.publishingTarget(target.id),
+        kind: target.kind,
+        title: target.title,
+        text: target.text,
+        media,
+        platformFields: target.platformFields,
+      };
+      const quotaRequirements =
+        adapter.publishing.getQuotaRequirements?.(context, publishRequest) ??
+        [];
+      if (quotaRequirements.length > 0) {
+        if (this.options.rateLimitManager === undefined) {
+          throw new DomainError(
+            "UNKNOWN_ERROR",
+            "Provider quota manager is unavailable",
+          );
+        }
+        const reservation = await this.options.rateLimitManager.reserve({
+          workspaceId: target.workspaceId,
+          socialAccountId: target.socialAccountId,
+          publishingTargetId: target.id,
+          platform: target.platform,
+          operationKey: `publish:${String(target.attemptNumber)}`,
+          requirements: quotaRequirements,
+        });
+        if (!reservation.allowed) {
+          const applied = await this.options.repository.deferForRateLimit(
+            target,
+            reservation.resetAt,
+            reservation.quotaTypes,
+          );
+          return { applied, outcome: "rateLimited" };
+        }
+      }
+      result = await adapter.publishing.publish(context, publishRequest);
     } catch (error) {
       return await this.completeAdapterFailure(target, error);
     } finally {
@@ -364,7 +405,7 @@ export class PublishingProcessor {
     error: unknown,
   ): Promise<{
     readonly applied: boolean;
-    readonly outcome: "retried" | "reconciling" | "failed";
+    readonly outcome: "retried" | "reconciling" | "rateLimited" | "failed";
   }> {
     const failure = safeFailure(error);
     const decision = decideRetry({
@@ -381,11 +422,13 @@ export class PublishingProcessor {
       random: this.random,
     });
     const nextStatus =
-      decision.action === "RECONCILE"
-        ? "RECONCILING"
-        : decision.action === "RETRY_AT"
-          ? "RETRYING"
-          : "FAILED";
+      failure.category === "RATE_LIMIT" && decision.action === "RETRY_AT"
+        ? "WAITING_RATE_LIMIT"
+        : decision.action === "RECONCILE"
+          ? "RECONCILING"
+          : decision.action === "RETRY_AT"
+            ? "RETRYING"
+            : "FAILED";
     const nextAttemptAt =
       decision.action === "RETRY_AT"
         ? decision.retryAt
@@ -406,11 +449,13 @@ export class PublishingProcessor {
     return {
       applied,
       outcome:
-        nextStatus === "RETRYING"
-          ? "retried"
-          : nextStatus === "RECONCILING"
-            ? "reconciling"
-            : "failed",
+        nextStatus === "WAITING_RATE_LIMIT"
+          ? "rateLimited"
+          : nextStatus === "RETRYING"
+            ? "retried"
+            : nextStatus === "RECONCILING"
+              ? "reconciling"
+              : "failed",
     };
   }
 }

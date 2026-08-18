@@ -129,8 +129,12 @@ is derived when published and failed/cancelled targets coexist.
   received/provider times, body hash and encrypted/retention-controlled raw payload.
 - `sync_cursors` is unique by account/resource and advances transactionally with data.
 - `outbox_events` stores versioned domain events, claim state and publication time.
-- `rate_limit_buckets.bucket_key` is unique and captures dimension, observed headers,
-  reset, remaining, source and confidence.
+- `provider_quota_buckets` is the worker-only deployment ledger for quotas shared by all
+  tenants; an atomic consumed counter is reset only when its configured provider window
+  changes. `provider_quota_debits` records tenant-owned idempotent target/attempt debits.
+- `rate_limit_buckets.bucket_key` is a tenant-safe status projection and captures
+  dimension, observed headers/config, reset, remaining, source and confidence. It never
+  exposes the shared deployment bucket key to another workspace.
 - `analytics_snapshots` points to a metric definition and retains provider scope/window.
 - `audit_logs` are append-only, redacted and hash-chain-ready.
 - `notifications` store in-app delivery and future channel dispatch state.

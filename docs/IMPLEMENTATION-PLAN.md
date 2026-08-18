@@ -323,8 +323,10 @@ fan-out remains an operational scale trigger; cursor recovery is already durable
 **Status:** OAuth authorization URL, PKCE exchange, leased refresh/revoke operations,
 authenticated channel discovery and resumable publishing are fixture/PostgreSQL-tested.
 The upload session is encrypted before transfer, retries reconcile the provider byte
-offset, and unaudited projects are forced to private visibility. Thumbnail operations,
-central quota accounting and live approved-account validation remain open.
+offset, and unaudited projects are forced to private visibility. Thumbnail operations
+and live approved-account validation remain open. Deployment-wide `videos.insert` quota
+is atomically reserved with per-attempt idempotency, Pacific-time reset windows and
+workspace-safe status projections.
 
 - **Goal:** publish normal/Short-eligible video through the official Data API.
 - **Files:** `packages/platform-youtube/**`, provider test configuration and docs.

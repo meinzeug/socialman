@@ -17,6 +17,7 @@ import type {
   PlatformCallContext,
   PlatformPost,
   PlatformNotification,
+  ProviderQuotaRequirement,
   PublishRequest,
   PublishResult,
   RateLimitStatus,
@@ -43,6 +44,10 @@ export interface AccountConnectionOperations {
 }
 
 export interface PublishingOperations {
+  getQuotaRequirements?(
+    context: PlatformCallContext,
+    request: PublishRequest,
+  ): readonly ProviderQuotaRequirement[];
   publish(
     context: PlatformCallContext,
     request: PublishRequest,

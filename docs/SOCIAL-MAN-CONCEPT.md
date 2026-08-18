@@ -436,6 +436,13 @@ quota type), remaining/reset data, confidence/source and observed timestamp. Bef
 call, workers reserve estimated units; afterward they reconcile provider headers and
 cost. Exhausted targets move to `WAITING_RATE_LIMIT` until a bounded future time.
 
+The implemented ledger serializes deployment-wide quota debits in PostgreSQL and keys
+them by target, provider attempt, bucket and window. A workspace receives only a
+tenant-keyed status projection; the API role cannot access the shared ledger. YouTube's
+granular upload bucket follows the configured Cloud Console allocation and resets at
+midnight Pacific Time with DST-aware window calculation. A preflight deferral removes
+the not-yet-started attempt so it cannot exhaust the publishing retry budget.
+
 Per-use providers also have workspace spend ceilings and circuit breakers. Unknown
 headers or prices result in conservative throttling/alerting, never unlimited operation.
 

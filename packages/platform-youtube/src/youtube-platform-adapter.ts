@@ -9,15 +9,20 @@ import {
   type PublishMedia,
   type PublishRequest,
   type PublishResult,
+  type ProviderQuotaRequirement,
   evaluateCapability,
   unsupportedCapabilities,
   withCapabilities,
 } from "@social-man/platform-core";
 
+import { pacificDailyQuotaWindow } from "./quota-window.js";
+
 const VERIFIED_AT = "2026-08-18";
 const API_SOURCE =
   "https://developers.google.com/youtube/v3/docs/videos/insert";
 const SHORTS_SOURCE = "https://support.google.com/youtube/answer/15424877";
+const QUOTA_SOURCE =
+  "https://developers.google.com/youtube/v3/determine_quota_cost";
 const UPLOAD_HOSTS = new Set(["www.googleapis.com", "youtube.googleapis.com"]);
 
 const operationStateSchema = z
@@ -164,8 +169,10 @@ export interface YouTubeAccessTokenProvider {
 
 export interface YouTubePlatformAdapterOptions {
   readonly credentials: YouTubeAccessTokenProvider;
+  readonly quotaProjectKey: string;
   readonly fetch?: typeof fetch;
   readonly allowPublicUploads?: boolean;
+  readonly dailyUploadLimit?: number;
   readonly now?: () => Date;
 }
 
@@ -348,10 +355,22 @@ export class YouTubePlatformAdapter implements PlatformAdapter {
   public readonly capabilities = YOUTUBE_CAPABILITIES;
   private readonly request: typeof fetch;
   private readonly now: () => Date;
+  private readonly dailyUploadLimit: number;
 
   public constructor(private readonly options: YouTubePlatformAdapterOptions) {
+    if (!/^[a-zA-Z0-9._:-]{1,120}$/u.test(options.quotaProjectKey)) {
+      throw new Error("YouTube quota project key is invalid");
+    }
+    if (
+      options.dailyUploadLimit !== undefined &&
+      (!Number.isSafeInteger(options.dailyUploadLimit) ||
+        options.dailyUploadLimit <= 0)
+    ) {
+      throw new Error("YouTube daily upload limit is invalid");
+    }
     this.request = options.fetch ?? fetch;
     this.now = options.now ?? (() => new Date());
+    this.dailyUploadLimit = options.dailyUploadLimit ?? 100;
   }
 
   public getCapabilities(
@@ -361,6 +380,37 @@ export class YouTubePlatformAdapter implements PlatformAdapter {
   }
 
   public readonly publishing = {
+    getQuotaRequirements: (
+      context: PlatformCallContext,
+      request: PublishRequest,
+    ): readonly ProviderQuotaRequirement[] => {
+      const existingState = operationStateSchema.safeParse(
+        context.providerOperationState,
+      );
+      if (existingState.success) return [];
+      requireVideo(request);
+      const fields = platformFieldsSchema.safeParse(request.platformFields);
+      if (!fields.success) {
+        throw new PlatformError(
+          "VALIDATION_ERROR",
+          "YouTube platform fields are invalid",
+        );
+      }
+      title(request);
+      const quotaWindow = pacificDailyQuotaWindow(this.now());
+      return [
+        {
+          bucketKey: `youtube:${this.options.quotaProjectKey}:videos.insert`,
+          quotaType: "videos.insert.daily",
+          scope: "DEPLOYMENT",
+          units: 1,
+          limit: this.dailyUploadLimit,
+          windowStartedAt: quotaWindow.windowStartedAt.toISOString(),
+          resetAt: quotaWindow.resetAt.toISOString(),
+          sourceUrl: QUOTA_SOURCE,
+        },
+      ];
+    },
     publish: async (
       context: PlatformCallContext,
       request: PublishRequest,

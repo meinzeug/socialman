@@ -73,8 +73,11 @@ non-rotated refresh tokens, applies bounded backoff and raises an audited reauth
 notification on terminal grants. YouTube resumable video publishing is fixture-tested:
 its provider session is encrypted before media transfer, interrupted uploads resume from
 the provider-confirmed offset, and public/unlisted visibility stays locked behind the
-post-audit release flag. YouTube comments/analytics, central quota reservation, live
-approved-account validation and all Meta operations remain release gates. A passing mock
-or HTTP fixture does **not** imply that a real platform integration has been approved or
+post-audit release flag. A deployment-wide PostgreSQL quota ledger now reserves the
+current granular `videos.insert` budget atomically, defers targets without consuming a
+publish attempt and exposes workspace-safe quota snapshots in the System UI. YouTube
+comments/analytics, thumbnails, live approved-account validation and all Meta operations
+remain release gates. A passing mock or HTTP fixture does **not** imply that a real
+platform integration has been approved or
 credential-tested. Live integration status and prerequisites are tracked in
 `docs/platform-capabilities.md`.

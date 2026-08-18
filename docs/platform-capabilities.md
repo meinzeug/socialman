@@ -58,6 +58,10 @@ verification, account type and role requirements. Limits are representative offi
 defaults or mechanisms as of the research date; live provider responses and the linked
 documentation take precedence.
 
+YouTube upload/quota documentation was revalidated on **2026-08-18**: the current
+granular default is 100 `videos.insert` calls per day at one Video Upload bucket unit
+each, with daily reset at midnight Pacific Time.
+
 ### TikTok
 
 | Function | Status | Official API | Minimum representative scope | App gate and limits |

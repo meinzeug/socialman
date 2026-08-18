@@ -14,6 +14,7 @@ import type {
   NotificationView,
   OperationsActor,
   OperationsRepository,
+  RateLimitBucketView,
   SearchResultView,
   SystemStatusView,
 } from "./operations-routes.js";
@@ -102,6 +103,18 @@ interface AutomationRuleRow extends QueryResultRow {
   readonly matchedCount: string;
   readonly createdAt: Date;
   readonly updatedAt: Date;
+}
+
+interface RateLimitBucketRow extends QueryResultRow {
+  readonly id: string;
+  readonly platform: string;
+  readonly accountDisplayName: string | null;
+  readonly quotaType: string;
+  readonly limit: string | null;
+  readonly remaining: string | null;
+  readonly resetAt: Date | null;
+  readonly observedAt: Date;
+  readonly source: string;
 }
 
 function notificationView(row: NotificationRow): NotificationView {
@@ -501,6 +514,28 @@ export class PostgresOperationsRepository implements OperationsRepository {
         expiringRateLimits: safeNumber(row.expiringRateLimits),
         lastEventAt: row.lastEventAt?.toISOString() ?? null,
       };
+    });
+  }
+
+  public async listRateLimits(
+    actor: OperationsActor,
+  ): Promise<readonly RateLimitBucketView[]> {
+    return this.withContext(actor, "read", async (client) => {
+      const result = await client.query<RateLimitBucketRow>(`
+        SELECT bucket."id"::text, bucket."platformSlug" AS "platform",
+          account."displayName" AS "accountDisplayName", bucket."quotaType",
+          bucket."limit"::text, bucket."remaining"::text, bucket."resetAt",
+          bucket."observedAt", bucket."source"
+        FROM "rate_limit_buckets" AS bucket
+        LEFT JOIN "social_accounts" AS account ON account."id" = bucket."socialAccountId"
+        ORDER BY bucket."platformSlug", bucket."quotaType", account."displayName"
+        LIMIT 200
+      `);
+      return result.rows.map((row) => ({
+        ...row,
+        resetAt: row.resetAt?.toISOString() ?? null,
+        observedAt: row.observedAt.toISOString(),
+      }));
     });
   }
 

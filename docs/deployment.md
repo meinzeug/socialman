@@ -42,6 +42,9 @@ setting the variables is not sufficient.
 for the deployed API project. The worker then forces `private` even when the requested
 variant says `public` or `unlisted`. Changing the flag requires recorded audit evidence,
 an isolated-channel publish/reconcile smoke test and quota alerting.
+`YOUTUBE_UPLOAD_DAILY_LIMIT` must match the deployed Google project's current
+`videos.insert` allocation (default 100). A value larger than the Cloud Console grant can
+only weaken preflight protection; it does not increase provider quota.
 
 At the 2026-08-17 implementation host, Node.js and FFmpeg were available, but the Docker
 CLI was not installed. A disposable isolated PostgreSQL 16 cluster was therefore used
