@@ -14,17 +14,16 @@ npm run db:seed
 npm run check
 ```
 
-The current Compose baseline starts PostgreSQL, Redis and MinIO. A one-shot MinIO setup
-service creates the private bucket and local browser-upload CORS policy. PostgreSQL initialization
-creates distinct migration-owner, RLS-constrained API and narrowly privileged
-cross-workspace worker roles. Role initialization only runs on a fresh database volume.
+The Compose stack starts PostgreSQL, Redis, MinIO, migrations, the idempotent demo seed,
+API, worker and Next.js web application. A one-shot MinIO setup service creates the
+private bucket and local browser-upload CORS policy. PostgreSQL initialization creates
+distinct migration-owner, RLS-constrained API and narrowly privileged cross-workspace
+worker roles. Role initialization only runs on a fresh database volume.
 The idempotent demo seed requires `DEMO_MODE=true`, refuses production and creates one
 owner/workspace, three brands, six Mock accounts, twenty posts, two hundred comments,
 analytics and twenty-five human-review moderation items.
 
-The API, webhook ingress, multi-purpose worker and Next.js web app are real host
-processes; application container images remain a deployment task. After `npm run build`,
-start them separately with:
+The same processes can be started on the host after `npm run build`:
 
 ```bash
 node --env-file=.env apps/api/dist/server.js
@@ -32,6 +31,19 @@ node --env-file=.env apps/worker/dist/server.js
 node --env-file=.env apps/webhook/dist/server.js
 npm run start --workspace @social-man/web
 ```
+
+`Dockerfile` provides separate `api`, `worker`, `webhook`, `database-tooling` and `web`
+targets from one pinned multi-stage build. Containers run as the unprivileged Node user,
+with read-only root filesystems and bounded ephemeral scratch in Compose. The webhook is
+behind the `meta` profile because it must not start without independently configured
+Meta webhook secrets:
+
+```bash
+docker compose --profile meta up -d
+```
+
+Local ports bind to loopback by default. Set `APP_BIND_ADDRESS` or
+`INFRA_BIND_ADDRESS` only when LAN exposure is intentional and protected by a firewall.
 
 Live YouTube OAuth is disabled by default. Enabling it requires
 `ENABLE_YOUTUBE=true`, `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`, and the exact
@@ -92,11 +104,18 @@ receipts before opening traffic.
 - private networking/egress policy, non-root read-only containers and ephemeral scratch;
 - OpenTelemetry collector and alert/metric destinations.
 
+The `worker_heartbeats` table provides a least-privilege liveness signal. `/ready`
+reports worker freshness as a non-critical check: a stopped worker degrades async
+processing but does not make synchronous API reads unavailable. Orchestration should
+alert on this check and queue age rather than restart a healthy API.
+
 ## Health
 
 `/health` checks only the process event loop. `/ready` checks database, Redis and object
-storage with tight timeouts. Platform and AI provider problems appear as degraded
-account/provider health and alerts; they do not make the complete application unready.
+storage as critical dependencies and current worker heartbeats as a non-critical
+dependency, all with tight timeouts. Platform and AI provider problems appear as
+degraded account/provider health and alerts; they do not make the complete application
+unready.
 
 ## Release procedure
 

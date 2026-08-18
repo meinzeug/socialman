@@ -38,9 +38,9 @@ npm run build
 npm run check
 ```
 
-Infrastructure can be started with `docker compose up -d` once Docker is installed.
-On a fresh PostgreSQL volume, apply the committed migrations with
-`npm run db:migrate:deploy`, then create the credential-free fixture with
+The complete credential-free stack starts with `docker compose up -d`: infrastructure,
+migrations, idempotent demo seed, API, worker and web UI. On a host-only setup, apply the
+committed migrations with `npm run db:migrate:deploy`, then create the fixture with
 `npm run db:seed`. The local database bootstrap creates separate owner, API,
 cross-workspace worker and narrowly granted webhook-ingress roles; application traffic
 never uses the owner role. Demo login defaults are documented in `.env.example` and are

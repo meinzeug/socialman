@@ -54,6 +54,10 @@ of provider approval.
   owner-confirmed deletion freeze, provider credential revocation, storage cleanup,
   relational cascade and non-tenant hashed deletion receipts. Restore/re-deletion and
   immutable-backup expiry remain infrastructure release exercises.
+- Implemented: pinned multi-stage API/worker/webhook/web/database images, full local
+  Compose dependency startup, unprivileged read-only runtime containers and a
+  least-privilege worker heartbeat exposed as non-critical readiness. Container-engine
+  execution remains a CI/host gate because Docker is unavailable on this machine.
 - Next vertical work: Facebook Page Insights and production operations.
   Live OAuth remains gated by provider credentials, exact redirect registration and
   review access.

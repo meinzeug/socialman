@@ -1324,3 +1324,17 @@ model PrivacyDeletionReceipt {
   @@index([completedAt(sort: Desc)])
   @@map("privacy_deletion_receipts")
 }
+
+model WorkerHeartbeat {
+  instanceId String   @id @db.VarChar(200)
+  service    String   @db.VarChar(80)
+  hostname   String   @db.VarChar(255)
+  processId  Int
+  startedAt  DateTime @default(now()) @db.Timestamptz(3)
+  lastSeenAt DateTime @default(now()) @db.Timestamptz(3)
+  version    String   @db.VarChar(80)
+  metadata   Json     @default("{}")
+
+  @@index([service, lastSeenAt(sort: Desc)])
+  @@map("worker_heartbeats")
+}

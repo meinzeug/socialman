@@ -69,6 +69,28 @@ export function createInfrastructureProbes(
         await response.body?.cancel();
       },
     },
+    {
+      name: "workers",
+      critical: false,
+      check: async () => {
+        const staleAfterMs = Math.max(
+          30_000,
+          config.OUTBOX_POLL_INTERVAL_MS * 4,
+        );
+        const result = await postgres.query(
+          `
+            SELECT 1 FROM "worker_heartbeats"
+            WHERE "service" = 'main'
+              AND "lastSeenAt" >= NOW() - ($1::integer * INTERVAL '1 millisecond')
+            LIMIT 1
+          `,
+          [staleAfterMs],
+        );
+        if (result.rowCount !== 1) {
+          throw new Error("No current worker heartbeat");
+        }
+      },
+    },
   ];
 
   return {

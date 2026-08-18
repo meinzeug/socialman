@@ -31,6 +31,8 @@ Committed migrations are ordered as follows:
     and non-tenant deletion receipts.
 21. `20260818015100_privacy_runtime_grants` makes runtime privileges independent of the
     migration runner while keeping receipts hidden from the API.
+22. `20260818015200_worker_heartbeats` adds a global, non-secret worker freshness signal
+    that the API can only read and workers can maintain.
 
 ## Conventions
 
@@ -165,6 +167,8 @@ is derived when published and failed/cancelled targets coexist.
   applying only definition-approved aggregation.
 - `audit_logs` are append-only, redacted and hash-chain-ready.
 - `notifications` store in-app delivery and future channel dispatch state.
+- `worker_heartbeats` contains process identity/version and freshness only. It has no
+  tenant or secret data; stale rows are removed by workers and API access is read-only.
 - `workspace_retention_policies` defines bounded category-level expiry and export/backup
   availability. `privacy_exports` and `workspace_deletion_requests` use versioned,
   bounded worker leases. `privacy_deletion_receipts` is deliberately global and stores
@@ -221,7 +225,7 @@ cascade. A seven-day frozen grace state precedes official token revocation, cred
 destruction and object cleanup; only then does the transaction cascade relational data.
 See [privacy.md](privacy.md) for the exact export, retention and backup semantics.
 
-At this milestone, Prisma validation and migration/RLS source invariants pass. All 21
+At this milestone, Prisma validation and migration/RLS source invariants pass. All 22
 migrations were also applied to a disposable empty PostgreSQL 16 cluster. The demo seed
 was executed twice without duplicates; the API role saw zero tenant rows without
 context, three brands with the correct workspace context and zero with a different

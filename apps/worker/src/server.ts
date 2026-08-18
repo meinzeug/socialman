@@ -49,6 +49,7 @@ import { PrivacyCredentialRevoker } from "./privacy-credential-revoker.js";
 import { PrivacyProcessor } from "./privacy-processor.js";
 import { PublishingProcessor } from "./publishing-processor.js";
 import { PostgresRateLimitManager } from "./rate-limit-manager.js";
+import { WorkerHeartbeat } from "./worker-heartbeat.js";
 
 const config = loadWorkerServerConfig();
 const logger = pino({
@@ -86,6 +87,13 @@ const storage = new S3ObjectStorage({
   forcePathStyle: config.S3_FORCE_PATH_STYLE,
 });
 const workerId = `${hostname()}:${String(process.pid)}:${randomUUID()}`;
+const heartbeat = new WorkerHeartbeat(database, {
+  instanceId: workerId,
+  service: "main",
+  hostname: hostname(),
+  processId: process.pid,
+  version: process.env["npm_package_version"] ?? "0.1.0",
+});
 const dispatcher = new OutboxDispatcher({
   repository: new PostgresOutboxRepository(database),
   publisher,
@@ -310,6 +318,7 @@ let consecutiveFailures = 0;
 while (!controller.signal.aborted) {
   let nextPollDelayMs = config.OUTBOX_POLL_INTERVAL_MS;
   try {
+    await heartbeat.touch();
     const [
       outbox,
       publishing,
@@ -390,5 +399,6 @@ while (!controller.signal.aborted) {
   await abortableDelay(nextPollDelayMs, controller.signal);
 }
 
-await Promise.allSettled([publisher.close(), database.end()]);
+await Promise.allSettled([heartbeat.stop(), publisher.close()]);
+await database.end();
 logger.info({ workerId }, "Outbox dispatcher stopped");

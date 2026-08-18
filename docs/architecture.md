@@ -158,3 +158,4 @@ packages are avoided.
 - [ADR 0006 — YouTube comment polling](decisions/0006-youtube-comment-polling.md)
 - [ADR 0007 — Isolated webhook ingress](decisions/0007-isolated-webhook-ingress.md)
 - [ADR 0008 — Delayed workspace deletion](decisions/0008-delayed-workspace-deletion.md)
+- [ADR 0009 — Multi-stage container images](decisions/0009-multi-stage-container-images.md)
