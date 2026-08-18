@@ -15,6 +15,10 @@ import { DomainError } from "@social-man/shared";
 
 import { registerAuthRoutes, type AuthRoutesOptions } from "./auth-routes.js";
 import { checkReadiness, type ReadinessProbe } from "./readiness.js";
+import {
+  registerWorkspaceRoutes,
+  type WorkspaceRoutesOptions,
+} from "./workspace-routes.js";
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -53,6 +57,7 @@ export interface CreateApiOptions {
   readonly config: ApiConfig;
   readonly readinessProbes: readonly ReadinessProbe[];
   readonly auth?: Omit<AuthRoutesOptions, "allowedOrigin">;
+  readonly workspace?: Omit<WorkspaceRoutesOptions, "allowedOrigin">;
   readonly logger?: FastifyServerOptions["logger"];
 }
 
@@ -142,6 +147,15 @@ export async function createApi(
     await api.register(cookie);
     registerAuthRoutes(api, {
       ...options.auth,
+      allowedOrigin,
+    });
+  }
+  if (options.workspace !== undefined) {
+    if (options.auth === undefined) {
+      throw new Error("Workspace routes require authentication routes");
+    }
+    registerWorkspaceRoutes(api, {
+      ...options.workspace,
       allowedOrigin,
     });
   }

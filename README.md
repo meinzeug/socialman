@@ -8,10 +8,10 @@ Social MAN is a planned social-media operations platform built around four princ
 - **One dashboard → complete control**
 
 The repository contains the architecture baseline, strict domain/provider contracts,
-the initial tenant-aware PostgreSQL schema, a hardened Fastify API with server-side
-authentication/RBAC and a durable outbox dispatcher foundation. Platform differences
-are intentionally represented through capability-aware adapters; Social MAN never
-simulates unavailable APIs through scraping.
+the tenant-aware PostgreSQL schema, a hardened Fastify API with server-side
+authentication/RBAC, a durable publishing worker and the first Next.js operations UI.
+Platform differences are intentionally represented through capability-aware adapters;
+Social MAN never simulates unavailable APIs through scraping.
 
 ## Current scope
 
@@ -48,14 +48,18 @@ The built operational processes can then be started in separate terminals:
 ```bash
 node --env-file=.env apps/api/dist/server.js
 node --env-file=.env apps/worker/dist/server.js
+npm run dev --workspace @social-man/web
 ```
 
 No real social-media credentials are required for the mock-based foundation.
 
 ## Status
 
-This project is still in the foundation phase; business endpoints, the web UI and queue
-consumers are not implemented yet. Demo data is available, but a passing mock does
-**not** imply that a real platform integration has been approved or credential-tested.
-Live integration status and prerequisites are tracked in
-`docs/platform-capabilities.md`.
+This project is in the demo vertical-slice phase. Login, dashboard projections,
+account/capability views, content creation, target-level MockPlatform publishing,
+Unified Inbox reads and audited human moderation decisions are implemented. The web UI
+exposes those real endpoints and supports dark/light/system display modes. Secure media
+upload/transcoding, reply execution, moderation workers, realtime delivery, OAuth and
+live provider adapters remain release gates. A passing mock does **not** imply that a
+real platform integration has been approved or credential-tested. Live integration
+status and prerequisites are tracked in `docs/platform-capabilities.md`.

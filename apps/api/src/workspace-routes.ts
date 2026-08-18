@@ -1,0 +1,557 @@
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import { z } from "zod";
+
+import type {
+  AuthService,
+  Permission,
+  SessionPrincipal,
+  WorkspaceMembership,
+} from "@social-man/auth";
+import { DomainError, type UserId, type WorkspaceId } from "@social-man/shared";
+
+const workspaceParamsSchema = z.object({ workspaceId: z.uuid() }).strict();
+
+const contentParamsSchema = workspaceParamsSchema
+  .extend({ contentId: z.uuid() })
+  .strict();
+
+const publishingParamsSchema = workspaceParamsSchema
+  .extend({ publishingJobId: z.uuid() })
+  .strict();
+
+const commentParamsSchema = workspaceParamsSchema
+  .extend({ commentId: z.uuid() })
+  .strict();
+
+const contentKindSchema = z.enum(["TEXT", "IMAGE", "VIDEO", "SHORT", "STORY"]);
+
+const createContentBodySchema = z
+  .object({
+    brandId: z.uuid(),
+    title: z.string().trim().min(1).max(500).nullable().optional(),
+    text: z.string().max(100_000).default(""),
+    variants: z
+      .array(
+        z
+          .object({
+            socialAccountId: z.uuid(),
+            kind: contentKindSchema,
+            title: z.string().trim().min(1).max(500).nullable().optional(),
+            text: z.string().max(100_000).default(""),
+            platformFields: z
+              .record(z.string().max(100), z.unknown())
+              .default({}),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(50),
+  })
+  .strict();
+
+const updateContentBodySchema = z
+  .object({
+    expectedVersion: z.int().positive(),
+    title: z.string().trim().min(1).max(500).nullable().optional(),
+    text: z.string().max(100_000),
+  })
+  .strict();
+
+const requestPublishBodySchema = z
+  .object({
+    scheduledAt: z.iso.datetime({ offset: true }).optional(),
+    requestedZone: z.string().min(1).max(100).optional(),
+  })
+  .strict();
+
+const listQuerySchema = z
+  .object({
+    limit: z.coerce.number().int().min(1).max(100).default(30),
+  })
+  .strict();
+
+const commentQuerySchema = z
+  .object({
+    limit: z.coerce.number().int().min(1).max(100).default(50),
+    needsReview: z.enum(["true", "false"]).optional(),
+    unanswered: z.enum(["true", "false"]).optional(),
+    platform: z.string().min(1).max(40).optional(),
+    q: z.string().trim().min(1).max(200).optional(),
+  })
+  .strict();
+
+const moderationBodySchema = z
+  .object({
+    action: z.enum(["IGNORE", "FLAG", "HIDE", "DELETE"]),
+    reason: z.string().trim().min(1).max(1_000).default("Manual moderation"),
+  })
+  .strict();
+
+export type ContentKind = z.output<typeof contentKindSchema>;
+
+export interface WorkspaceActor {
+  readonly userId: UserId;
+  readonly workspaceId: WorkspaceId;
+}
+
+export interface BrandSummary {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string | null;
+  readonly language: string;
+  readonly tone: string;
+}
+
+export interface CapabilitySummary {
+  readonly key: string;
+  readonly status: "SUPPORTED" | "RESTRICTED" | "UNSUPPORTED" | "UNKNOWN";
+  readonly available: boolean;
+  readonly reason: string | null;
+}
+
+export interface AccountSummary {
+  readonly id: string;
+  readonly brandId: string;
+  readonly platform: string;
+  readonly platformDisplayName: string;
+  readonly displayName: string;
+  readonly username: string | null;
+  readonly accountType: string;
+  readonly status:
+    | "CONNECTING"
+    | "ACTIVE"
+    | "DEGRADED"
+    | "REAUTHORIZATION_REQUIRED"
+    | "REVOKED"
+    | "DISCONNECTED";
+  readonly lastSyncedAt: string | null;
+  readonly capabilities: readonly CapabilitySummary[];
+}
+
+export interface ContentVariantView {
+  readonly id: string;
+  readonly socialAccountId: string;
+  readonly accountDisplayName: string;
+  readonly platform: string;
+  readonly kind: ContentKind;
+  readonly title: string | null;
+  readonly text: string;
+  readonly platformFields: Readonly<Record<string, unknown>>;
+  readonly version: number;
+}
+
+export interface ContentView {
+  readonly id: string;
+  readonly brandId: string;
+  readonly brandName: string;
+  readonly status: "DRAFT" | "READY" | "SCHEDULED" | "ARCHIVED";
+  readonly title: string | null;
+  readonly text: string;
+  readonly version: number;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly variants: readonly ContentVariantView[];
+}
+
+export interface PublishingTargetView {
+  readonly id: string;
+  readonly socialAccountId: string;
+  readonly accountDisplayName: string;
+  readonly platform: string;
+  readonly status: string;
+  readonly attemptCount: number;
+  readonly maxAttempts: number;
+  readonly lastErrorCategory: string | null;
+  readonly lastErrorMessage: string | null;
+  readonly publishedAt: string | null;
+}
+
+export interface PublishingJobView {
+  readonly id: string;
+  readonly contentItemId: string;
+  readonly status: string;
+  readonly scheduledAt: string | null;
+  readonly requestedZone: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly targets: readonly PublishingTargetView[];
+}
+
+export interface DashboardView {
+  readonly connectedAccounts: number;
+  readonly postsToday: number;
+  readonly scheduledPosts: number;
+  readonly failedPublishingTargets: number;
+  readonly newComments: number;
+  readonly unansweredComments: number;
+  readonly moderationQueue: number;
+  readonly accountProblems: number;
+  readonly unreadNotifications: number;
+  readonly recentJobs: readonly PublishingJobView[];
+}
+
+export interface CommentAnalysisView {
+  readonly classifications: readonly string[];
+  readonly sentiment: string | null;
+  readonly confidence: number | null;
+  readonly toxicity: number | null;
+  readonly spamProbability: number | null;
+  readonly recommendedAction: string | null;
+  readonly model: string;
+  readonly completedAt: string | null;
+}
+
+export interface CommentView {
+  readonly id: string;
+  readonly platformCommentId: string;
+  readonly socialAccountId: string;
+  readonly accountDisplayName: string;
+  readonly platform: string;
+  readonly platformPostId: string | null;
+  readonly authorName: string;
+  readonly authorPlatformId: string;
+  readonly text: string;
+  readonly publishedAt: string;
+  readonly likeCount: number | null;
+  readonly status: string;
+  readonly answered: boolean;
+  readonly manuallyFlagged: boolean;
+  readonly needsReview: boolean;
+  readonly capabilities: {
+    readonly reply: boolean;
+    readonly hide: boolean;
+    readonly delete: boolean;
+  };
+  readonly analysis: CommentAnalysisView | null;
+}
+
+export interface CommentFilters {
+  readonly limit: number;
+  readonly needsReview?: boolean;
+  readonly unanswered?: boolean;
+  readonly platform?: string;
+  readonly query?: string;
+}
+
+export interface ModerationActionView {
+  readonly id: string;
+  readonly commentId: string;
+  readonly action: "IGNORE" | "FLAG" | "HIDE" | "DELETE";
+  readonly status: string;
+  readonly reason: string;
+  readonly createdAt: string;
+}
+
+export interface CreateContentInput {
+  readonly brandId: string;
+  readonly title?: string | null;
+  readonly text: string;
+  readonly variants: readonly {
+    readonly socialAccountId: string;
+    readonly kind: ContentKind;
+    readonly title?: string | null;
+    readonly text: string;
+    readonly platformFields: Readonly<Record<string, unknown>>;
+  }[];
+  readonly correlationId: string;
+}
+
+export interface UpdateContentInput {
+  readonly contentId: string;
+  readonly expectedVersion: number;
+  readonly title?: string | null;
+  readonly text: string;
+  readonly correlationId: string;
+}
+
+export interface RequestPublishInput {
+  readonly contentId: string;
+  readonly scheduledAt?: string;
+  readonly requestedZone?: string;
+  readonly correlationId: string;
+}
+
+export interface WorkspaceRepository {
+  getDashboard(actor: WorkspaceActor): Promise<DashboardView>;
+  listBrands(actor: WorkspaceActor): Promise<readonly BrandSummary[]>;
+  listAccounts(actor: WorkspaceActor): Promise<readonly AccountSummary[]>;
+  listContent(
+    actor: WorkspaceActor,
+    limit: number,
+  ): Promise<readonly ContentView[]>;
+  createContent(
+    actor: WorkspaceActor,
+    input: CreateContentInput,
+  ): Promise<ContentView>;
+  updateContent(
+    actor: WorkspaceActor,
+    input: UpdateContentInput,
+  ): Promise<ContentView>;
+  requestPublish(
+    actor: WorkspaceActor,
+    input: RequestPublishInput,
+  ): Promise<PublishingJobView>;
+  getPublishingJob(
+    actor: WorkspaceActor,
+    publishingJobId: string,
+  ): Promise<PublishingJobView>;
+  listComments(
+    actor: WorkspaceActor,
+    filters: CommentFilters,
+  ): Promise<readonly CommentView[]>;
+  requestModeration(
+    actor: WorkspaceActor,
+    input: {
+      readonly commentId: string;
+      readonly action: "IGNORE" | "FLAG" | "HIDE" | "DELETE";
+      readonly reason: string;
+      readonly correlationId: string;
+    },
+  ): Promise<ModerationActionView>;
+}
+
+export interface WorkspaceRoutesOptions {
+  readonly service: Pick<AuthService, "authenticate" | "authorizeWorkspace">;
+  readonly repository: WorkspaceRepository;
+  readonly allowedOrigin: string;
+  readonly cookieName: string;
+}
+
+function singleHeader(
+  value: string | readonly string[] | undefined,
+): string | undefined {
+  return typeof value === "string" ? value : value?.[0];
+}
+
+function requireTrustedOrigin(
+  request: FastifyRequest,
+  allowedOrigin: string,
+): void {
+  if (singleHeader(request.headers.origin) !== allowedOrigin) {
+    throw new DomainError("PERMISSION_ERROR", "Request origin is not allowed");
+  }
+}
+
+async function authorize(
+  request: FastifyRequest,
+  options: WorkspaceRoutesOptions,
+  workspaceId: string,
+  permission: Permission,
+): Promise<{
+  readonly actor: WorkspaceActor;
+  readonly membership: WorkspaceMembership;
+}> {
+  const principal: SessionPrincipal = await options.service.authenticate(
+    request.cookies[options.cookieName],
+  );
+  const membership = await options.service.authorizeWorkspace(
+    principal,
+    workspaceId,
+    permission,
+  );
+  return {
+    actor: { userId: principal.userId, workspaceId: membership.workspaceId },
+    membership,
+  };
+}
+
+function parseOrThrow<Output>(
+  schema: z.ZodType<Output>,
+  value: unknown,
+): Output {
+  const result = schema.safeParse(value);
+  if (!result.success) {
+    throw new DomainError("VALIDATION_ERROR", "Invalid request");
+  }
+  return result.data;
+}
+
+export function registerWorkspaceRoutes(
+  api: FastifyInstance,
+  options: WorkspaceRoutesOptions,
+): void {
+  const base = "/api/v1/workspaces/:workspaceId";
+
+  api.get(`${base}/dashboard`, async (request, reply) => {
+    const params = parseOrThrow(workspaceParamsSchema, request.params);
+    const { actor } = await authorize(
+      request,
+      options,
+      params.workspaceId,
+      "WORKSPACE_READ",
+    );
+    void reply.header("cache-control", "no-store");
+    return { data: await options.repository.getDashboard(actor) };
+  });
+
+  api.get(`${base}/brands`, async (request, reply) => {
+    const params = parseOrThrow(workspaceParamsSchema, request.params);
+    const { actor } = await authorize(
+      request,
+      options,
+      params.workspaceId,
+      "WORKSPACE_READ",
+    );
+    void reply.header("cache-control", "no-store");
+    return { data: await options.repository.listBrands(actor) };
+  });
+
+  api.get(`${base}/accounts`, async (request, reply) => {
+    const params = parseOrThrow(workspaceParamsSchema, request.params);
+    const { actor } = await authorize(
+      request,
+      options,
+      params.workspaceId,
+      "WORKSPACE_READ",
+    );
+    void reply.header("cache-control", "no-store");
+    return { data: await options.repository.listAccounts(actor) };
+  });
+
+  api.get(`${base}/content`, async (request, reply) => {
+    const params = parseOrThrow(workspaceParamsSchema, request.params);
+    const query = parseOrThrow(listQuerySchema, request.query);
+    const { actor } = await authorize(
+      request,
+      options,
+      params.workspaceId,
+      "CONTENT_READ",
+    );
+    void reply.header("cache-control", "no-store");
+    return { data: await options.repository.listContent(actor, query.limit) };
+  });
+
+  api.post(`${base}/content`, async (request, reply) => {
+    requireTrustedOrigin(request, options.allowedOrigin);
+    const params = parseOrThrow(workspaceParamsSchema, request.params);
+    const body = parseOrThrow(createContentBodySchema, request.body);
+    const { actor } = await authorize(
+      request,
+      options,
+      params.workspaceId,
+      "CONTENT_WRITE",
+    );
+    const content = await options.repository.createContent(actor, {
+      brandId: body.brandId,
+      text: body.text,
+      variants: body.variants.map((variant) => ({
+        socialAccountId: variant.socialAccountId,
+        kind: variant.kind,
+        text: variant.text,
+        platformFields: variant.platformFields,
+        ...(variant.title === undefined ? {} : { title: variant.title }),
+      })),
+      ...(body.title === undefined ? {} : { title: body.title }),
+      correlationId: request.correlationId,
+    });
+    void reply.code(201);
+    return { data: content };
+  });
+
+  api.patch(`${base}/content/:contentId`, async (request) => {
+    requireTrustedOrigin(request, options.allowedOrigin);
+    const params = parseOrThrow(contentParamsSchema, request.params);
+    const body = parseOrThrow(updateContentBodySchema, request.body);
+    const { actor } = await authorize(
+      request,
+      options,
+      params.workspaceId,
+      "CONTENT_WRITE",
+    );
+    return {
+      data: await options.repository.updateContent(actor, {
+        contentId: params.contentId,
+        expectedVersion: body.expectedVersion,
+        text: body.text,
+        ...(body.title === undefined ? {} : { title: body.title }),
+        correlationId: request.correlationId,
+      }),
+    };
+  });
+
+  api.post(`${base}/content/:contentId/publish`, async (request, reply) => {
+    requireTrustedOrigin(request, options.allowedOrigin);
+    const params = parseOrThrow(contentParamsSchema, request.params);
+    const body = parseOrThrow(requestPublishBodySchema, request.body ?? {});
+    const { actor } = await authorize(
+      request,
+      options,
+      params.workspaceId,
+      "CONTENT_PUBLISH",
+    );
+    const publishingJob = await options.repository.requestPublish(actor, {
+      contentId: params.contentId,
+      ...(body.scheduledAt === undefined
+        ? {}
+        : { scheduledAt: body.scheduledAt }),
+      ...(body.requestedZone === undefined
+        ? {}
+        : { requestedZone: body.requestedZone }),
+      correlationId: request.correlationId,
+    });
+    void reply.code(202);
+    return { data: publishingJob };
+  });
+
+  api.get(`${base}/publishing/:publishingJobId`, async (request, reply) => {
+    const params = parseOrThrow(publishingParamsSchema, request.params);
+    const { actor } = await authorize(
+      request,
+      options,
+      params.workspaceId,
+      "CONTENT_READ",
+    );
+    void reply.header("cache-control", "no-store");
+    return {
+      data: await options.repository.getPublishingJob(
+        actor,
+        params.publishingJobId,
+      ),
+    };
+  });
+
+  api.get(`${base}/comments`, async (request, reply) => {
+    const params = parseOrThrow(workspaceParamsSchema, request.params);
+    const query = parseOrThrow(commentQuerySchema, request.query);
+    const { actor } = await authorize(
+      request,
+      options,
+      params.workspaceId,
+      "COMMENTS_READ",
+    );
+    void reply.header("cache-control", "no-store");
+    return {
+      data: await options.repository.listComments(actor, {
+        limit: query.limit,
+        ...(query.needsReview === undefined
+          ? {}
+          : { needsReview: query.needsReview === "true" }),
+        ...(query.unanswered === undefined
+          ? {}
+          : { unanswered: query.unanswered === "true" }),
+        ...(query.platform === undefined ? {} : { platform: query.platform }),
+        ...(query.q === undefined ? {} : { query: query.q }),
+      }),
+    };
+  });
+
+  api.post(`${base}/comments/:commentId/moderation`, async (request, reply) => {
+    requireTrustedOrigin(request, options.allowedOrigin);
+    const params = parseOrThrow(commentParamsSchema, request.params);
+    const body = parseOrThrow(moderationBodySchema, request.body);
+    const { actor } = await authorize(
+      request,
+      options,
+      params.workspaceId,
+      "COMMENTS_MODERATE",
+    );
+    const action = await options.repository.requestModeration(actor, {
+      commentId: params.commentId,
+      action: body.action,
+      reason: body.reason,
+      correlationId: request.correlationId,
+    });
+    void reply.code(action.status === "COMPLETED" ? 200 : 202);
+    return { data: action };
+  });
+}

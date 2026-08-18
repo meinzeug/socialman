@@ -1,0 +1,152 @@
+export interface WorkspaceMembership {
+  readonly id: string;
+  readonly slug: string;
+  readonly name: string;
+  readonly role: "OWNER" | "ADMIN" | "EDITOR" | "MODERATOR" | "VIEWER";
+}
+
+export interface Session {
+  readonly user: {
+    readonly id: string;
+    readonly displayName: string;
+    readonly email: string;
+  };
+  readonly expiresAt: string;
+  readonly workspaces: readonly WorkspaceMembership[];
+}
+
+export interface DashboardData {
+  readonly connectedAccounts: number;
+  readonly postsToday: number;
+  readonly scheduledPosts: number;
+  readonly failedPublishingTargets: number;
+  readonly newComments: number;
+  readonly unansweredComments: number;
+  readonly moderationQueue: number;
+  readonly accountProblems: number;
+  readonly unreadNotifications: number;
+  readonly recentJobs: readonly PublishingJob[];
+}
+
+export interface Brand {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string | null;
+  readonly language: string;
+  readonly tone: string;
+}
+
+export interface AccountCapability {
+  readonly key: string;
+  readonly status: "SUPPORTED" | "RESTRICTED" | "UNSUPPORTED" | "UNKNOWN";
+  readonly available: boolean;
+  readonly reason: string | null;
+}
+
+export interface SocialAccount {
+  readonly id: string;
+  readonly brandId: string;
+  readonly platform: string;
+  readonly platformDisplayName: string;
+  readonly displayName: string;
+  readonly username: string | null;
+  readonly accountType: string;
+  readonly status: string;
+  readonly lastSyncedAt: string | null;
+  readonly capabilities: readonly AccountCapability[];
+}
+
+export type ContentKind = "TEXT" | "IMAGE" | "VIDEO" | "SHORT" | "STORY";
+
+export interface ContentVariant {
+  readonly id: string;
+  readonly socialAccountId: string;
+  readonly accountDisplayName: string;
+  readonly platform: string;
+  readonly kind: ContentKind;
+  readonly title: string | null;
+  readonly text: string;
+  readonly platformFields: Readonly<Record<string, unknown>>;
+  readonly version: number;
+}
+
+export interface ContentItem {
+  readonly id: string;
+  readonly brandId: string;
+  readonly brandName: string;
+  readonly status: "DRAFT" | "READY" | "SCHEDULED" | "ARCHIVED";
+  readonly title: string | null;
+  readonly text: string;
+  readonly version: number;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly variants: readonly ContentVariant[];
+}
+
+export interface PublishingTarget {
+  readonly id: string;
+  readonly socialAccountId: string;
+  readonly accountDisplayName: string;
+  readonly platform: string;
+  readonly status: string;
+  readonly attemptCount: number;
+  readonly maxAttempts: number;
+  readonly lastErrorCategory: string | null;
+  readonly lastErrorMessage: string | null;
+  readonly publishedAt: string | null;
+}
+
+export interface PublishingJob {
+  readonly id: string;
+  readonly contentItemId: string;
+  readonly status: string;
+  readonly scheduledAt: string | null;
+  readonly requestedZone: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly targets: readonly PublishingTarget[];
+}
+
+export interface CommentAnalysis {
+  readonly classifications: readonly string[];
+  readonly sentiment: string | null;
+  readonly confidence: number | null;
+  readonly toxicity: number | null;
+  readonly spamProbability: number | null;
+  readonly recommendedAction: string | null;
+  readonly model: string;
+  readonly completedAt: string | null;
+}
+
+export interface UnifiedComment {
+  readonly id: string;
+  readonly platformCommentId: string;
+  readonly socialAccountId: string;
+  readonly accountDisplayName: string;
+  readonly platform: string;
+  readonly platformPostId: string | null;
+  readonly authorName: string;
+  readonly authorPlatformId: string;
+  readonly text: string;
+  readonly publishedAt: string;
+  readonly likeCount: number | null;
+  readonly status: string;
+  readonly answered: boolean;
+  readonly manuallyFlagged: boolean;
+  readonly needsReview: boolean;
+  readonly capabilities: {
+    readonly reply: boolean;
+    readonly hide: boolean;
+    readonly delete: boolean;
+  };
+  readonly analysis: CommentAnalysis | null;
+}
+
+export interface ModerationAction {
+  readonly id: string;
+  readonly commentId: string;
+  readonly action: "IGNORE" | "FLAG" | "HIDE" | "DELETE";
+  readonly status: string;
+  readonly reason: string;
+  readonly createdAt: string;
+}

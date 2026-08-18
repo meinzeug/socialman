@@ -1,0 +1,271 @@
+import type { PlatformAdapter, PublishResult } from "@social-man/platform-core";
+import { DomainError, ids, type ErrorCategory } from "@social-man/shared";
+import { decideRetry } from "@social-man/queue";
+
+export interface PublishingTargetLease {
+  readonly id: string;
+  readonly workspaceId: string;
+  readonly socialAccountId: string;
+  readonly platform: string;
+  readonly stateVersion: number;
+  readonly attemptNumber: number;
+  readonly maxAttempts: number;
+  readonly idempotencyKey: string;
+  readonly correlationId: string;
+  readonly kind: "TEXT" | "IMAGE" | "VIDEO" | "SHORT" | "STORY";
+  readonly title: string | null;
+  readonly text: string;
+  readonly platformFields: Readonly<Record<string, unknown>>;
+}
+
+export interface PublishingFailure {
+  readonly category: ErrorCategory;
+  readonly providerCode: string | null;
+  readonly safeMessage: string;
+  readonly retryable: boolean;
+  readonly nextStatus: "RETRYING" | "RECONCILING" | "FAILED";
+  readonly nextAttemptAt: Date | null;
+}
+
+export interface PublishingRepository {
+  claimDueTargets(
+    workerId: string,
+    limit: number,
+    staleAfterMs: number,
+  ): Promise<readonly PublishingTargetLease[]>;
+  completePublished(
+    target: PublishingTargetLease,
+    result: PublishResult,
+  ): Promise<boolean>;
+  completeFailed(
+    target: PublishingTargetLease,
+    failure: PublishingFailure,
+  ): Promise<boolean>;
+}
+
+export interface PublishingCycleResult {
+  readonly claimed: number;
+  readonly published: number;
+  readonly retried: number;
+  readonly reconciling: number;
+  readonly failed: number;
+  readonly staleCompletions: number;
+}
+
+export interface PublishingProcessorOptions {
+  readonly repository: PublishingRepository;
+  readonly adapters: ReadonlyMap<string, PlatformAdapter>;
+  readonly workerId: string;
+  readonly batchSize: number;
+  readonly staleAfterMs: number;
+  readonly callTimeoutMs: number;
+  readonly now?: () => Date;
+  readonly random?: () => number;
+}
+
+function safeFailure(error: unknown): {
+  readonly category: ErrorCategory;
+  readonly providerCode: string | null;
+  readonly retryAfter: Date | undefined;
+  readonly retryable: boolean;
+} {
+  if (error instanceof DomainError) {
+    const providerCode =
+      "providerCode" in error && typeof error.providerCode === "string"
+        ? error.providerCode
+        : null;
+    return {
+      category: error.category,
+      providerCode,
+      retryAfter: error.retryAfter,
+      retryable: error.retryable,
+    };
+  }
+  return {
+    category: "UNKNOWN_ERROR",
+    providerCode: null,
+    retryAfter: undefined,
+    retryable: false,
+  };
+}
+
+function abortRequested(signal: AbortSignal): boolean {
+  return signal.aborted;
+}
+
+export class PublishingProcessor {
+  private readonly now: () => Date;
+  private readonly random: () => number;
+
+  public constructor(private readonly options: PublishingProcessorOptions) {
+    this.now = options.now ?? (() => new Date());
+    this.random = options.random ?? Math.random;
+  }
+
+  public async processDue(signal: AbortSignal): Promise<PublishingCycleResult> {
+    if (signal.aborted) {
+      return {
+        claimed: 0,
+        published: 0,
+        retried: 0,
+        reconciling: 0,
+        failed: 0,
+        staleCompletions: 0,
+      };
+    }
+    const targets = await this.options.repository.claimDueTargets(
+      this.options.workerId,
+      this.options.batchSize,
+      this.options.staleAfterMs,
+    );
+    const totals = {
+      claimed: targets.length,
+      published: 0,
+      retried: 0,
+      reconciling: 0,
+      failed: 0,
+      staleCompletions: 0,
+    };
+
+    for (const target of targets) {
+      if (abortRequested(signal)) {
+        break;
+      }
+      const completed = await this.processTarget(target, signal);
+      if (!completed.applied) {
+        totals.staleCompletions += 1;
+      } else {
+        totals[completed.outcome] += 1;
+      }
+    }
+    return totals;
+  }
+
+  private async processTarget(
+    target: PublishingTargetLease,
+    parentSignal: AbortSignal,
+  ): Promise<{
+    readonly applied: boolean;
+    readonly outcome: "published" | "retried" | "reconciling" | "failed";
+  }> {
+    const adapter = this.options.adapters.get(target.platform);
+    if (adapter?.publishing === undefined) {
+      const applied = await this.options.repository.completeFailed(target, {
+        category: "PLATFORM_ERROR",
+        providerCode: null,
+        safeMessage: "Publishing is unavailable for this platform adapter",
+        retryable: false,
+        nextStatus: "FAILED",
+        nextAttemptAt: null,
+      });
+      return { applied, outcome: "failed" };
+    }
+
+    const controller = new AbortController();
+    const timeout = setTimeout(
+      () => controller.abort(),
+      this.options.callTimeoutMs,
+    );
+    const abortFromParent = (): void => controller.abort();
+    parentSignal.addEventListener("abort", abortFromParent, { once: true });
+    let result: PublishResult;
+    try {
+      result = await adapter.publishing.publish(
+        {
+          workspaceId: ids.workspace(target.workspaceId),
+          accountId: ids.account(target.socialAccountId),
+          requestId: `publish:${target.id}:${String(target.attemptNumber)}`,
+          correlationId: target.correlationId,
+          deadline: new Date(this.now().getTime() + this.options.callTimeoutMs),
+          signal: controller.signal,
+          idempotencyKey: target.idempotencyKey,
+        },
+        {
+          targetId: ids.publishingTarget(target.id),
+          kind: target.kind,
+          title: target.title,
+          text: target.text,
+          media: [],
+          platformFields: target.platformFields,
+        },
+      );
+    } catch (error) {
+      return await this.completeAdapterFailure(target, error);
+    } finally {
+      clearTimeout(timeout);
+      parentSignal.removeEventListener("abort", abortFromParent);
+    }
+
+    if (result.status === "PUBLISHED") {
+      const applied = await this.options.repository.completePublished(
+        target,
+        result,
+      );
+      return { applied, outcome: "published" };
+    }
+    const applied = await this.options.repository.completeFailed(target, {
+      category: "OUTCOME_UNKNOWN",
+      providerCode: null,
+      safeMessage: "Publishing outcome requires reconciliation",
+      retryable: true,
+      nextStatus: "RECONCILING",
+      nextAttemptAt: new Date(this.now().getTime() + 30_000),
+    });
+    return { applied, outcome: "reconciling" };
+  }
+
+  private async completeAdapterFailure(
+    target: PublishingTargetLease,
+    error: unknown,
+  ): Promise<{
+    readonly applied: boolean;
+    readonly outcome: "retried" | "reconciling" | "failed";
+  }> {
+    const failure = safeFailure(error);
+    const decision = decideRetry({
+      category: failure.category,
+      retryable: failure.retryable,
+      attempt: target.attemptNumber,
+      maxAttempts: target.maxAttempts,
+      now: this.now(),
+      ...(failure.retryAfter === undefined
+        ? {}
+        : { retryAfter: failure.retryAfter }),
+      baseDelayMs: 1_000,
+      maxDelayMs: 15 * 60 * 1_000,
+      random: this.random,
+    });
+    const nextStatus =
+      decision.action === "RECONCILE"
+        ? "RECONCILING"
+        : decision.action === "RETRY_AT"
+          ? "RETRYING"
+          : "FAILED";
+    const nextAttemptAt =
+      decision.action === "RETRY_AT"
+        ? decision.retryAt
+        : decision.action === "RECONCILE"
+          ? new Date(this.now().getTime() + 30_000)
+          : null;
+    const applied = await this.options.repository.completeFailed(target, {
+      category: failure.category,
+      providerCode: failure.providerCode,
+      safeMessage:
+        failure.category === "RATE_LIMIT"
+          ? "Platform rate limit reached"
+          : "Platform publishing request failed",
+      retryable: failure.retryable,
+      nextStatus,
+      nextAttemptAt,
+    });
+    return {
+      applied,
+      outcome:
+        nextStatus === "RETRYING"
+          ? "retried"
+          : nextStatus === "RECONCILING"
+            ? "reconciling"
+            : "failed",
+    };
+  }
+}

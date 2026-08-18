@@ -7,7 +7,8 @@
     "noEmit": true
   },
   "include": [
-    "apps/*/src/**/*.ts",
+    "apps/api/src/**/*.ts",
+    "apps/worker/src/**/*.ts",
     "packages/*/src/**/*.ts",
     "packages/database/prisma.config.ts",
     "vitest.config.ts"

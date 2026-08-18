@@ -8,6 +8,7 @@ import {
 import { createApi } from "./app.js";
 import { createInfrastructureProbes } from "./infrastructure-probes.js";
 import { PostgresAuthRepository } from "./postgres-auth-repository.js";
+import { PostgresWorkspaceRepository } from "./postgres-workspace-repository.js";
 
 const config = loadApiServerConfig();
 const infrastructure = createInfrastructureProbes(config);
@@ -35,6 +36,14 @@ const api = await createApi({
         : "socialman_session",
     cookieSecure: config.NODE_ENV === "production",
     sessionTtlSeconds: config.SESSION_TTL_SECONDS,
+  },
+  workspace: {
+    service: authService,
+    repository: new PostgresWorkspaceRepository(infrastructure.database),
+    cookieName:
+      config.NODE_ENV === "production"
+        ? "__Host-socialman_session"
+        : "socialman_session",
   },
   readinessProbes: infrastructure.probes,
 });

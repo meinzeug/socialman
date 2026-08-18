@@ -24,9 +24,9 @@ workspace ID is always treated as a resource selector and authorized.
 
 The session token is never returned in JSON or stored in plaintext. Production uses the
 `__Host-socialman_session` cookie with `Secure`, `HttpOnly`, `SameSite=Lax` and path `/`.
-All authentication responses use `Cache-Control: no-store`. Future protected mutation
-routes must perform the same origin check, resolve the session, authorize the selected
-workspace/permission and only then set transaction-local RLS context.
+All authentication responses use `Cache-Control: no-store`. Protected mutation routes
+perform the same origin check, resolve the session, authorize the selected workspace
+permission and only then set transaction-local RLS context.
 
 Error shape:
 
@@ -43,6 +43,23 @@ Error shape:
 ```
 
 ## Resources
+
+Implemented endpoints in the current vertical slice:
+
+| Method | Route | Permission / behavior |
+| --- | --- | --- |
+| `GET` | `/api/v1/workspaces/:workspaceId/dashboard` | `WORKSPACE_READ`; counters and recent target states |
+| `GET` | `/api/v1/workspaces/:workspaceId/brands` | `WORKSPACE_READ` |
+| `GET` | `/api/v1/workspaces/:workspaceId/accounts` | `WORKSPACE_READ`; account capabilities |
+| `GET` | `/api/v1/workspaces/:workspaceId/content` | `CONTENT_READ`; bounded newest-first list |
+| `POST` | `/api/v1/workspaces/:workspaceId/content` | `CONTENT_WRITE`; master, variants and outbox event |
+| `PATCH` | `/api/v1/workspaces/:workspaceId/content/:contentId` | `CONTENT_WRITE`; optimistic `expectedVersion` |
+| `POST` | `/api/v1/workspaces/:workspaceId/content/:contentId/publish` | `CONTENT_PUBLISH`; capability validation and `202` |
+| `GET` | `/api/v1/workspaces/:workspaceId/publishing/:publishingJobId` | `CONTENT_READ`; target-level status/errors |
+| `GET` | `/api/v1/workspaces/:workspaceId/comments` | `COMMENTS_READ`; search/platform/review/unanswered filters |
+| `POST` | `/api/v1/workspaces/:workspaceId/comments/:commentId/moderation` | `COMMENTS_MODERATE`; capability check, audit and queue intent |
+
+The broader target resource surface remains:
 
 | Route | Representative operations |
 | --- | --- |

@@ -15,18 +15,19 @@
     "deepmerge-ts": "8.0.1"
   },
   "scripts": {
-    "build": "tsc -b --pretty false",
+    "build": "npm run build:server && npm run build --workspace @social-man/web",
+    "build:server": "tsc -b --pretty false",
     "clean": "tsc -b --clean && npm run clean --workspaces --if-present",
     "db:format": "npm run db:format --workspace @social-man/database",
     "db:migrate:deploy": "npm run db:migrate:deploy --workspace @social-man/database",
     "db:seed": "npm run db:seed --workspace @social-man/database",
     "db:validate": "npm run db:validate --workspace @social-man/database",
-    "format": "prettier --write \"**/*.{ts,json,yml,yaml}\"",
-    "format:check": "prettier --check \"**/*.{ts,json,yml,yaml}\"",
+    "format": "prettier --write \"**/*.{ts,tsx,json,yml,yaml,css}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,json,yml,yaml,css}\"",
     "lint": "eslint .",
-    "pretest": "npm run build",
+    "pretest": "npm run build:server",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit --pretty false -p tsconfig.check.json",
+    "typecheck": "tsc --noEmit --pretty false -p tsconfig.check.json && npm run typecheck --workspace @social-man/web",
     "check": "npm run format:check && npm run lint && npm run typecheck && npm run test && npm run db:validate"
   },
   "devDependencies": {

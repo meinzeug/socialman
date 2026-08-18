@@ -5,11 +5,15 @@ import { Pool } from "pg";
 import pino from "pino";
 
 import { loadWorkerServerConfig } from "@social-man/config";
+import type { PlatformAdapter } from "@social-man/platform-core";
+import { MockPlatformAdapter } from "@social-man/platform-mock";
 import { OutboxDispatcher } from "@social-man/queue";
 
 import { abortableDelay } from "./abortable-delay.js";
 import { createBullMqOutboxPublisher } from "./bullmq-outbox-publisher.js";
 import { PostgresOutboxRepository } from "./postgres-outbox-repository.js";
+import { PostgresPublishingRepository } from "./postgres-publishing-repository.js";
+import { PublishingProcessor } from "./publishing-processor.js";
 
 const config = loadWorkerServerConfig();
 const logger = pino({
@@ -47,6 +51,18 @@ const dispatcher = new OutboxDispatcher({
   claimTtlMs: config.OUTBOX_CLAIM_TTL_MS,
   maxAttempts: config.OUTBOX_MAX_ATTEMPTS,
 });
+const adapters = new Map<string, PlatformAdapter>();
+if (config.DEMO_MODE) {
+  adapters.set("mock", new MockPlatformAdapter());
+}
+const publishingProcessor = new PublishingProcessor({
+  repository: new PostgresPublishingRepository(database),
+  adapters,
+  workerId,
+  batchSize: config.OUTBOX_BATCH_SIZE,
+  staleAfterMs: Math.max(config.OUTBOX_CLAIM_TTL_MS, 60_000),
+  callTimeoutMs: 60_000,
+});
 const controller = new AbortController();
 
 const requestShutdown = (signal: NodeJS.Signals): void => {
@@ -65,10 +81,16 @@ let consecutiveFailures = 0;
 while (!controller.signal.aborted) {
   let nextPollDelayMs = config.OUTBOX_POLL_INTERVAL_MS;
   try {
-    const result = await dispatcher.dispatchOnce(controller.signal);
+    const [outbox, publishing] = await Promise.all([
+      dispatcher.dispatchOnce(controller.signal),
+      publishingProcessor.processDue(controller.signal),
+    ]);
     consecutiveFailures = 0;
-    if (result.claimed > 0) {
-      logger.info({ ...result, workerId }, "Outbox batch dispatched");
+    if (outbox.claimed > 0) {
+      logger.info({ ...outbox, workerId }, "Outbox batch dispatched");
+    }
+    if (publishing.claimed > 0) {
+      logger.info({ ...publishing, workerId }, "Publishing targets processed");
     }
   } catch (error) {
     consecutiveFailures += 1;

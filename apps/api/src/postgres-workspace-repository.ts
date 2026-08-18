@@ -1,0 +1,1112 @@
+import { randomUUID } from "node:crypto";
+
+import type { Pool, PoolClient, QueryResultRow } from "pg";
+
+import { DomainError } from "@social-man/shared";
+
+import type {
+  AccountSummary,
+  BrandSummary,
+  CapabilitySummary,
+  CommentAnalysisView,
+  CommentFilters,
+  CommentView,
+  ContentKind,
+  ContentVariantView,
+  ContentView,
+  CreateContentInput,
+  DashboardView,
+  PublishingJobView,
+  PublishingTargetView,
+  ModerationActionView,
+  RequestPublishInput,
+  UpdateContentInput,
+  WorkspaceActor,
+  WorkspaceRepository,
+} from "./workspace-routes.js";
+
+interface BrandRow extends QueryResultRow {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string | null;
+  readonly language: string;
+  readonly tone: string;
+}
+
+interface AccountRow extends QueryResultRow {
+  readonly id: string;
+  readonly brandId: string;
+  readonly platform: string;
+  readonly platformDisplayName: string;
+  readonly displayName: string;
+  readonly username: string | null;
+  readonly accountType: string;
+  readonly status: string;
+  readonly lastSyncedAt: Date | null;
+}
+
+interface CapabilityRow extends QueryResultRow {
+  readonly socialAccountId: string;
+  readonly key: string;
+  readonly status: string;
+  readonly available: boolean;
+  readonly reason: string | null;
+}
+
+interface ContentRow extends QueryResultRow {
+  readonly id: string;
+  readonly brandId: string;
+  readonly brandName: string;
+  readonly status: string;
+  readonly title: string | null;
+  readonly text: string;
+  readonly version: number;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
+interface ContentVariantRow extends QueryResultRow {
+  readonly id: string;
+  readonly contentItemId: string;
+  readonly socialAccountId: string;
+  readonly accountDisplayName: string;
+  readonly platform: string;
+  readonly kind: string;
+  readonly title: string | null;
+  readonly text: string;
+  readonly platformFields: unknown;
+  readonly version: number;
+}
+
+interface PublishingJobRow extends QueryResultRow {
+  readonly id: string;
+  readonly contentItemId: string;
+  readonly status: string;
+  readonly scheduledAt: Date | null;
+  readonly requestedZone: string | null;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
+interface PublishingTargetRow extends QueryResultRow {
+  readonly id: string;
+  readonly publishingJobId: string;
+  readonly socialAccountId: string;
+  readonly accountDisplayName: string;
+  readonly platform: string;
+  readonly status: string;
+  readonly attemptCount: number;
+  readonly maxAttempts: number;
+  readonly lastErrorCategory: string | null;
+  readonly lastErrorMessage: string | null;
+  readonly publishedAt: Date | null;
+}
+
+interface DashboardRow extends QueryResultRow {
+  readonly connectedAccounts: string;
+  readonly postsToday: string;
+  readonly scheduledPosts: string;
+  readonly failedPublishingTargets: string;
+  readonly newComments: string;
+  readonly unansweredComments: string;
+  readonly moderationQueue: string;
+  readonly accountProblems: string;
+  readonly unreadNotifications: string;
+}
+
+interface CommentRow extends QueryResultRow {
+  readonly id: string;
+  readonly platformCommentId: string;
+  readonly socialAccountId: string;
+  readonly accountDisplayName: string;
+  readonly platform: string;
+  readonly platformPostId: string | null;
+  readonly authorName: string;
+  readonly authorPlatformId: string;
+  readonly text: string;
+  readonly publishedAt: Date;
+  readonly likeCount: number | null;
+  readonly status: string;
+  readonly answered: boolean;
+  readonly manuallyFlagged: boolean;
+  readonly needsReview: boolean;
+  readonly canReply: boolean;
+  readonly canHide: boolean;
+  readonly canDelete: boolean;
+  readonly classifications: string[] | null;
+  readonly sentiment: string | null;
+  readonly confidence: number | null;
+  readonly toxicity: number | null;
+  readonly spamProbability: number | null;
+  readonly recommendedAction: string | null;
+  readonly analysisModel: string | null;
+  readonly analysisCompletedAt: Date | null;
+}
+
+interface ModerationActionRow extends QueryResultRow {
+  readonly id: string;
+  readonly commentId: string;
+  readonly action: "IGNORE" | "FLAG" | "HIDE" | "DELETE";
+  readonly status: string;
+  readonly reason: string;
+  readonly createdAt: Date;
+}
+
+type TransactionMode = "read" | "write";
+
+function parseContentKind(value: string): ContentKind {
+  switch (value) {
+    case "TEXT":
+    case "IMAGE":
+    case "VIDEO":
+    case "SHORT":
+    case "STORY":
+      return value;
+    default:
+      throw new Error("Database returned an unknown content kind");
+  }
+}
+
+function parseContentStatus(value: string): ContentView["status"] {
+  switch (value) {
+    case "DRAFT":
+    case "READY":
+    case "SCHEDULED":
+    case "ARCHIVED":
+      return value;
+    default:
+      throw new Error("Database returned an unknown content status");
+  }
+}
+
+function parseAccountStatus(value: string): AccountSummary["status"] {
+  switch (value) {
+    case "CONNECTING":
+    case "ACTIVE":
+    case "DEGRADED":
+    case "REAUTHORIZATION_REQUIRED":
+    case "REVOKED":
+    case "DISCONNECTED":
+      return value;
+    default:
+      throw new Error("Database returned an unknown account status");
+  }
+}
+
+function parseCapabilityStatus(value: string): CapabilitySummary["status"] {
+  switch (value) {
+    case "SUPPORTED":
+    case "RESTRICTED":
+    case "UNSUPPORTED":
+    case "UNKNOWN":
+      return value;
+    default:
+      throw new Error("Database returned an unknown capability status");
+  }
+}
+
+function record(value: unknown): Readonly<Record<string, unknown>> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error("Database returned invalid platform fields");
+  }
+  return value as Readonly<Record<string, unknown>>;
+}
+
+function iso(value: Date | null): string | null {
+  return value === null ? null : value.toISOString();
+}
+
+function count(value: string): number {
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed < 0) {
+    throw new Error("Database returned an invalid count");
+  }
+  return parsed;
+}
+
+function mapTarget(row: PublishingTargetRow): PublishingTargetView {
+  return {
+    id: row.id,
+    socialAccountId: row.socialAccountId,
+    accountDisplayName: row.accountDisplayName,
+    platform: row.platform,
+    status: row.status,
+    attemptCount: row.attemptCount,
+    maxAttempts: row.maxAttempts,
+    lastErrorCategory: row.lastErrorCategory,
+    lastErrorMessage: row.lastErrorMessage,
+    publishedAt: iso(row.publishedAt),
+  };
+}
+
+async function rollback(client: PoolClient): Promise<void> {
+  try {
+    await client.query("ROLLBACK");
+  } catch {
+    // Preserve the original transaction error. Broken clients are discarded by pg.
+  }
+}
+
+export class PostgresWorkspaceRepository implements WorkspaceRepository {
+  public constructor(private readonly database: Pool) {}
+
+  public async getDashboard(actor: WorkspaceActor): Promise<DashboardView> {
+    return this.withContext(actor, "read", async (client) => {
+      const result = await client.query<DashboardRow>(`
+        SELECT
+          (SELECT COUNT(*) FROM "social_accounts" WHERE "status" = 'ACTIVE')::text AS "connectedAccounts",
+          (SELECT COUNT(*) FROM "platform_posts" WHERE "publishedAt" >= date_trunc('day', NOW()))::text AS "postsToday",
+          (SELECT COUNT(*) FROM "publishing_targets" WHERE "status" = 'QUEUED' AND "scheduledAt" > NOW())::text AS "scheduledPosts",
+          (SELECT COUNT(*) FROM "publishing_targets" WHERE "status" = 'FAILED')::text AS "failedPublishingTargets",
+          (SELECT COUNT(*) FROM "comments" WHERE "createdAt" >= NOW() - INTERVAL '24 hours')::text AS "newComments",
+          (SELECT COUNT(*) FROM "comments" WHERE "answeredAt" IS NULL AND "deletedAt" IS NULL)::text AS "unansweredComments",
+          (SELECT COUNT(*) FROM "moderation_actions" WHERE "status" IN ('REQUESTED', 'APPROVED'))::text AS "moderationQueue",
+          (SELECT COUNT(*) FROM "social_accounts" WHERE "status" NOT IN ('ACTIVE', 'DISCONNECTED'))::text AS "accountProblems",
+          (SELECT COUNT(*) FROM "notifications" WHERE "status" = 'UNREAD')::text AS "unreadNotifications"
+      `);
+      const row = result.rows[0];
+      if (row === undefined) {
+        throw new Error("Dashboard query returned no row");
+      }
+      const jobsResult = await client.query<PublishingJobRow>(`
+        SELECT
+          "id"::text AS "id",
+          "contentItemId"::text AS "contentItemId",
+          "status"::text AS "status",
+          "scheduledAt",
+          "requestedZone",
+          "createdAt",
+          "updatedAt"
+        FROM "publishing_jobs"
+        ORDER BY "createdAt" DESC, "id" DESC
+        LIMIT 5
+      `);
+      return {
+        connectedAccounts: count(row.connectedAccounts),
+        postsToday: count(row.postsToday),
+        scheduledPosts: count(row.scheduledPosts),
+        failedPublishingTargets: count(row.failedPublishingTargets),
+        newComments: count(row.newComments),
+        unansweredComments: count(row.unansweredComments),
+        moderationQueue: count(row.moderationQueue),
+        accountProblems: count(row.accountProblems),
+        unreadNotifications: count(row.unreadNotifications),
+        recentJobs: await this.mapJobs(client, jobsResult.rows),
+      };
+    });
+  }
+
+  public async listBrands(
+    actor: WorkspaceActor,
+  ): Promise<readonly BrandSummary[]> {
+    return this.withContext(actor, "read", async (client) => {
+      const result = await client.query<BrandRow>(`
+        SELECT "id"::text AS "id", "name", "description", "language", "tone"
+        FROM "brands"
+        ORDER BY "name" ASC, "id" ASC
+      `);
+      return result.rows;
+    });
+  }
+
+  public async listAccounts(
+    actor: WorkspaceActor,
+  ): Promise<readonly AccountSummary[]> {
+    return this.withContext(actor, "read", async (client) => {
+      const accounts = await client.query<AccountRow>(`
+        SELECT
+          account."id"::text AS "id",
+          account."brandId"::text AS "brandId",
+          platform."slug" AS "platform",
+          platform."displayName" AS "platformDisplayName",
+          account."displayName",
+          account."username",
+          account."accountType",
+          account."status"::text AS "status",
+          account."lastSyncedAt"
+        FROM "social_accounts" AS account
+        INNER JOIN "platforms" AS platform ON platform."id" = account."platformId"
+        ORDER BY platform."displayName" ASC, account."displayName" ASC, account."id" ASC
+      `);
+      const capabilities = await client.query<CapabilityRow>(`
+        SELECT
+          "socialAccountId"::text AS "socialAccountId",
+          "key",
+          "status"::text AS "status",
+          "available",
+          "reason"
+        FROM "account_capabilities"
+        ORDER BY "socialAccountId" ASC, "key" ASC
+      `);
+      const byAccount = new Map<string, CapabilitySummary[]>();
+      for (const capability of capabilities.rows) {
+        const values = byAccount.get(capability.socialAccountId) ?? [];
+        values.push({
+          key: capability.key,
+          status: parseCapabilityStatus(capability.status),
+          available: capability.available,
+          reason: capability.reason,
+        });
+        byAccount.set(capability.socialAccountId, values);
+      }
+      return accounts.rows.map((account) => ({
+        id: account.id,
+        brandId: account.brandId,
+        platform: account.platform,
+        platformDisplayName: account.platformDisplayName,
+        displayName: account.displayName,
+        username: account.username,
+        accountType: account.accountType,
+        status: parseAccountStatus(account.status),
+        lastSyncedAt: iso(account.lastSyncedAt),
+        capabilities: byAccount.get(account.id) ?? [],
+      }));
+    });
+  }
+
+  public async listContent(
+    actor: WorkspaceActor,
+    limit: number,
+  ): Promise<readonly ContentView[]> {
+    return this.withContext(actor, "read", async (client) => {
+      const result = await client.query<ContentRow>(
+        `
+          SELECT
+            item."id"::text AS "id",
+            item."brandId"::text AS "brandId",
+            brand."name" AS "brandName",
+            item."status"::text AS "status",
+            item."title",
+            item."text",
+            item."version",
+            item."createdAt",
+            item."updatedAt"
+          FROM "content_items" AS item
+          INNER JOIN "brands" AS brand ON brand."id" = item."brandId"
+          ORDER BY item."updatedAt" DESC, item."id" DESC
+          LIMIT $1
+        `,
+        [limit],
+      );
+      return this.mapContent(client, result.rows);
+    });
+  }
+
+  public async createContent(
+    actor: WorkspaceActor,
+    input: CreateContentInput,
+  ): Promise<ContentView> {
+    return this.withContext(actor, "write", async (client) => {
+      await this.assertBrandAndAccounts(
+        client,
+        input.brandId,
+        input.variants.map((variant) => variant.socialAccountId),
+      );
+      const contentId = randomUUID();
+      await client.query(
+        `
+          INSERT INTO "content_items" (
+            "id", "workspaceId", "brandId", "createdById", "status", "title", "text", "updatedAt"
+          ) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 'DRAFT', $5, $6, NOW())
+        `,
+        [
+          contentId,
+          actor.workspaceId,
+          input.brandId,
+          actor.userId,
+          input.title ?? null,
+          input.text,
+        ],
+      );
+      const seenVariantKeys = new Set<string>();
+      for (const variant of input.variants) {
+        const variantKey = `${variant.socialAccountId}:${variant.kind}`;
+        if (seenVariantKeys.has(variantKey)) {
+          throw new DomainError(
+            "VALIDATION_ERROR",
+            "Duplicate account and content kind variant",
+          );
+        }
+        seenVariantKeys.add(variantKey);
+        await client.query(
+          `
+            INSERT INTO "content_variants" (
+              "id", "workspaceId", "contentItemId", "socialAccountId", "kind",
+              "title", "text", "platformFields", "validationErrors", "updatedAt"
+            ) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::"ContentKind", $6, $7, $8::jsonb, '[]'::jsonb, NOW())
+          `,
+          [
+            randomUUID(),
+            actor.workspaceId,
+            contentId,
+            variant.socialAccountId,
+            variant.kind,
+            variant.title ?? null,
+            variant.text,
+            JSON.stringify(variant.platformFields),
+          ],
+        );
+      }
+      await this.insertOutbox(client, actor, {
+        name: "content.created",
+        aggregateType: "content_item",
+        aggregateId: contentId,
+        correlationId: input.correlationId,
+        payload: { contentItemId: contentId },
+      });
+      return this.requireContent(client, contentId);
+    });
+  }
+
+  public async updateContent(
+    actor: WorkspaceActor,
+    input: UpdateContentInput,
+  ): Promise<ContentView> {
+    return this.withContext(actor, "write", async (client) => {
+      const result = await client.query(
+        `
+          UPDATE "content_items"
+          SET "title" = $3, "text" = $4, "version" = "version" + 1, "updatedAt" = NOW()
+          WHERE "id" = $1::uuid AND "workspaceId" = $2::uuid
+            AND "version" = $5 AND "status" IN ('DRAFT', 'READY')
+        `,
+        [
+          input.contentId,
+          actor.workspaceId,
+          input.title ?? null,
+          input.text,
+          input.expectedVersion,
+        ],
+      );
+      if (result.rowCount !== 1) {
+        const exists = await client.query(
+          `SELECT 1 FROM "content_items" WHERE "id" = $1::uuid`,
+          [input.contentId],
+        );
+        if (exists.rowCount === 0) {
+          throw new DomainError("VALIDATION_ERROR", "Content item not found");
+        }
+        throw new DomainError(
+          "VALIDATION_ERROR",
+          "Content changed or can no longer be edited",
+        );
+      }
+      await this.insertOutbox(client, actor, {
+        name: "content.updated",
+        aggregateType: "content_item",
+        aggregateId: input.contentId,
+        correlationId: input.correlationId,
+        payload: { contentItemId: input.contentId },
+      });
+      return this.requireContent(client, input.contentId);
+    });
+  }
+
+  public async requestPublish(
+    actor: WorkspaceActor,
+    input: RequestPublishInput,
+  ): Promise<PublishingJobView> {
+    return this.withContext(actor, "write", async (client) => {
+      const content = await client.query<
+        { readonly status: string } & QueryResultRow
+      >(
+        `SELECT "status"::text AS "status" FROM "content_items" WHERE "id" = $1::uuid FOR UPDATE`,
+        [input.contentId],
+      );
+      const contentRow = content.rows[0];
+      if (contentRow === undefined) {
+        throw new DomainError("VALIDATION_ERROR", "Content item not found");
+      }
+      if (contentRow.status === "ARCHIVED") {
+        throw new DomainError(
+          "VALIDATION_ERROR",
+          "Archived content cannot be published",
+        );
+      }
+      const variants = await client.query<
+        {
+          readonly id: string;
+          readonly socialAccountId: string;
+          readonly kind: string;
+        } & QueryResultRow
+      >(
+        `
+          SELECT variant."id"::text AS "id", variant."socialAccountId"::text AS "socialAccountId", variant."kind"::text AS "kind"
+          FROM "content_variants" AS variant
+          INNER JOIN "social_accounts" AS account ON account."id" = variant."socialAccountId"
+          INNER JOIN "account_capabilities" AS capability
+            ON capability."socialAccountId" = account."id"
+            AND capability."key" = CASE variant."kind"::text
+              WHEN 'TEXT' THEN 'PUBLISH_TEXT'
+              WHEN 'IMAGE' THEN 'PUBLISH_IMAGE'
+              WHEN 'VIDEO' THEN 'PUBLISH_VIDEO'
+              WHEN 'SHORT' THEN 'PUBLISH_SHORT'
+              WHEN 'STORY' THEN 'PUBLISH_STORY'
+            END
+          WHERE variant."contentItemId" = $1::uuid
+            AND account."status" = 'ACTIVE'
+            AND capability."available" = true
+          ORDER BY variant."id" ASC
+        `,
+        [input.contentId],
+      );
+      const totalVariants = await client.query(
+        `SELECT 1 FROM "content_variants" WHERE "contentItemId" = $1::uuid`,
+        [input.contentId],
+      );
+      if (totalVariants.rowCount === 0) {
+        throw new DomainError(
+          "VALIDATION_ERROR",
+          "Content has no platform variants",
+        );
+      }
+      if (variants.rowCount !== totalVariants.rowCount) {
+        throw new DomainError(
+          "VALIDATION_ERROR",
+          "One or more targets cannot publish this content kind",
+        );
+      }
+      const scheduledAt =
+        input.scheduledAt === undefined ? null : new Date(input.scheduledAt);
+      if (
+        scheduledAt !== null &&
+        scheduledAt.getTime() <= Date.now() - 30_000
+      ) {
+        throw new DomainError(
+          "VALIDATION_ERROR",
+          "Scheduled time is in the past",
+        );
+      }
+      const publishingJobId = randomUUID();
+      await client.query(
+        `
+          INSERT INTO "publishing_jobs" (
+            "id", "workspaceId", "contentItemId", "requestedById", "status",
+            "correlationId", "scheduledAt", "requestedZone", "updatedAt"
+          ) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 'QUEUED', $5, $6, $7, NOW())
+        `,
+        [
+          publishingJobId,
+          actor.workspaceId,
+          input.contentId,
+          actor.userId,
+          input.correlationId,
+          scheduledAt,
+          input.requestedZone ?? null,
+        ],
+      );
+      for (const variant of variants.rows) {
+        const targetId = randomUUID();
+        await client.query(
+          `
+            INSERT INTO "publishing_targets" (
+              "id", "workspaceId", "publishingJobId", "contentVariantId", "socialAccountId",
+              "status", "idempotencyKey", "scheduledAt", "nextAttemptAt", "updatedAt"
+            ) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, 'QUEUED', $6, $7, $7, NOW())
+          `,
+          [
+            targetId,
+            actor.workspaceId,
+            publishingJobId,
+            variant.id,
+            variant.socialAccountId,
+            `publish:${targetId}`,
+            scheduledAt ?? new Date(),
+          ],
+        );
+      }
+      await client.query(
+        `UPDATE "content_items" SET "status" = $2::"ContentStatus", "updatedAt" = NOW() WHERE "id" = $1::uuid`,
+        [input.contentId, scheduledAt === null ? "READY" : "SCHEDULED"],
+      );
+      await this.insertOutbox(client, actor, {
+        name: "publish.requested",
+        aggregateType: "publishing_job",
+        aggregateId: publishingJobId,
+        correlationId: input.correlationId,
+        payload: { publishingJobId },
+      });
+      return this.requirePublishingJob(client, publishingJobId);
+    });
+  }
+
+  public async getPublishingJob(
+    actor: WorkspaceActor,
+    publishingJobId: string,
+  ): Promise<PublishingJobView> {
+    return this.withContext(actor, "read", async (client) =>
+      this.requirePublishingJob(client, publishingJobId),
+    );
+  }
+
+  public async listComments(
+    actor: WorkspaceActor,
+    filters: CommentFilters,
+  ): Promise<readonly CommentView[]> {
+    return this.withContext(actor, "read", async (client) => {
+      const values: unknown[] = [filters.limit];
+      const clauses = ['comment."deletedAt" IS NULL'];
+      if (filters.needsReview !== undefined) {
+        values.push(filters.needsReview);
+        clauses.push(`comment."needsReview" = $${String(values.length)}`);
+      }
+      if (filters.unanswered !== undefined) {
+        clauses.push(
+          filters.unanswered
+            ? 'comment."answeredAt" IS NULL'
+            : 'comment."answeredAt" IS NOT NULL',
+        );
+      }
+      if (filters.platform !== undefined) {
+        values.push(filters.platform);
+        clauses.push(`platform."slug" = $${String(values.length)}`);
+      }
+      if (filters.query !== undefined) {
+        values.push(`%${filters.query}%`);
+        clauses.push(
+          `(comment."text" ILIKE $${String(values.length)} OR comment."authorName" ILIKE $${String(values.length)})`,
+        );
+      }
+      const result = await client.query<CommentRow>(
+        `
+          SELECT
+            comment."id"::text AS "id",
+            comment."platformCommentId",
+            comment."socialAccountId"::text AS "socialAccountId",
+            account."displayName" AS "accountDisplayName",
+            platform."slug" AS "platform",
+            post."platformPostId",
+            comment."authorName",
+            comment."authorPlatformId",
+            comment."text",
+            comment."publishedAt",
+            comment."likeCount",
+            comment."status"::text AS "status",
+            (comment."answeredAt" IS NOT NULL) AS "answered",
+            comment."manuallyFlagged",
+            comment."needsReview",
+            EXISTS (
+              SELECT 1 FROM "account_capabilities" capability
+              WHERE capability."socialAccountId" = account."id"
+                AND capability."key" = 'COMMENTS_REPLY' AND capability."available" = true
+            ) AS "canReply",
+            EXISTS (
+              SELECT 1 FROM "account_capabilities" capability
+              WHERE capability."socialAccountId" = account."id"
+                AND capability."key" = 'COMMENTS_HIDE' AND capability."available" = true
+            ) AS "canHide",
+            EXISTS (
+              SELECT 1 FROM "account_capabilities" capability
+              WHERE capability."socialAccountId" = account."id"
+                AND capability."key" = 'COMMENTS_DELETE' AND capability."available" = true
+            ) AS "canDelete",
+            analysis."classifications",
+            analysis."sentiment",
+            analysis."confidence",
+            analysis."toxicity",
+            analysis."spamProbability",
+            analysis."recommendedAction",
+            analysis."model" AS "analysisModel",
+            analysis."completedAt" AS "analysisCompletedAt"
+          FROM "comments" AS comment
+          INNER JOIN "social_accounts" AS account ON account."id" = comment."socialAccountId"
+          INNER JOIN "platforms" AS platform ON platform."id" = account."platformId"
+          LEFT JOIN "platform_posts" AS post ON post."id" = comment."platformPostRecordId"
+          LEFT JOIN LATERAL (
+            SELECT candidate."classifications", candidate."sentiment", candidate."confidence",
+              candidate."toxicity", candidate."spamProbability", candidate."recommendedAction",
+              candidate."model", candidate."completedAt"
+            FROM "ai_analyses" AS candidate
+            WHERE candidate."commentId" = comment."id" AND candidate."status" = 'COMPLETED'
+            ORDER BY candidate."completedAt" DESC NULLS LAST, candidate."createdAt" DESC
+            LIMIT 1
+          ) AS analysis ON true
+          WHERE ${clauses.join(" AND ")}
+          ORDER BY comment."publishedAt" DESC, comment."id" DESC
+          LIMIT $1
+        `,
+        values,
+      );
+      return result.rows.map((row) => {
+        const analysis: CommentAnalysisView | null =
+          row.analysisModel === null
+            ? null
+            : {
+                classifications: row.classifications ?? [],
+                sentiment: row.sentiment,
+                confidence: row.confidence,
+                toxicity: row.toxicity,
+                spamProbability: row.spamProbability,
+                recommendedAction: row.recommendedAction,
+                model: row.analysisModel,
+                completedAt: iso(row.analysisCompletedAt),
+              };
+        return {
+          id: row.id,
+          platformCommentId: row.platformCommentId,
+          socialAccountId: row.socialAccountId,
+          accountDisplayName: row.accountDisplayName,
+          platform: row.platform,
+          platformPostId: row.platformPostId,
+          authorName: row.authorName,
+          authorPlatformId: row.authorPlatformId,
+          text: row.text,
+          publishedAt: row.publishedAt.toISOString(),
+          likeCount: row.likeCount,
+          status: row.status,
+          answered: row.answered,
+          manuallyFlagged: row.manuallyFlagged,
+          needsReview: row.needsReview,
+          capabilities: {
+            reply: row.canReply,
+            hide: row.canHide,
+            delete: row.canDelete,
+          },
+          analysis,
+        };
+      });
+    });
+  }
+
+  public async requestModeration(
+    actor: WorkspaceActor,
+    input: {
+      readonly commentId: string;
+      readonly action: "IGNORE" | "FLAG" | "HIDE" | "DELETE";
+      readonly reason: string;
+      readonly correlationId: string;
+    },
+  ): Promise<ModerationActionView> {
+    return this.withContext(actor, "write", async (client) => {
+      const capabilityKey =
+        input.action === "HIDE"
+          ? "COMMENTS_HIDE"
+          : input.action === "DELETE"
+            ? "COMMENTS_DELETE"
+            : null;
+      const comment = await client.query<
+        {
+          readonly socialAccountId: string;
+          readonly capabilityAvailable: boolean;
+        } & QueryResultRow
+      >(
+        `
+          SELECT comment."socialAccountId"::text AS "socialAccountId",
+            CASE WHEN $2::text IS NULL THEN true ELSE EXISTS (
+              SELECT 1 FROM "account_capabilities" capability
+              WHERE capability."socialAccountId" = comment."socialAccountId"
+                AND capability."key" = $2 AND capability."available" = true
+            ) END AS "capabilityAvailable"
+          FROM "comments" AS comment
+          WHERE comment."id" = $1::uuid AND comment."deletedAt" IS NULL
+          FOR UPDATE
+        `,
+        [input.commentId, capabilityKey],
+      );
+      const commentRow = comment.rows[0];
+      if (commentRow === undefined) {
+        throw new DomainError("VALIDATION_ERROR", "Comment not found");
+      }
+      if (!commentRow.capabilityAvailable) {
+        throw new DomainError(
+          "VALIDATION_ERROR",
+          "Moderation action is unavailable for this account",
+        );
+      }
+      const actionId = randomUUID();
+      const completed = input.action === "IGNORE" || input.action === "FLAG";
+      const capabilitySnapshot = {
+        key: capabilityKey,
+        available: commentRow.capabilityAvailable,
+        checkedAt: new Date().toISOString(),
+      };
+      const result = await client.query<ModerationActionRow>(
+        `
+          INSERT INTO "moderation_actions" (
+            "id", "workspaceId", "commentId", "actorUserId", "action", "status",
+            "reason", "capabilitySnapshot", "idempotencyKey", "completedAt"
+          ) VALUES (
+            $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::"ModerationActionType",
+            $6::"ModerationActionStatus", $7, $8::jsonb, $9, $10
+          )
+          RETURNING "id"::text AS "id", "commentId"::text AS "commentId",
+            "action"::text AS "action", "status"::text AS "status", "reason", "createdAt"
+        `,
+        [
+          actionId,
+          actor.workspaceId,
+          input.commentId,
+          actor.userId,
+          input.action,
+          completed ? "COMPLETED" : "APPROVED",
+          input.reason,
+          JSON.stringify(capabilitySnapshot),
+          `moderation:${actionId}`,
+          completed ? new Date() : null,
+        ],
+      );
+      if (input.action === "IGNORE") {
+        await client.query(
+          `UPDATE "comments" SET "needsReview" = false, "updatedAt" = NOW() WHERE "id" = $1::uuid`,
+          [input.commentId],
+        );
+      } else if (input.action === "FLAG") {
+        await client.query(
+          `UPDATE "comments" SET "manuallyFlagged" = true, "needsReview" = true, "updatedAt" = NOW() WHERE "id" = $1::uuid`,
+          [input.commentId],
+        );
+      } else {
+        await this.insertOutbox(client, actor, {
+          name: "moderation.requested",
+          aggregateType: "moderation_action",
+          aggregateId: actionId,
+          correlationId: input.correlationId,
+          payload: { moderationActionId: actionId },
+        });
+      }
+      await client.query(
+        `
+          INSERT INTO "audit_logs" (
+            "id", "workspaceId", "actorUserId", "actorType", "action", "resourceType",
+            "resourceId", "correlationId", "reason", "metadata"
+          ) VALUES ($1::uuid, $2::uuid, $3::uuid, 'USER', $4, 'comment', $5, $6, $7, $8::jsonb)
+        `,
+        [
+          randomUUID(),
+          actor.workspaceId,
+          actor.userId,
+          `comment.${input.action.toLowerCase()}`,
+          input.commentId,
+          input.correlationId,
+          input.reason,
+          JSON.stringify({ moderationActionId: actionId, capabilitySnapshot }),
+        ],
+      );
+      const row = result.rows[0];
+      if (row === undefined) {
+        throw new Error("Moderation action insert returned no row");
+      }
+      return {
+        id: row.id,
+        commentId: row.commentId,
+        action: row.action,
+        status: row.status,
+        reason: row.reason,
+        createdAt: row.createdAt.toISOString(),
+      };
+    });
+  }
+
+  private async assertBrandAndAccounts(
+    client: PoolClient,
+    brandId: string,
+    accountIds: readonly string[],
+  ): Promise<void> {
+    const brand = await client.query(
+      `SELECT 1 FROM "brands" WHERE "id" = $1::uuid`,
+      [brandId],
+    );
+    if (brand.rowCount !== 1) {
+      throw new DomainError("VALIDATION_ERROR", "Brand not found");
+    }
+    const uniqueIds = [...new Set(accountIds)];
+    const accounts = await client.query(
+      `SELECT "id" FROM "social_accounts" WHERE "id" = ANY($1::uuid[]) AND "brandId" = $2::uuid AND "status" = 'ACTIVE'`,
+      [uniqueIds, brandId],
+    );
+    if (accounts.rowCount !== uniqueIds.length) {
+      throw new DomainError(
+        "VALIDATION_ERROR",
+        "Account not found, inactive, or assigned to another brand",
+      );
+    }
+  }
+
+  private async requireContent(
+    client: PoolClient,
+    contentId: string,
+  ): Promise<ContentView> {
+    const result = await client.query<ContentRow>(
+      `
+        SELECT item."id"::text AS "id", item."brandId"::text AS "brandId", brand."name" AS "brandName",
+          item."status"::text AS "status", item."title", item."text", item."version", item."createdAt", item."updatedAt"
+        FROM "content_items" AS item
+        INNER JOIN "brands" AS brand ON brand."id" = item."brandId"
+        WHERE item."id" = $1::uuid
+      `,
+      [contentId],
+    );
+    const mapped = await this.mapContent(client, result.rows);
+    const content = mapped[0];
+    if (content === undefined) {
+      throw new DomainError("VALIDATION_ERROR", "Content item not found");
+    }
+    return content;
+  }
+
+  private async mapContent(
+    client: PoolClient,
+    rows: readonly ContentRow[],
+  ): Promise<readonly ContentView[]> {
+    if (rows.length === 0) {
+      return [];
+    }
+    const variants = await client.query<ContentVariantRow>(
+      `
+        SELECT variant."id"::text AS "id", variant."contentItemId"::text AS "contentItemId",
+          variant."socialAccountId"::text AS "socialAccountId", account."displayName" AS "accountDisplayName",
+          platform."slug" AS "platform", variant."kind"::text AS "kind", variant."title", variant."text",
+          variant."platformFields", variant."version"
+        FROM "content_variants" AS variant
+        INNER JOIN "social_accounts" AS account ON account."id" = variant."socialAccountId"
+        INNER JOIN "platforms" AS platform ON platform."id" = account."platformId"
+        WHERE variant."contentItemId" = ANY($1::uuid[])
+        ORDER BY variant."createdAt" ASC, variant."id" ASC
+      `,
+      [rows.map((row) => row.id)],
+    );
+    const variantsByContent = new Map<string, ContentVariantView[]>();
+    for (const variant of variants.rows) {
+      const values = variantsByContent.get(variant.contentItemId) ?? [];
+      values.push({
+        id: variant.id,
+        socialAccountId: variant.socialAccountId,
+        accountDisplayName: variant.accountDisplayName,
+        platform: variant.platform,
+        kind: parseContentKind(variant.kind),
+        title: variant.title,
+        text: variant.text,
+        platformFields: record(variant.platformFields),
+        version: variant.version,
+      });
+      variantsByContent.set(variant.contentItemId, values);
+    }
+    return rows.map((row) => ({
+      id: row.id,
+      brandId: row.brandId,
+      brandName: row.brandName,
+      status: parseContentStatus(row.status),
+      title: row.title,
+      text: row.text,
+      version: row.version,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+      variants: variantsByContent.get(row.id) ?? [],
+    }));
+  }
+
+  private async requirePublishingJob(
+    client: PoolClient,
+    publishingJobId: string,
+  ): Promise<PublishingJobView> {
+    const result = await client.query<PublishingJobRow>(
+      `
+        SELECT "id"::text AS "id", "contentItemId"::text AS "contentItemId", "status"::text AS "status",
+          "scheduledAt", "requestedZone", "createdAt", "updatedAt"
+        FROM "publishing_jobs" WHERE "id" = $1::uuid
+      `,
+      [publishingJobId],
+    );
+    const jobs = await this.mapJobs(client, result.rows);
+    const job = jobs[0];
+    if (job === undefined) {
+      throw new DomainError("VALIDATION_ERROR", "Publishing job not found");
+    }
+    return job;
+  }
+
+  private async mapJobs(
+    client: PoolClient,
+    jobs: readonly PublishingJobRow[],
+  ): Promise<readonly PublishingJobView[]> {
+    if (jobs.length === 0) {
+      return [];
+    }
+    const result = await client.query<PublishingTargetRow>(
+      `
+        SELECT target."id"::text AS "id", target."publishingJobId"::text AS "publishingJobId",
+          target."socialAccountId"::text AS "socialAccountId", account."displayName" AS "accountDisplayName",
+          platform."slug" AS "platform", target."status"::text AS "status", target."attemptCount",
+          target."maxAttempts", target."lastErrorCategory", target."lastErrorMessage", target."publishedAt"
+        FROM "publishing_targets" AS target
+        INNER JOIN "social_accounts" AS account ON account."id" = target."socialAccountId"
+        INNER JOIN "platforms" AS platform ON platform."id" = account."platformId"
+        WHERE target."publishingJobId" = ANY($1::uuid[])
+        ORDER BY target."createdAt" ASC, target."id" ASC
+      `,
+      [jobs.map((job) => job.id)],
+    );
+    const targetsByJob = new Map<string, PublishingTargetView[]>();
+    for (const row of result.rows) {
+      const values = targetsByJob.get(row.publishingJobId) ?? [];
+      values.push(mapTarget(row));
+      targetsByJob.set(row.publishingJobId, values);
+    }
+    return jobs.map((job) => ({
+      id: job.id,
+      contentItemId: job.contentItemId,
+      status: job.status,
+      scheduledAt: iso(job.scheduledAt),
+      requestedZone: job.requestedZone,
+      createdAt: job.createdAt.toISOString(),
+      updatedAt: job.updatedAt.toISOString(),
+      targets: targetsByJob.get(job.id) ?? [],
+    }));
+  }
+
+  private async insertOutbox(
+    client: PoolClient,
+    actor: WorkspaceActor,
+    event: {
+      readonly name: string;
+      readonly aggregateType: string;
+      readonly aggregateId: string;
+      readonly correlationId: string;
+      readonly payload: Readonly<Record<string, unknown>>;
+    },
+  ): Promise<void> {
+    await client.query(
+      `
+        INSERT INTO "outbox_events" (
+          "id", "workspaceId", "name", "schemaVersion", "aggregateType", "aggregateId",
+          "correlationId", "payload"
+        ) VALUES ($1::uuid, $2::uuid, $3, 1, $4, $5::uuid, $6, $7::jsonb)
+      `,
+      [
+        randomUUID(),
+        actor.workspaceId,
+        event.name,
+        event.aggregateType,
+        event.aggregateId,
+        event.correlationId,
+        JSON.stringify(event.payload),
+      ],
+    );
+  }
+
+  private async withContext<Result>(
+    actor: WorkspaceActor,
+    mode: TransactionMode,
+    operation: (client: PoolClient) => Promise<Result>,
+  ): Promise<Result> {
+    const client = await this.database.connect();
+    try {
+      await client.query(mode === "read" ? "BEGIN READ ONLY" : "BEGIN");
+      await client.query("SELECT set_config('app.current_user_id', $1, true)", [
+        actor.userId,
+      ]);
+      await client.query(
+        "SELECT set_config('app.current_workspace_id', $1, true)",
+        [actor.workspaceId],
+      );
+      const result = await operation(client);
+      await client.query("COMMIT");
+      return result;
+    } catch (error) {
+      await rollback(client);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+}

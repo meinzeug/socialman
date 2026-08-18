@@ -18,6 +18,12 @@ The packages implement ports and domain logic. Applications assemble them. Concr
 platform, AI, queue and storage adapters depend inward on contracts; core packages do
 not import concrete providers.
 
+The current UI is a Next.js 16 App Router application. Its browser API boundary uses
+credentialed CORS against the Fastify origin while session tokens remain in HttpOnly
+cookies. Pages render loading, error and empty states and never embed demo records in
+the client bundle; Demo Mode data comes through the same workspace APIs used by future
+live accounts.
+
 ## Dependency rule
 
 ```text

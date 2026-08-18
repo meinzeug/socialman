@@ -1,6 +1,6 @@
 # Social MAN — Implementation Plan
 
-Status: 2026-08-17
+Status: 2026-08-18
 Execution rule: every task is merged only with implementation, relevant tests,
 successful typecheck/lint and updated documentation. Live-provider completion requires
 approved credentials and recorded contract-test evidence; mock success is not evidence
@@ -18,10 +18,18 @@ of provider approval.
 - Implemented and tested against disposable PostgreSQL: production-blocked, idempotent
   demo seed with 3 brands, 6 Mock accounts, 20 posts, 200 comments, analytics and a
   human-review moderation queue; real login/session/logout and negative RLS checks pass.
+- Implemented and browser-tested: Next.js operations shell, login, dashboard, content
+  composer/library, account capability center, Unified Inbox, moderation queue and
+  dark/light/system themes. The UI consumes authenticated APIs rather than static data.
+- Implemented and disposable-PostgreSQL-tested: workspace dashboard/account/brand/content
+  endpoints, transactional content/outbox writes, optimistic content edits, publishing
+  request creation, target capability checks, durable worker leases/retries, MockPlatform
+  publication, comment filters/search and audited human moderation decisions.
 - Still requires Docker/CI: target PostgreSQL 17, Redis publication/reclaim integration,
   MinIO readiness and Compose validation. These are not reported as complete.
-- Next vertical work: the storage/content/publishing path needed by Task 4.2; live OAuth
-  remains gated by provider credentials and review access.
+- Next vertical work: secure object storage/media processing, moderation execution,
+  deterministic AI worker and reply assistant. Live OAuth remains gated by provider
+  credentials and review access.
 
 ## Release gates
 
