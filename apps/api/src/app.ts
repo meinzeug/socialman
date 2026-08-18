@@ -23,6 +23,10 @@ import {
   registerWorkspaceRoutes,
   type WorkspaceRoutesOptions,
 } from "./workspace-routes.js";
+import {
+  registerWorkspaceEventRoutes,
+  type WorkspaceEventRoutesOptions,
+} from "./workspace-event-routes.js";
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -62,6 +66,7 @@ export interface CreateApiOptions {
   readonly readinessProbes: readonly ReadinessProbe[];
   readonly auth?: Omit<AuthRoutesOptions, "allowedOrigin">;
   readonly media?: Omit<MediaRoutesOptions, "allowedOrigin">;
+  readonly workspaceEvents?: Omit<WorkspaceEventRoutesOptions, "allowedOrigin">;
   readonly workspace?: Omit<WorkspaceRoutesOptions, "allowedOrigin">;
   readonly logger?: FastifyServerOptions["logger"];
 }
@@ -170,6 +175,15 @@ export async function createApi(
     }
     registerMediaRoutes(api, {
       ...options.media,
+      allowedOrigin,
+    });
+  }
+  if (options.workspaceEvents !== undefined) {
+    if (options.auth === undefined) {
+      throw new Error("Workspace event routes require authentication routes");
+    }
+    registerWorkspaceEventRoutes(api, {
+      ...options.workspaceEvents,
       allowedOrigin,
     });
   }

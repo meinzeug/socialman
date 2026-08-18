@@ -31,8 +31,11 @@ of provider approval.
   short-lived media handoff to publishing. The Composer exposes this complete flow.
 - Still requires Docker/CI: target PostgreSQL 17, Redis publication/reclaim integration,
   MinIO readiness and Compose validation. These are not reported as complete.
-- Next vertical work: platform-specific transcode plans, realtime SSE, OAuth/live
-  adapters, analytics/calendar/automation surfaces and production operations. Live
+- Realtime workspace delivery is implemented and PostgreSQL/browser tested with SSE,
+  resume cursors, heartbeat, bounded backpressure and polling fallback. Dashboard,
+  content, inbox and moderation refresh from event hints.
+- Next vertical work: platform-specific transcode plans, OAuth/live adapters,
+  analytics/calendar/automation surfaces and production operations. Live
   OAuth remains gated by provider credentials and review access.
 
 ## Release gates
@@ -233,6 +236,9 @@ signing. Live-provider reconciliation remains adapter-specific work.
   rate-limit wait, partial result and manual retry.
 
 ### TASK 4.3 — Realtime publishing UI
+
+**Status:** Implemented and API/PostgreSQL/browser tested. Multi-instance high-volume
+fan-out remains an operational scale trigger; cursor recovery is already durable.
 
 - **Goal:** show target progress and errors without reload.
 - **Files:** API SSE module and web dashboard/content views.

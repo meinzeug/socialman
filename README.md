@@ -58,8 +58,9 @@ No real social-media credentials are required for the mock-based foundation.
 This project is in the demo vertical-slice phase. Login, dashboard projections,
 account/capability views, content creation, target-level MockPlatform publishing,
 Unified Inbox reads, persistent AI analysis, reply/moderation execution, secure direct
-media upload and FFprobe inspection are implemented. The web UI exposes those real
-endpoints and supports dark/light/system display modes. Platform-specific transcoding,
-realtime delivery, OAuth and live provider adapters remain release gates. A passing mock does **not** imply that a
+media upload, FFprobe inspection and resumable realtime workspace events are
+implemented. The web UI exposes those real endpoints, updates live and supports
+dark/light/system display modes. Platform-specific transcoding, OAuth and live provider
+adapters remain release gates. A passing mock does **not** imply that a
 real platform integration has been approved or credential-tested. Live integration
 status and prerequisites are tracked in `docs/platform-capabilities.md`.

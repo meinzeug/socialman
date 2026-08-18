@@ -2,6 +2,10 @@ const API_BASE_URL = (
   process.env["NEXT_PUBLIC_API_BASE_URL"] ?? "http://localhost:3001"
 ).replace(/\/$/u, "");
 
+export function apiUrl(path: string): string {
+  return `${API_BASE_URL}${path}`;
+}
+
 interface ApiEnvelope<Data> {
   readonly data: Data;
 }
@@ -34,7 +38,7 @@ export async function apiRequest<Data>(
   if (init.body !== undefined && !headers.has("content-type")) {
     headers.set("content-type", "application/json");
   }
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+  const response = await fetch(apiUrl(path), {
     ...init,
     cache: "no-store",
     credentials: "include",

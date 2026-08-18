@@ -77,6 +77,11 @@ event IDs and works with normal HTTP authentication. Client mutations remain RES
 WebSockets become justified only for future bidirectional collaborative editing or live
 chat at scale. This decision is recorded in ADR 0003.
 
+The API now exposes a tenant-authorized durable outbox stream with `Last-Event-ID`,
+heartbeats, cursor-reset signaling and a JSON polling fallback. The operations shell
+holds one EventSource per active workspace; dashboard, content, inbox and moderation
+reload their authoritative projections after debounced event hints.
+
 ## Availability boundaries
 
 Database, Redis and object storage are required dependencies. Platform APIs and AI

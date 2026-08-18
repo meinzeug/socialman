@@ -11,6 +11,7 @@ import { createInfrastructureProbes } from "./infrastructure-probes.js";
 import { PostgresAuthRepository } from "./postgres-auth-repository.js";
 import { PostgresMediaRepository } from "./postgres-media-repository.js";
 import { PostgresWorkspaceRepository } from "./postgres-workspace-repository.js";
+import { PostgresWorkspaceEventRepository } from "./postgres-workspace-event-repository.js";
 
 const config = loadApiServerConfig();
 const infrastructure = createInfrastructureProbes(config);
@@ -51,6 +52,11 @@ const api = await createApi({
   workspace: {
     service: authService,
     repository: new PostgresWorkspaceRepository(infrastructure.database),
+    cookieName,
+  },
+  workspaceEvents: {
+    service: authService,
+    repository: new PostgresWorkspaceEventRepository(infrastructure.database),
     cookieName,
   },
   media: {

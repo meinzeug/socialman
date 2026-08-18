@@ -140,6 +140,13 @@ item carries its own status/error.
 
 ## Realtime
 
-`GET /api/v1/events` is SSE, workspace/session authorized and resumable using
-`Last-Event-ID`. Payloads contain resource IDs and projection hints, not secrets or full
-comment bodies. Clients fetch current resources after a gap or retention expiry.
+`GET /api/v1/workspaces/:workspaceId/events/stream` is SSE, workspace/session
+authorized and resumable using `Last-Event-ID`. Payloads contain resource IDs and
+projection hints, not secrets or full comment bodies. `GET
+/api/v1/workspaces/:workspaceId/events?after=<eventId>` is the authenticated polling
+fallback and returns `{events, cursor, resetRequired}`. A missing/expired cursor causes
+an explicit reset so clients reload current projections.
+
+The stream sends heartbeats, disables proxy buffering, applies bounded write
+backpressure and rotates long-lived connections. Browser credentials are accepted only
+for the configured application origin.

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import {
   ErrorBanner,
@@ -13,6 +13,7 @@ import {
 } from "../../../components/ui";
 import { apiRequest, workspacePath } from "../../../lib/api";
 import type { DashboardData } from "../../../lib/types";
+import { subscribeWorkspaceRefresh } from "../../../lib/workspace-events";
 import { useAuth } from "../../providers";
 
 const metricDefinitions = [
@@ -51,34 +52,28 @@ export default function DashboardPage() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const load = useCallback(async (): Promise<void> => {
     if (workspaceId === null) return;
-    let active = true;
-    const load = async (): Promise<void> => {
-      try {
-        const result = await apiRequest<DashboardData>(
+    try {
+      setData(
+        await apiRequest<DashboardData>(
           workspacePath(workspaceId, "dashboard"),
-        );
-        if (active) {
-          setData(result);
-          setError(null);
-        }
-      } catch (requestError) {
-        if (active)
-          setError(
-            requestError instanceof Error
-              ? requestError.message
-              : "Dashboard konnte nicht geladen werden.",
-          );
-      }
-    };
-    void load();
-    const timer = window.setInterval(() => void load(), 10_000);
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-    };
+        ),
+      );
+      setError(null);
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Dashboard konnte nicht geladen werden.",
+      );
+    }
   }, [workspaceId]);
+
+  useEffect(() => {
+    void load();
+    return subscribeWorkspaceRefresh(() => void load());
+  }, [load]);
 
   const firstName = session?.user.displayName.split(" ")[0] ?? "dort";
 

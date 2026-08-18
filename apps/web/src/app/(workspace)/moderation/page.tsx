@@ -10,6 +10,7 @@ import {
 } from "../../../components/ui";
 import { apiRequest, workspacePath } from "../../../lib/api";
 import type { ModerationAction, UnifiedComment } from "../../../lib/types";
+import { subscribeWorkspaceRefresh } from "../../../lib/workspace-events";
 import { useAuth } from "../../providers";
 
 export default function ModerationPage() {
@@ -39,6 +40,7 @@ export default function ModerationPage() {
   }, [workspaceId]);
   useEffect(() => {
     void load();
+    return subscribeWorkspaceRefresh(() => void load());
   }, [load]);
 
   async function decide(

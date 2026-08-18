@@ -12,6 +12,7 @@ import {
 import { apiRequest, workspacePath } from "../../../lib/api";
 import type { ModerationAction, UnifiedComment } from "../../../lib/types";
 import type { AIAnalysisRequest } from "../../../lib/types";
+import { subscribeWorkspaceRefresh } from "../../../lib/workspace-events";
 import { useAuth } from "../../providers";
 
 export default function InboxPage() {
@@ -54,7 +55,11 @@ export default function InboxPage() {
 
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 250);
-    return () => window.clearTimeout(timer);
+    const unsubscribe = subscribeWorkspaceRefresh(() => void load());
+    return () => {
+      window.clearTimeout(timer);
+      unsubscribe();
+    };
   }, [load]);
 
   const selected = useMemo(

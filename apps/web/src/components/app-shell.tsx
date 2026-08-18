@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { useAuth, useTheme } from "../app/providers";
+import { useWorkspaceRealtime } from "../lib/workspace-events";
 
 const navigation = [
   { href: "/dashboard", label: "Dashboard", icon: "grid" },
@@ -58,6 +59,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
   const { session, loading, workspaceId, logout } = useAuth();
   const { theme, setTheme } = useTheme();
   const [menuOpen, setMenuOpen] = useState(false);
+  const realtimeStatus = useWorkspaceRealtime(workspaceId);
 
   useEffect(() => {
     if (!loading && session === null) router.replace("/login");
@@ -114,7 +116,7 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
         </nav>
         <div className="sidebar-footer">
           <div className="demo-indicator">
-            <span /> Demo Mode
+            <span /> {realtimeStatus === "connected" ? "Live" : "Verbindung …"}
           </div>
           <button
             type="button"

@@ -13,6 +13,7 @@ import {
 } from "../../../components/ui";
 import { apiRequest, workspacePath } from "../../../lib/api";
 import type { ContentItem, PublishingJob } from "../../../lib/types";
+import { subscribeWorkspaceRefresh } from "../../../lib/workspace-events";
 import { useAuth } from "../../providers";
 
 export default function ContentPage() {
@@ -42,6 +43,7 @@ export default function ContentPage() {
 
   useEffect(() => {
     void load();
+    return subscribeWorkspaceRefresh(() => void load());
   }, [load]);
 
   async function publish(item: ContentItem): Promise<void> {
