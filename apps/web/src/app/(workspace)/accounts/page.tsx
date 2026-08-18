@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import {
   ErrorBanner,
@@ -10,27 +10,172 @@ import {
   formatDate,
 } from "../../../components/ui";
 import { apiRequest, workspacePath } from "../../../lib/api";
-import type { SocialAccount } from "../../../lib/types";
+import type {
+  Brand,
+  OAuthProviderSummary,
+  SocialAccount,
+} from "../../../lib/types";
 import { useAuth } from "../../providers";
 
+interface AuthorizationStart {
+  readonly authorizationUrl: string;
+  readonly expiresAt: string;
+}
+
+function tokenLabel(account: SocialAccount): string {
+  switch (account.tokenStatus) {
+    case "VALID":
+      return account.accessExpiresAt === null
+        ? "Gültig"
+        : `Gültig bis ${formatDate(account.accessExpiresAt)}`;
+    case "EXPIRING":
+      return `Läuft am ${formatDate(account.accessExpiresAt)} ab`;
+    case "EXPIRED":
+      return "Abgelaufen";
+    case "REVOKED":
+      return "Widerrufen";
+    case "MISSING":
+      return "Credentials fehlen";
+    case "NOT_APPLICABLE":
+      return "Demo-Credential";
+  }
+}
+
 export default function AccountsPage() {
-  const { workspaceId } = useAuth();
+  const { session, workspaceId } = useAuth();
   const [accounts, setAccounts] = useState<readonly SocialAccount[] | null>(
     null,
   );
+  const [brands, setBrands] = useState<readonly Brand[]>([]);
+  const [providers, setProviders] = useState<readonly OAuthProviderSummary[]>(
+    [],
+  );
+  const [brandId, setBrandId] = useState("");
+  const [platform, setPlatform] = useState("");
+  const [connecting, setConnecting] = useState(false);
+  const [disconnectingId, setDisconnectingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
+  const [notice, setNotice] = useState<string | null>(null);
+  const membership = session?.workspaces.find(
+    (workspace) => workspace.id === workspaceId,
+  );
+  const canManage =
+    membership?.role === "OWNER" || membership?.role === "ADMIN";
+
+  const load = useCallback(async () => {
     if (workspaceId === null) return;
-    apiRequest<readonly SocialAccount[]>(workspacePath(workspaceId, "accounts"))
-      .then(setAccounts)
-      .catch((requestError: unknown) =>
-        setError(
-          requestError instanceof Error
-            ? requestError.message
-            : "Accounts konnten nicht geladen werden.",
+    try {
+      const [nextAccounts, nextBrands, nextProviders] = await Promise.all([
+        apiRequest<readonly SocialAccount[]>(
+          workspacePath(workspaceId, "accounts"),
         ),
+        apiRequest<readonly Brand[]>(workspacePath(workspaceId, "brands")),
+        apiRequest<readonly OAuthProviderSummary[]>(
+          workspacePath(workspaceId, "oauth/providers"),
+        ),
+      ]);
+      setAccounts(nextAccounts);
+      setBrands(nextBrands);
+      setProviders(nextProviders);
+      setBrandId((current) =>
+        current.length > 0 ? current : (nextBrands[0]?.id ?? ""),
       );
+      setPlatform((current) =>
+        current.length > 0 ? current : (nextProviders[0]?.slug ?? ""),
+      );
+      setError(null);
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Accounts konnten nicht geladen werden.",
+      );
+    }
   }, [workspaceId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  useEffect(() => {
+    const outcome = new URLSearchParams(window.location.search).get("oauth");
+    if (outcome === "connected") {
+      setNotice("Die Plattformverbindung wurde sicher gespeichert.");
+    } else if (outcome === "error") {
+      setError(
+        "Die Plattform konnte nicht verbunden werden. Bitte prüfe Freigabe, Scopes und Providerstatus.",
+      );
+    }
+    if (outcome !== null) {
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+  }, []);
+
+  const connect = async (
+    selectedBrandId = brandId,
+    selectedPlatform = platform,
+  ): Promise<void> => {
+    if (
+      workspaceId === null ||
+      selectedBrandId.length === 0 ||
+      selectedPlatform.length === 0
+    ) {
+      return;
+    }
+    setConnecting(true);
+    setError(null);
+    try {
+      const authorization = await apiRequest<AuthorizationStart>(
+        workspacePath(workspaceId, "accounts/connect"),
+        {
+          method: "POST",
+          body: JSON.stringify({
+            brandId: selectedBrandId,
+            platform: selectedPlatform,
+          }),
+        },
+      );
+      window.location.assign(authorization.authorizationUrl);
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Verbindung konnte nicht gestartet werden.",
+      );
+      setConnecting(false);
+    }
+  };
+
+  const disconnect = async (account: SocialAccount): Promise<void> => {
+    if (workspaceId === null) return;
+    if (
+      !window.confirm(
+        `${account.displayName} wirklich trennen? Der Provider-Token wird, soweit unterstützt, widerrufen.`,
+      )
+    ) {
+      return;
+    }
+    setDisconnectingId(account.id);
+    setError(null);
+    try {
+      await apiRequest<void>(
+        workspacePath(workspaceId, `accounts/${account.id}`),
+        {
+          method: "DELETE",
+        },
+      );
+      setNotice(`${account.displayName} wurde getrennt.`);
+      await load();
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Account konnte nicht getrennt werden.",
+      );
+    } finally {
+      setDisconnectingId(null);
+    }
+  };
 
   return (
     <>
@@ -38,13 +183,70 @@ export default function AccountsPage() {
         eyebrow="CONNECTION CENTER"
         title="Accounts"
         description="Tokenstatus, Scopes und echte Adapterfähigkeiten pro Account."
-        action={
-          <button type="button" className="primary-button" disabled>
-            ＋ Account verbinden
-          </button>
-        }
       />
       {error === null ? null : <ErrorBanner message={error} />}
+      {notice === null ? null : (
+        <div className="info-note success-note" role="status">
+          <span>✓</span>
+          <p>{notice}</p>
+        </div>
+      )}
+      <section className="panel account-connect-panel">
+        <div>
+          <p className="eyebrow">NEUE VERBINDUNG</p>
+          <h2>Plattform per OAuth verbinden</h2>
+          <p>
+            Social MAN speichert ausschließlich verschlüsselte Tokens. Nur
+            serverseitig konfigurierte und freigegebene Provider sind
+            auswählbar.
+          </p>
+        </div>
+        <div className="account-connect-fields">
+          <label className="field">
+            <span>Brand</span>
+            <select
+              value={brandId}
+              onChange={(event) => setBrandId(event.target.value)}
+            >
+              {brands.map((brand) => (
+                <option value={brand.id} key={brand.id}>
+                  {brand.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span>Plattform</span>
+            <select
+              value={platform}
+              onChange={(event) => setPlatform(event.target.value)}
+              disabled={providers.length === 0}
+            >
+              {providers.length === 0 ? (
+                <option value="">Kein Live-Provider konfiguriert</option>
+              ) : null}
+              {providers.map((provider) => (
+                <option value={provider.slug} key={provider.slug}>
+                  {provider.displayName}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            className="primary-button"
+            disabled={
+              !canManage ||
+              connecting ||
+              providers.length === 0 ||
+              brandId === ""
+            }
+            onClick={() => void connect()}
+          >
+            {connecting ? "Weiterleitung …" : "＋ Account verbinden"}
+          </button>
+        </div>
+      </section>
       {accounts === null ? (
         <LoadingPanel />
       ) : (
@@ -52,6 +254,9 @@ export default function AccountsPage() {
           {accounts.map((account) => {
             const supported = account.capabilities.filter(
               (capability) => capability.available,
+            );
+            const providerConfigured = providers.some(
+              (provider) => provider.slug === account.platform,
             );
             return (
               <article className="panel account-card" key={account.id}>
@@ -65,15 +270,17 @@ export default function AccountsPage() {
                     <span>
                       {account.username === null
                         ? account.accountType
-                        : `@${account.username}`}
+                        : account.username.startsWith("@")
+                          ? account.username
+                          : `@${account.username}`}
                     </span>
                   </div>
                   <StatusBadge value={account.status} />
                 </div>
                 <div className="account-details">
                   <span>
-                    <small>Account-Typ</small>
-                    <strong>{account.accountType}</strong>
+                    <small>Tokenstatus</small>
+                    <strong>{tokenLabel(account)}</strong>
                   </span>
                   <span>
                     <small>Letzte Synchronisierung</small>
@@ -90,9 +297,37 @@ export default function AccountsPage() {
                     ))}
                   </div>
                 </div>
-                <button type="button" className="secondary-button full-button">
-                  Details anzeigen
-                </button>
+                <details className="account-technical-details">
+                  <summary>Technische Details</summary>
+                  <p>{account.grantedScopes.length} OAuth-Scopes gewährt</p>
+                  <ul>
+                    {account.grantedScopes.map((scope) => (
+                      <li key={scope}>{scope}</li>
+                    ))}
+                  </ul>
+                </details>
+                {canManage && account.platform !== "mock" ? (
+                  <div className="account-actions">
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      disabled={!providerConfigured || connecting}
+                      onClick={() =>
+                        void connect(account.brandId, account.platform)
+                      }
+                    >
+                      Neu autorisieren
+                    </button>
+                    <button
+                      type="button"
+                      className="danger-button"
+                      disabled={disconnectingId === account.id}
+                      onClick={() => void disconnect(account)}
+                    >
+                      {disconnectingId === account.id ? "Trenne …" : "Trennen"}
+                    </button>
+                  </div>
+                ) : null}
               </article>
             );
           })}
@@ -101,10 +336,10 @@ export default function AccountsPage() {
       <div className="info-note">
         <span>i</span>
         <p>
-          <strong>Demo Mode</strong>Diese Accounts stammen ausschließlich aus
-          dem eindeutig gekennzeichneten Mock-Adapter. Eine echte
-          Plattformverbindung wird erst nach OAuth und Providerfreigabe
-          angeboten.
+          <strong>Demo Mode</strong>Mock-Accounts bleiben eindeutig vom
+          produktiven OAuth-Bestand getrennt. Live-Verbindungen erfordern
+          Provider-Credentials, freigegebene Redirect-URIs und gegebenenfalls
+          eine App-Prüfung.
         </p>
       </div>
     </>

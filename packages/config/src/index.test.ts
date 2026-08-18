@@ -47,6 +47,27 @@ describe("parseServerConfig", () => {
     ).toThrow();
   });
 
+  it("requires YouTube OAuth credentials only when its feature is enabled", () => {
+    expect(() =>
+      parseServerConfig({ ...validEnvironment, ENABLE_YOUTUBE: "true" }),
+    ).toThrow("ENABLE_YOUTUBE");
+    expect(
+      parseServerConfig({
+        ...validEnvironment,
+        ENABLE_YOUTUBE: "true",
+        YOUTUBE_CLIENT_ID: "youtube-client",
+        YOUTUBE_CLIENT_SECRET: "youtube-client-secret",
+      }).ENABLE_YOUTUBE,
+    ).toBe(true);
+    expect(
+      parseServerConfig({
+        ...validEnvironment,
+        YOUTUBE_CLIENT_ID: "",
+        YOUTUBE_CLIENT_SECRET: "",
+      }).YOUTUBE_CLIENT_ID,
+    ).toBeUndefined();
+  });
+
   it("allows encrypted Redis URLs and rejects unrelated protocols", () => {
     expect(
       parseServerConfig({

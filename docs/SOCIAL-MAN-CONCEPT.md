@@ -230,6 +230,13 @@ changes do not erase audit context.
 - OAuth redirects are exact-match HTTPS URLs outside local development. State, PKCE,
   SameSite cookies, request expiry and replay prevention are required.
 
+Implemented baseline: `oauth-core` owns provider-neutral state and credential-vault
+logic; platform packages own authorization URLs and provider HTTP schemas. The API
+constructs callbacks from configured `API_BASE_URL`, never forwarded host headers, and
+the account UI lists only providers that have both a feature flag and server-side
+credentials. The first provider module is YouTube; live Google validation still
+requires an approved project and registered callback.
+
 ## 14. Publishing pipeline
 
 ```text

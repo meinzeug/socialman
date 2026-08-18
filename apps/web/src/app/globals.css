@@ -13,6 +13,7 @@
   --accent: #34d399;
   --accent-dark: #116149;
   --accent-soft: #dcf8ed;
+  --success: #15966b;
   --danger: #dc5a5a;
   --danger-soft: #fff0ef;
   --warning: #b77a1b;
@@ -1144,6 +1145,79 @@ select:focus-visible {
   display: grid;
   grid-template-columns: repeat(3, minmax(260px, 1fr));
   gap: 14px;
+}
+.account-connect-panel {
+  margin-bottom: 18px;
+  padding: 19px;
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  align-items: end;
+}
+.account-connect-panel h2,
+.account-connect-panel p {
+  margin: 0;
+}
+.account-connect-panel h2 {
+  margin-top: 5px;
+  font-size: 15px;
+}
+.account-connect-panel > div:first-child > p:last-child {
+  margin-top: 6px;
+  max-width: 610px;
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.6;
+}
+.account-connect-fields {
+  min-width: 470px;
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 9px;
+  align-items: end;
+}
+.account-connect-fields .field {
+  gap: 5px;
+}
+.account-technical-details {
+  margin: 13px 0;
+  font-size: 8px;
+  color: var(--muted);
+}
+.account-technical-details summary {
+  cursor: pointer;
+  color: var(--text);
+  font-weight: 600;
+}
+.account-technical-details ul {
+  margin: 5px 0 0;
+  padding-left: 15px;
+  overflow-wrap: anywhere;
+}
+.account-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+.danger-button {
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--line));
+  border-radius: 7px;
+  padding: 8px 12px;
+  color: var(--danger);
+  background: transparent;
+  cursor: pointer;
+  font:
+    600 9px Manrope,
+    sans-serif;
+}
+.danger-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.success-note {
+  margin-top: 0;
+  margin-bottom: 18px;
+  border-color: color-mix(in srgb, var(--success) 30%, var(--line));
 }
 .account-card {
   padding: 19px;
@@ -2460,6 +2534,13 @@ select:focus-visible {
   .account-grid {
     grid-template-columns: repeat(2, 1fr);
   }
+  .account-connect-panel {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .account-connect-fields {
+    min-width: 0;
+  }
   .content-table-head {
     display: none;
   }
@@ -2530,6 +2611,9 @@ select:focus-visible {
   .settings-layout,
   .analytics-grid,
   .system-health-grid {
+    grid-template-columns: 1fr;
+  }
+  .account-connect-fields {
     grid-template-columns: 1fr;
   }
   .calendar-toolbar {

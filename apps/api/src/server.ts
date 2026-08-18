@@ -1,6 +1,14 @@
 import { loadApiServerConfig } from "@social-man/config";
 import { S3ObjectStorage } from "@social-man/media";
 import {
+  CredentialVault,
+  LocalKeyEncryptionKeyProvider,
+  OAuthService,
+  TransientSecretVault,
+  type OAuthProvider,
+} from "@social-man/oauth-core";
+import { YouTubeOAuthProvider } from "@social-man/platform-youtube";
+import {
   Argon2idPasswordHasher,
   SessionTokenCodec,
   createAuthService,
@@ -11,6 +19,7 @@ import { createInfrastructureProbes } from "./infrastructure-probes.js";
 import { PostgresAuthRepository } from "./postgres-auth-repository.js";
 import { PostgresMediaRepository } from "./postgres-media-repository.js";
 import { PostgresOperationsRepository } from "./postgres-operations-repository.js";
+import { PostgresOAuthRepository } from "./postgres-oauth-repository.js";
 import { PostgresWorkspaceRepository } from "./postgres-workspace-repository.js";
 import { PostgresWorkspaceEventRepository } from "./postgres-workspace-event-repository.js";
 
@@ -23,6 +32,29 @@ const authService = await createAuthService({
   passwordHasher,
   tokenCodec,
   sessionTtlMs: config.SESSION_TTL_SECONDS * 1_000,
+});
+const oauthKeys = new LocalKeyEncryptionKeyProvider(
+  config.TOKEN_ENCRYPTION_KEY,
+);
+const oauthProviders = new Map<string, OAuthProvider>();
+if (
+  config.ENABLE_YOUTUBE &&
+  config.YOUTUBE_CLIENT_ID !== undefined &&
+  config.YOUTUBE_CLIENT_SECRET !== undefined
+) {
+  oauthProviders.set(
+    "youtube",
+    new YouTubeOAuthProvider({
+      clientId: config.YOUTUBE_CLIENT_ID,
+      clientSecret: config.YOUTUBE_CLIENT_SECRET,
+    }),
+  );
+}
+const oauthService = new OAuthService({
+  repository: new PostgresOAuthRepository(infrastructure.database),
+  verifierVault: new TransientSecretVault(oauthKeys),
+  credentialVault: new CredentialVault(oauthKeys),
+  providers: oauthProviders,
 });
 const cookieName =
   config.NODE_ENV === "production"
@@ -64,6 +96,13 @@ const api = await createApi({
     service: authService,
     repository: new PostgresMediaRepository(infrastructure.database),
     storage,
+    cookieName,
+  },
+  oauth: {
+    service: oauthService,
+    authService,
+    appBaseUrl: config.APP_BASE_URL,
+    apiBaseUrl: config.API_BASE_URL,
     cookieName,
   },
   operations: {

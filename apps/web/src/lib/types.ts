@@ -52,8 +52,19 @@ export interface SocialAccount {
   readonly username: string | null;
   readonly accountType: string;
   readonly status: string;
+  readonly grantedScopes: readonly string[];
+  readonly tokenStatus:
+    "VALID" | "EXPIRING" | "EXPIRED" | "REVOKED" | "MISSING" | "NOT_APPLICABLE";
+  readonly tokenStatusReason: string | null;
+  readonly accessExpiresAt: string | null;
   readonly lastSyncedAt: string | null;
   readonly capabilities: readonly AccountCapability[];
+}
+
+export interface OAuthProviderSummary {
+  readonly slug: string;
+  readonly displayName: string;
+  readonly scopes: readonly string[];
 }
 
 export type ContentKind = "TEXT" | "IMAGE" | "VIDEO" | "SHORT" | "STORY";

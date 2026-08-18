@@ -22,6 +22,10 @@ import {
   registerMediaRoutes,
   type MediaRoutesOptions,
 } from "./media-routes.js";
+import {
+  registerOAuthRoutes,
+  type OAuthRoutesOptions,
+} from "./oauth-routes.js";
 import { checkReadiness, type ReadinessProbe } from "./readiness.js";
 import {
   registerWorkspaceRoutes,
@@ -70,6 +74,7 @@ export interface CreateApiOptions {
   readonly readinessProbes: readonly ReadinessProbe[];
   readonly auth?: Omit<AuthRoutesOptions, "allowedOrigin">;
   readonly media?: Omit<MediaRoutesOptions, "allowedOrigin">;
+  readonly oauth?: Omit<OAuthRoutesOptions, "allowedOrigin">;
   readonly operations?: Omit<OperationsRoutesOptions, "allowedOrigin">;
   readonly workspaceEvents?: Omit<WorkspaceEventRoutesOptions, "allowedOrigin">;
   readonly workspace?: Omit<WorkspaceRoutesOptions, "allowedOrigin">;
@@ -189,6 +194,15 @@ export async function createApi(
     }
     registerOperationsRoutes(api, {
       ...options.operations,
+      allowedOrigin,
+    });
+  }
+  if (options.oauth !== undefined) {
+    if (options.auth === undefined) {
+      throw new Error("OAuth routes require authentication routes");
+    }
+    registerOAuthRoutes(api, {
+      ...options.oauth,
       allowedOrigin,
     });
   }

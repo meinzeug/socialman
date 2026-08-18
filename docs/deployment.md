@@ -31,6 +31,13 @@ node --env-file=.env apps/worker/dist/server.js
 npm run start --workspace @social-man/web
 ```
 
+Live YouTube OAuth is disabled by default. Enabling it requires
+`ENABLE_YOUTUBE=true`, `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`, and the exact
+`${API_BASE_URL}/api/v1/oauth/youtube/callback` registered in Google Cloud. The client
+secret and canonical 32-byte-base64 `TOKEN_ENCRYPTION_KEY` are server-only. Provider
+approval and a successful isolated-channel contract run remain release evidence; merely
+setting the variables is not sufficient.
+
 At the 2026-08-17 implementation host, Node.js and FFmpeg were available, but the Docker
 CLI was not installed. A disposable isolated PostgreSQL 16 cluster was therefore used
 to apply all migrations, run the seed twice, verify fail-closed/correct/wrong-workspace

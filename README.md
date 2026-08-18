@@ -63,8 +63,12 @@ implemented. The web UI exposes those real endpoints, updates live and supports
 dark/light/system display modes. Calendar, definition-safe analytics, AI usage,
 notifications, audit/system views and global Ctrl/Cmd-K search use tenant-isolated APIs.
 Versioned moderation automations use a bounded rule tree, a deduplicated evaluation
-ledger, current account capabilities and two separate automod opt-ins.
-Platform-specific transcoding, OAuth and live provider adapters remain release gates. A
-passing mock does **not** imply that a
-real platform integration has been approved or credential-tested. Live integration
-status and prerequisites are tracked in `docs/platform-capabilities.md`.
+ledger, current account capabilities and two separate automod opt-ins. The account
+center now has a real server-side OAuth boundary with one-time hashed state, PKCE,
+AES-256-GCM envelope encryption, scope/expiry display, reauthorization and revoking
+disconnect. The YouTube authorization/token/channel-discovery provider is implemented
+behind `ENABLE_YOUTUBE`; it is not offered without configured Google credentials.
+Token refresh scheduling, YouTube publishing/comments and all Meta live operations
+remain release gates. A passing mock does **not** imply that a real platform integration
+has been approved or credential-tested. Live integration status and prerequisites are
+tracked in `docs/platform-capabilities.md`.

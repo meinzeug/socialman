@@ -71,11 +71,15 @@ Ownership transfer is transactional.
   connection policy and carries workspace/brand, account type, health and sync state.
 - `oauth_credentials` is one-to-one with an account and stores ciphertext, IV/nonce,
   authentication tag, wrapped data key and key version—not plaintext.
+- `oauth_authorization_states` stores a SHA-256 state digest and encrypted PKCE verifier
+  for ten minutes. Claim and consume timestamps make callbacks single-use; the raw
+  state and verifier never enter the database.
 - `account_capabilities` stores one effective capability per account with status,
   reason, required/granted scopes, evidence/version and last verification timestamp.
 
 An account is never identified only by `platform`; multiple rows per platform are the
-normal case.
+normal case. Disconnect first attempts official provider revocation and then deletes
+the local credential envelope transactionally while retaining a non-secret audit fact.
 
 ### Content and media
 

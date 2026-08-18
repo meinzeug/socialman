@@ -32,6 +32,8 @@ export const SERVER_CONFIG_KEYS = [
   "ENABLE_META",
   "ENABLE_TIKTOK",
   "ENABLE_AI_AUTOMOD",
+  "YOUTUBE_CLIENT_ID",
+  "YOUTUBE_CLIENT_SECRET",
 ] as const;
 
 const booleanString = z
@@ -45,6 +47,12 @@ const redisUrl = z.url().refine(
   },
   { message: "Must use redis:// or rediss://" },
 );
+
+const optionalString = (minimumLength: number) =>
+  z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.string().trim().min(minimumLength).optional(),
+  );
 
 const baseConfigSchema = z
   .object({
@@ -106,9 +114,22 @@ const baseConfigSchema = z
     ENABLE_META: booleanString.default(false),
     ENABLE_TIKTOK: booleanString.default(false),
     ENABLE_AI_AUTOMOD: booleanString.default(false),
+    YOUTUBE_CLIENT_ID: optionalString(1),
+    YOUTUBE_CLIENT_SECRET: optionalString(8),
   })
   .strict()
   .superRefine((config, context) => {
+    if (
+      config.ENABLE_YOUTUBE &&
+      (config.YOUTUBE_CLIENT_ID === undefined ||
+        config.YOUTUBE_CLIENT_SECRET === undefined)
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["ENABLE_YOUTUBE"],
+        message: "YouTube requires client ID and client secret",
+      });
+    }
     if (config.NODE_ENV !== "production") {
       return;
     }

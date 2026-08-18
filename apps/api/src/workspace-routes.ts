@@ -142,6 +142,11 @@ export interface AccountSummary {
     | "REAUTHORIZATION_REQUIRED"
     | "REVOKED"
     | "DISCONNECTED";
+  readonly grantedScopes: readonly string[];
+  readonly tokenStatus:
+    "VALID" | "EXPIRING" | "EXPIRED" | "REVOKED" | "MISSING" | "NOT_APPLICABLE";
+  readonly tokenStatusReason: string | null;
+  readonly accessExpiresAt: string | null;
   readonly lastSyncedAt: string | null;
   readonly capabilities: readonly CapabilitySummary[];
 }

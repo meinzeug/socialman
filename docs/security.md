@@ -29,6 +29,15 @@ key. Database columns store ciphertext, nonce, authentication tag, wrapped data 
 key version. Plaintext exists only in bounded server memory for the provider call and is
 never cached in Redis.
 
+The implemented local key-encryption-key provider requires an exact canonical 32-byte
+base64 key and carries an explicit key version. Its interface is the seam for a
+production KMS/secret-manager implementation; deploying with the local environment key
+is not considered completion of the production key-management gate. OAuth state is
+hashed, the PKCE verifier is separately encrypted with authenticated binding to its
+state record, and the callback claim is an atomic one-time update. Disconnect uses the
+official revocation endpoint when the provider exposes one and destroys the local
+credential envelope after success.
+
 Local development may load secrets from ignored `.env`; `.env.example` contains only
 non-production placeholders. Production startup rejects placeholder/weak values.
 

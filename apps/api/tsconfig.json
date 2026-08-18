@@ -13,6 +13,8 @@
     { "path": "../../packages/automation-core" },
     { "path": "../../packages/config" },
     { "path": "../../packages/media" },
+    { "path": "../../packages/oauth-core" },
+    { "path": "../../packages/platform-youtube" },
     { "path": "../../packages/shared" }
   ]
 }

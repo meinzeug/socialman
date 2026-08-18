@@ -40,9 +40,15 @@ of provider approval.
 - Implemented and PostgreSQL/browser tested: bounded deterministic moderation-rule
   engine, versioned/scoped rule API and UI, deduplicated evaluation ledger, capability
   checks and dual opt-in automatic-action gate. Global automod remains off by default.
-- Next vertical work: platform-specific transcode plans, OAuth/live adapters,
-  analytics/calendar/automation surfaces and production operations. Live
-  OAuth remains gated by provider credentials and review access.
+- Implemented and unit/API/PostgreSQL/browser tested: one-time OAuth state, PKCE,
+  account-bound AES-256-GCM envelope encryption, callback replay prevention,
+  reauthorization/disconnect, token/scope status UI and a feature-gated YouTube OAuth
+  provider with code exchange and channel discovery. No real Google credential was
+  available for live validation.
+- Next vertical work: credential refresh leases, YouTube publishing/comment sync,
+  platform-specific transcode plans, Meta OAuth/adapters and production operations.
+  Live OAuth remains gated by provider credentials, exact redirect registration and
+  review access.
 
 ## Release gates
 
@@ -157,6 +163,10 @@ of provider approval.
 - **Tests:** role matrix, CSRF, session fixation/rotation and IDOR/cross-tenant tests.
 
 ### TASK 2.3 — OAuth account lifecycle and credential vault
+
+**Status:** Connection, encrypted persistence, replay-safe callback, reauthorization,
+provider revocation and local credential destruction are implemented. Scheduled token
+refresh/rotation and expiry notifications remain open.
 
 - **Goal:** safely connect, refresh, inspect and disconnect many accounts per platform.
 - **Files:** account/OAuth modules, encryption port, account routes/UI.
@@ -306,6 +316,10 @@ fan-out remains an operational scale trigger; cursor recovery is already durable
 ## EPIC 6 — Live YouTube integration
 
 ### TASK 6.1 — YouTube OAuth, publishing and quota management
+
+**Status:** OAuth authorization URL, PKCE exchange, refresh/revoke operations and
+authenticated channel discovery are fixture-tested. Publishing, runtime token refresh
+leases, quota accounting and live approved-account validation remain open.
 
 - **Goal:** publish normal/Short-eligible video through the official Data API.
 - **Files:** `packages/platform-youtube/**`, provider test configuration and docs.

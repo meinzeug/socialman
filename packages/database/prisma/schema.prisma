@@ -200,23 +200,24 @@ enum NotificationStatus {
 }
 
 model User {
-  id                String             @id @default(uuid()) @db.Uuid
-  email             String             @unique @db.VarChar(320)
-  normalizedEmail   String             @unique @db.VarChar(320)
-  displayName       String             @db.VarChar(160)
-  passwordHash      String?            @db.Text
-  status            UserStatus         @default(PENDING)
-  createdAt         DateTime           @default(now()) @db.Timestamptz(3)
-  updatedAt         DateTime           @updatedAt @db.Timestamptz(3)
-  ownedWorkspaces   Workspace[]        @relation("WorkspaceOwner")
-  memberships       WorkspaceMember[]
-  sessions          UserSession[]
-  authEvents        AuthEvent[]
-  uploadedMedia     MediaAsset[]       @relation("MediaUploader")
-  createdContent    ContentItem[]      @relation("ContentCreator")
-  requestedJobs     PublishingJob[]    @relation("PublishingRequester")
-  moderationActions ModerationAction[] @relation("ModerationActor")
-  auditLogs         AuditLog[]         @relation("AuditActor")
+  id                       String                    @id @default(uuid()) @db.Uuid
+  email                    String                    @unique @db.VarChar(320)
+  normalizedEmail          String                    @unique @db.VarChar(320)
+  displayName              String                    @db.VarChar(160)
+  passwordHash             String?                   @db.Text
+  status                   UserStatus                @default(PENDING)
+  createdAt                DateTime                  @default(now()) @db.Timestamptz(3)
+  updatedAt                DateTime                  @updatedAt @db.Timestamptz(3)
+  ownedWorkspaces          Workspace[]               @relation("WorkspaceOwner")
+  memberships              WorkspaceMember[]
+  sessions                 UserSession[]
+  authEvents               AuthEvent[]
+  uploadedMedia            MediaAsset[]              @relation("MediaUploader")
+  createdContent           ContentItem[]             @relation("ContentCreator")
+  requestedJobs            PublishingJob[]           @relation("PublishingRequester")
+  moderationActions        ModerationAction[]        @relation("ModerationActor")
+  auditLogs                AuditLog[]                @relation("AuditActor")
+  oauthAuthorizationStates OAuthAuthorizationState[]
 
   @@map("users")
 }
@@ -273,6 +274,7 @@ model Workspace {
   brands                    Brand[]
   socialAccounts            SocialAccount[]
   oauthCredentials          OAuthCredential[]
+  oauthAuthorizationStates  OAuthAuthorizationState[]
   accountCapabilities       AccountCapability[]
   mediaAssets               MediaAsset[]
   mediaVariants             MediaVariant[]
@@ -320,22 +322,23 @@ model WorkspaceMember {
 }
 
 model Brand {
-  id               String           @id @default(uuid()) @db.Uuid
-  workspaceId      String           @db.Uuid
-  name             String           @db.VarChar(160)
-  description      String?          @db.Text
-  language         String           @default("de") @db.VarChar(35)
-  tone             String           @default("neutral") @db.VarChar(80)
-  doSay            Json             @default("[]")
-  dontSay          Json             @default("[]")
-  systemPrompt     String?          @db.Text
-  responseExamples Json             @default("[]")
-  createdAt        DateTime         @default(now()) @db.Timestamptz(3)
-  updatedAt        DateTime         @updatedAt @db.Timestamptz(3)
-  workspace        Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  socialAccounts   SocialAccount[]
-  contentItems     ContentItem[]
-  moderationRules  ModerationRule[]
+  id                       String                    @id @default(uuid()) @db.Uuid
+  workspaceId              String                    @db.Uuid
+  name                     String                    @db.VarChar(160)
+  description              String?                   @db.Text
+  language                 String                    @default("de") @db.VarChar(35)
+  tone                     String                    @default("neutral") @db.VarChar(80)
+  doSay                    Json                      @default("[]")
+  dontSay                  Json                      @default("[]")
+  systemPrompt             String?                   @db.Text
+  responseExamples         Json                      @default("[]")
+  createdAt                DateTime                  @default(now()) @db.Timestamptz(3)
+  updatedAt                DateTime                  @updatedAt @db.Timestamptz(3)
+  workspace                Workspace                 @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  socialAccounts           SocialAccount[]
+  contentItems             ContentItem[]
+  moderationRules          ModerationRule[]
+  oauthAuthorizationStates OAuthAuthorizationState[]
 
   @@unique([workspaceId, name])
   @@unique([workspaceId, id])
@@ -421,6 +424,32 @@ model OAuthCredential {
   @@unique([workspaceId, socialAccountId])
   @@index([workspaceId, accessExpiresAt])
   @@map("oauth_credentials")
+}
+
+model OAuthAuthorizationState {
+  id                     String    @id @default(uuid()) @db.Uuid
+  workspaceId            String    @db.Uuid
+  userId                 String    @db.Uuid
+  brandId                String    @db.Uuid
+  platformSlug           String    @db.VarChar(40)
+  stateHash              String    @unique @db.Char(64)
+  codeVerifierCiphertext Bytes
+  codeVerifierNonce      Bytes
+  codeVerifierTag        Bytes
+  codeVerifierKeyVersion String    @db.VarChar(100)
+  redirectUri            String    @db.Text
+  expiresAt              DateTime  @db.Timestamptz(3)
+  claimedAt              DateTime? @db.Timestamptz(3)
+  consumedAt             DateTime? @db.Timestamptz(3)
+  failureReason          String?   @db.VarChar(160)
+  createdAt              DateTime  @default(now()) @db.Timestamptz(3)
+  workspace              Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user                   User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  brand                  Brand     @relation(fields: [workspaceId, brandId], references: [workspaceId, id], onDelete: Cascade)
+
+  @@index([workspaceId, userId, expiresAt])
+  @@index([expiresAt, consumedAt])
+  @@map("oauth_authorization_states")
 }
 
 model AccountCapability {

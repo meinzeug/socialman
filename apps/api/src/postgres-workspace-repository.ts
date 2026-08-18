@@ -43,6 +43,10 @@ interface AccountRow extends QueryResultRow {
   readonly username: string | null;
   readonly accountType: string;
   readonly status: string;
+  readonly grantedScopes: string[];
+  readonly tokenStatus: AccountSummary["tokenStatus"];
+  readonly tokenStatusReason: string | null;
+  readonly accessExpiresAt: Date | null;
   readonly lastSyncedAt: Date | null;
 }
 
@@ -326,9 +330,24 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
           account."username",
           account."accountType",
           account."status"::text AS "status",
+          account."grantedScopes",
+          account."tokenStatusReason",
+          credential."accessExpiresAt",
+          CASE
+            WHEN platform."slug" = 'mock' THEN 'NOT_APPLICABLE'
+            WHEN account."status" IN ('DISCONNECTED', 'REVOKED') THEN 'REVOKED'
+            WHEN credential."id" IS NULL THEN 'MISSING'
+            WHEN credential."revokedAt" IS NOT NULL THEN 'REVOKED'
+            WHEN credential."accessExpiresAt" IS NULL THEN 'VALID'
+            WHEN credential."accessExpiresAt" <= NOW() THEN 'EXPIRED'
+            WHEN credential."accessExpiresAt" <= NOW() + INTERVAL '7 days' THEN 'EXPIRING'
+            ELSE 'VALID'
+          END AS "tokenStatus",
           account."lastSyncedAt"
         FROM "social_accounts" AS account
         INNER JOIN "platforms" AS platform ON platform."id" = account."platformId"
+        LEFT JOIN "oauth_credentials" AS credential
+          ON credential."socialAccountId" = account."id"
         ORDER BY platform."displayName" ASC, account."displayName" ASC, account."id" ASC
       `);
       const capabilities = await client.query<CapabilityRow>(`
@@ -361,6 +380,10 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
         username: account.username,
         accountType: account.accountType,
         status: parseAccountStatus(account.status),
+        grantedScopes: account.grantedScopes,
+        tokenStatus: account.tokenStatus,
+        tokenStatusReason: account.tokenStatusReason,
+        accessExpiresAt: iso(account.accessExpiresAt),
         lastSyncedAt: iso(account.lastSyncedAt),
         capabilities: byAccount.get(account.id) ?? [],
       }));

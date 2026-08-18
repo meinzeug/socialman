@@ -2,6 +2,7 @@ export const WORKSPACE_SCOPED_TABLES = [
   "brands",
   "social_accounts",
   "oauth_credentials",
+  "oauth_authorization_states",
   "account_capabilities",
   "media_assets",
   "media_variants",

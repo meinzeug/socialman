@@ -51,6 +51,10 @@ Implemented endpoints in the current vertical slice:
 | `GET` | `/api/v1/workspaces/:workspaceId/dashboard` | `WORKSPACE_READ`; counters and recent target states |
 | `GET` | `/api/v1/workspaces/:workspaceId/brands` | `WORKSPACE_READ` |
 | `GET` | `/api/v1/workspaces/:workspaceId/accounts` | `WORKSPACE_READ`; account capabilities |
+| `GET` | `/api/v1/workspaces/:workspaceId/oauth/providers` | `WORKSPACE_READ`; only configured live providers and requested scopes |
+| `POST` | `/api/v1/workspaces/:workspaceId/accounts/connect` | exact-origin + `ACCOUNTS_MANAGE`; creates short-lived OAuth state and returns provider authorization URL |
+| `GET` | `/api/v1/oauth/:platform/callback` | authenticated one-time callback; binds user/workspace/platform and redirects to the account center |
+| `DELETE` | `/api/v1/workspaces/:workspaceId/accounts/:accountId` | exact-origin + `ACCOUNTS_MANAGE`; provider revoke where supported, credential destruction and audit |
 | `GET` | `/api/v1/workspaces/:workspaceId/content` | `CONTENT_READ`; bounded newest-first list |
 | `POST` | `/api/v1/workspaces/:workspaceId/content` | `CONTENT_WRITE`; master, variants and outbox event |
 | `PATCH` | `/api/v1/workspaces/:workspaceId/content/:contentId` | `CONTENT_WRITE`; optimistic `expectedVersion` |
