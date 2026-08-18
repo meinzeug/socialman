@@ -37,6 +37,9 @@ of provider approval.
 - Implemented and PostgreSQL/browser tested: month/week/list content calendar,
   definition-preserving cross-platform analytics, AI usage/cost ledger, notification
   center with audited reads, global search and queue/media/rate-limit system view.
+- Implemented and PostgreSQL/browser tested: bounded deterministic moderation-rule
+  engine, versioned/scoped rule API and UI, deduplicated evaluation ledger, capability
+  checks and dual opt-in automatic-action gate. Global automod remains off by default.
 - Next vertical work: platform-specific transcode plans, OAuth/live adapters,
   analytics/calendar/automation surfaces and production operations. Live
   OAuth remains gated by provider credentials and review access.
@@ -386,6 +389,6 @@ official access and cost may reorder it.
 The credential-free vertical slice now includes Tasks **1.1–1.6**, **2.1–2.2**,
 original-media portions of **3.1–3.2**, the core of **3.3**, **4.1–4.3**, and the
 analysis/human-execution core of **5.2–5.4**. Operational calendar, analytics, AI usage,
-notifications, audit, search and system projections are also live. Remaining critical
-path: OAuth vault/lifecycle, live YouTube/Meta adapters, webhook/comment sync,
-platform transcodes, rule automation, privacy lifecycle and production drills.
+  notifications, audit, search and system projections are also live. Remaining critical
+  path: OAuth vault/lifecycle, live YouTube/Meta adapters, webhook/comment sync,
+  platform transcodes, privacy lifecycle and production drills.

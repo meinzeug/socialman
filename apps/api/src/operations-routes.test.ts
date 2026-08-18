@@ -65,6 +65,31 @@ function createFakes() {
       expiringRateLimits: 0,
       lastEventAt: null,
     }),
+    listAutomationRules: vi.fn().mockResolvedValue([]),
+    createAutomationRule: vi.fn().mockResolvedValue({
+      id: "e51c2161-9715-4fad-b020-9764b8fc62d4",
+      name: "High spam",
+      version: 1,
+      brandId: null,
+      brandName: null,
+      socialAccountId: null,
+      accountDisplayName: null,
+      enabled: true,
+      priority: 100,
+      conditionTree: {
+        type: "PREDICATE",
+        field: "SPAM_PROBABILITY",
+        operator: "GREATER_THAN",
+        value: 0.98,
+      },
+      action: "HIDE",
+      minimumConfidence: 0.95,
+      automaticAllowed: false,
+      matchedCount: 0,
+      createdAt: "2026-08-18T00:00:00.000Z",
+      updatedAt: "2026-08-18T00:00:00.000Z",
+    }),
+    setAutomationRuleEnabled: vi.fn(),
   };
   return { auth, repository };
 }
@@ -165,6 +190,46 @@ describe("operations routes", () => {
       { userId, workspaceId },
       "statistik",
       12,
+    );
+  });
+
+  it("validates condition trees before creating versioned rules", async () => {
+    const fakes = createFakes();
+    const api = await testApi(fakes);
+    const response = await api.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/automation/rules`,
+      headers: {
+        cookie: `__Host-socialman_session=${"t".repeat(43)}`,
+        origin: "https://app.example.test",
+      },
+      payload: {
+        name: "High spam",
+        conditionTree: {
+          type: "PREDICATE",
+          field: "SPAM_PROBABILITY",
+          operator: "GREATER_THAN",
+          value: 0.98,
+        },
+        action: "HIDE",
+        minimumConfidence: 0.95,
+        automaticAllowed: false,
+      },
+    });
+
+    expect(response.statusCode).toBe(201);
+    expect(fakes.auth.authorizeWorkspace).toHaveBeenCalledWith(
+      principal,
+      workspaceId,
+      "AUTOMATIONS_MANAGE",
+    );
+    expect(fakes.repository.createAutomationRule).toHaveBeenCalledWith(
+      { userId, workspaceId },
+      expect.objectContaining({
+        name: "High spam",
+        action: "HIDE",
+        automaticAllowed: false,
+      }),
     );
   });
 });

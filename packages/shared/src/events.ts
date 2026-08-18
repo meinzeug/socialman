@@ -19,6 +19,7 @@ export const DOMAIN_EVENT_NAMES = [
   "moderation.requested",
   "moderation.completed",
   "analytics.updated",
+  "automation.rule_changed",
 ] as const;
 
 export type DomainEventName = (typeof DOMAIN_EVENT_NAMES)[number];

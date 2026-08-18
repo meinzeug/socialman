@@ -282,3 +282,50 @@ export interface SystemStatus {
   readonly expiringRateLimits: number;
   readonly lastEventAt: string | null;
 }
+
+export type AutomationRuleField =
+  | "TEXT"
+  | "HAS_URL"
+  | "TOXICITY"
+  | "SPAM_PROBABILITY"
+  | "SENTIMENT"
+  | "CLASSIFICATION"
+  | "AUTHOR_PLATFORM_ID";
+
+export type AutomationRuleOperator =
+  | "CONTAINS"
+  | "NOT_CONTAINS"
+  | "EQUALS"
+  | "INCLUDES"
+  | "GREATER_THAN"
+  | "GREATER_THAN_OR_EQUAL"
+  | "LESS_THAN"
+  | "LESS_THAN_OR_EQUAL";
+
+export interface AutomationCondition {
+  readonly type: "PREDICATE" | "ALL" | "ANY" | "NOT";
+  readonly field?: AutomationRuleField;
+  readonly operator?: AutomationRuleOperator;
+  readonly value?: string | number | boolean;
+  readonly conditions?: readonly AutomationCondition[];
+  readonly condition?: AutomationCondition;
+}
+
+export interface AutomationRule {
+  readonly id: string;
+  readonly name: string;
+  readonly version: number;
+  readonly brandId: string | null;
+  readonly brandName: string | null;
+  readonly socialAccountId: string | null;
+  readonly accountDisplayName: string | null;
+  readonly enabled: boolean;
+  readonly priority: number;
+  readonly conditionTree: AutomationCondition;
+  readonly action: "IGNORE" | "FLAG" | "HIDE" | "DELETE";
+  readonly minimumConfidence: number | null;
+  readonly automaticAllowed: boolean;
+  readonly matchedCount: number;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}

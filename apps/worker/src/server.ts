@@ -13,10 +13,12 @@ import { OutboxDispatcher } from "@social-man/queue";
 
 import { abortableDelay } from "./abortable-delay.js";
 import { AIAnalysisProcessor } from "./ai-analysis-processor.js";
+import { AutomationProcessor } from "./automation-processor.js";
 import { createBullMqOutboxPublisher } from "./bullmq-outbox-publisher.js";
 import { MediaProcessor } from "./media-processor.js";
 import { ModerationProcessor } from "./moderation-processor.js";
 import { PostgresAIAnalysisRepository } from "./postgres-ai-analysis-repository.js";
+import { PostgresAutomationRepository } from "./postgres-automation-repository.js";
 import { PostgresMediaProcessingRepository } from "./postgres-media-repository.js";
 import { PostgresModerationRepository } from "./postgres-moderation-repository.js";
 import { PostgresOutboxRepository } from "./postgres-outbox-repository.js";
@@ -92,6 +94,11 @@ const aiAnalysisProcessor = new AIAnalysisProcessor({
   batchSize: config.OUTBOX_BATCH_SIZE,
   staleAfterMs: Math.max(config.OUTBOX_CLAIM_TTL_MS, 60_000),
 });
+const automationProcessor = new AutomationProcessor({
+  repository: new PostgresAutomationRepository(database),
+  batchSize: config.OUTBOX_BATCH_SIZE,
+  automaticModerationEnabled: config.ENABLE_AI_AUTOMOD,
+});
 const moderationProcessor = new ModerationProcessor({
   repository: new PostgresModerationRepository(database),
   adapters,
@@ -127,11 +134,12 @@ let consecutiveFailures = 0;
 while (!controller.signal.aborted) {
   let nextPollDelayMs = config.OUTBOX_POLL_INTERVAL_MS;
   try {
-    const [outbox, publishing, aiAnalysis, moderation, media] =
+    const [outbox, publishing, aiAnalysis, automation, moderation, media] =
       await Promise.all([
         dispatcher.dispatchOnce(controller.signal),
         publishingProcessor.processDue(controller.signal),
         aiAnalysisProcessor.processDue(controller.signal),
+        automationProcessor.processDue(controller.signal),
         moderationProcessor.processDue(controller.signal),
         mediaProcessor.processDue(controller.signal),
       ]);
@@ -144,6 +152,9 @@ while (!controller.signal.aborted) {
     }
     if (aiAnalysis.claimed > 0) {
       logger.info({ ...aiAnalysis, workerId }, "AI analyses processed");
+    }
+    if (automation.evaluated > 0) {
+      logger.info({ ...automation, workerId }, "Automation rules evaluated");
     }
     if (moderation.claimed > 0) {
       logger.info({ ...moderation, workerId }, "Moderation actions processed");

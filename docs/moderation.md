@@ -34,6 +34,20 @@ backtracking and outbound HTTP are not allowed.
 Every evaluation records rule ID/version, normalized inputs, result and time. Editing a
 rule creates a version; it does not change history.
 
+The implemented evaluator accepts bounded `ALL`/`ANY`/`NOT` trees and typed predicates
+for comment text, URL presence, toxicity, spam probability, sentiment,
+classification and provider author ID. It deliberately exposes no regular-expression,
+script, network or database operator. Trees are capped at five levels and 25 nodes.
+
+Each analysis/rule pair is uniquely recorded in `moderation_rule_evaluations`, including
+non-matches, so worker retries and concurrent instances cannot create duplicate actions.
+Matched rules recheck the account capability before proposing an action. External
+`HIDE`/`DELETE` reaches `APPROVED` only when the rule has `automaticAllowed=true` **and**
+the deployment has `ENABLE_AI_AUTOMOD=true`; otherwise it remains `REQUESTED` for a
+human. Unsupported actions only create a review signal. Automatic and proposed actions
+store rule, analysis, model, confidence, capability snapshot and a stable idempotency
+key.
+
 ## Human queue
 
 Queue items show original comment, platform/account/post, provider status, AI labels and
@@ -62,3 +76,9 @@ redacted provider result and reversibility flag, writes a system audit record an
 `moderation.completed` through the outbox. The original human request remains a
 separate audit entry. The Inbox exposes reply controls only where the account reports
 `COMMENTS_REPLY`, and reply text is validated server-side before it is queued.
+
+The Automations page provides brand/account scoping, multiple `ALL`/`ANY` predicates,
+confidence threshold, action selection, explicit per-rule automod consent and
+optimistic enable/disable controls. Rule changes and matched/invalid evaluations are
+audited; the complete evaluation ledger remains queryable without inflating the main
+audit stream for ordinary non-matches.

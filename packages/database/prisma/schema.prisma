@@ -240,18 +240,18 @@ model UserSession {
 }
 
 model AuthEvent {
-  id             String        @id @default(uuid()) @db.Uuid
-  userId         String?       @db.Uuid
-  sessionId      String?       @db.Uuid
-  eventType      AuthEventType
-  success        Boolean
-  reasonCode     String?       @db.VarChar(80)
-  requestId      String        @db.VarChar(128)
-  ipAddressHash  String?       @db.Char(64)
-  userAgentHash  String?       @db.Char(64)
-  occurredAt     DateTime      @default(now()) @db.Timestamptz(3)
-  user           User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
-  session        UserSession?  @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  id            String        @id @default(uuid()) @db.Uuid
+  userId        String?       @db.Uuid
+  sessionId     String?       @db.Uuid
+  eventType     AuthEventType
+  success       Boolean
+  reasonCode    String?       @db.VarChar(80)
+  requestId     String        @db.VarChar(128)
+  ipAddressHash String?       @db.Char(64)
+  userAgentHash String?       @db.Char(64)
+  occurredAt    DateTime      @default(now()) @db.Timestamptz(3)
+  user          User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  session       UserSession?  @relation(fields: [sessionId], references: [id], onDelete: SetNull)
 
   @@index([userId, occurredAt(sort: Desc)])
   @@index([eventType, occurredAt(sort: Desc)])
@@ -260,43 +260,44 @@ model AuthEvent {
 }
 
 model Workspace {
-  id                  String              @id @default(uuid()) @db.Uuid
-  slug                String              @unique @db.VarChar(80)
-  name                String              @db.VarChar(160)
-  defaultTimezone     String              @default("UTC") @db.VarChar(100)
-  moderationMode      ModerationMode      @default(ASSIST)
-  ownerId             String              @db.Uuid
-  createdAt           DateTime            @default(now()) @db.Timestamptz(3)
-  updatedAt           DateTime            @updatedAt @db.Timestamptz(3)
-  owner               User                @relation("WorkspaceOwner", fields: [ownerId], references: [id], onDelete: Restrict)
-  members             WorkspaceMember[]
-  brands              Brand[]
-  socialAccounts      SocialAccount[]
-  oauthCredentials    OAuthCredential[]
-  accountCapabilities AccountCapability[]
-  mediaAssets         MediaAsset[]
-  mediaVariants       MediaVariant[]
-  contentItems        ContentItem[]
-  contentVariants     ContentVariant[]
-  publishingJobs      PublishingJob[]
-  publishingTargets   PublishingTarget[]
-  publishingAttempts  PublishingAttempt[]
-  platformPosts       PlatformPost[]
-  commentThreads      CommentThread[]
-  comments            Comment[]
-  aiProviderConfigs   AIProviderConfig[]
-  aiAnalyses          AIAnalysis[]
-  aiToolRequests      AIToolRequest[]
-  aiUsageRecords      AIUsageRecord[]
-  moderationRules     ModerationRule[]
-  moderationActions   ModerationAction[]
-  webhookEvents       WebhookEvent[]
-  syncCursors         SyncCursor[]
-  outboxEvents        OutboxEvent[]
-  analyticsSnapshots  AnalyticsSnapshot[]
-  rateLimitBuckets    RateLimitBucket[]
-  auditLogs           AuditLog[]
-  notifications       Notification[]
+  id                        String                     @id @default(uuid()) @db.Uuid
+  slug                      String                     @unique @db.VarChar(80)
+  name                      String                     @db.VarChar(160)
+  defaultTimezone           String                     @default("UTC") @db.VarChar(100)
+  moderationMode            ModerationMode             @default(ASSIST)
+  ownerId                   String                     @db.Uuid
+  createdAt                 DateTime                   @default(now()) @db.Timestamptz(3)
+  updatedAt                 DateTime                   @updatedAt @db.Timestamptz(3)
+  owner                     User                       @relation("WorkspaceOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  members                   WorkspaceMember[]
+  brands                    Brand[]
+  socialAccounts            SocialAccount[]
+  oauthCredentials          OAuthCredential[]
+  accountCapabilities       AccountCapability[]
+  mediaAssets               MediaAsset[]
+  mediaVariants             MediaVariant[]
+  contentItems              ContentItem[]
+  contentVariants           ContentVariant[]
+  publishingJobs            PublishingJob[]
+  publishingTargets         PublishingTarget[]
+  publishingAttempts        PublishingAttempt[]
+  platformPosts             PlatformPost[]
+  commentThreads            CommentThread[]
+  comments                  Comment[]
+  aiProviderConfigs         AIProviderConfig[]
+  aiAnalyses                AIAnalysis[]
+  aiToolRequests            AIToolRequest[]
+  aiUsageRecords            AIUsageRecord[]
+  moderationRules           ModerationRule[]
+  moderationRuleEvaluations ModerationRuleEvaluation[]
+  moderationActions         ModerationAction[]
+  webhookEvents             WebhookEvent[]
+  syncCursors               SyncCursor[]
+  outboxEvents              OutboxEvent[]
+  analyticsSnapshots        AnalyticsSnapshot[]
+  rateLimitBuckets          RateLimitBucket[]
+  auditLogs                 AuditLog[]
+  notifications             Notification[]
 
   @@index([ownerId])
   @@map("workspaces")
@@ -445,35 +446,35 @@ model AccountCapability {
 }
 
 model MediaAsset {
-  id               String         @id @default(uuid()) @db.Uuid
-  workspaceId      String         @db.Uuid
-  uploadedById     String         @db.Uuid
-  kind             MediaKind
-  state            MediaState     @default(UPLOADING)
-  originalName     String         @db.VarChar(500)
-  storageKey       String         @unique @db.Text
-  declaredMimeType String?        @db.VarChar(255)
-  detectedMimeType String?        @db.VarChar(255)
-  sha256           String?        @db.Char(64)
-  sizeBytes        BigInt?
-  declaredSizeBytes BigInt?
-  probeData        Json?
-  rejectionReason  String?        @db.Text
-  uploadExpiresAt  DateTime?      @db.Timestamptz(3)
-  uploadedAt       DateTime?      @db.Timestamptz(3)
-  stateVersion     Int            @default(1)
-  attemptCount     Int            @default(0)
-  maxAttempts      Int            @default(5)
-  nextAttemptAt    DateTime?      @db.Timestamptz(3)
-  processingStartedAt DateTime?   @db.Timestamptz(3)
-  lastErrorCategory String?       @db.VarChar(80)
-  lastErrorMessage String?        @db.Text
-  createdAt        DateTime       @default(now()) @db.Timestamptz(3)
-  updatedAt        DateTime       @updatedAt @db.Timestamptz(3)
-  workspace        Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  uploadedBy       User           @relation("MediaUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
-  variants         MediaVariant[]
-  contentItems     ContentItem[]
+  id                  String         @id @default(uuid()) @db.Uuid
+  workspaceId         String         @db.Uuid
+  uploadedById        String         @db.Uuid
+  kind                MediaKind
+  state               MediaState     @default(UPLOADING)
+  originalName        String         @db.VarChar(500)
+  storageKey          String         @unique @db.Text
+  declaredMimeType    String?        @db.VarChar(255)
+  detectedMimeType    String?        @db.VarChar(255)
+  sha256              String?        @db.Char(64)
+  sizeBytes           BigInt?
+  declaredSizeBytes   BigInt?
+  probeData           Json?
+  rejectionReason     String?        @db.Text
+  uploadExpiresAt     DateTime?      @db.Timestamptz(3)
+  uploadedAt          DateTime?      @db.Timestamptz(3)
+  stateVersion        Int            @default(1)
+  attemptCount        Int            @default(0)
+  maxAttempts         Int            @default(5)
+  nextAttemptAt       DateTime?      @db.Timestamptz(3)
+  processingStartedAt DateTime?      @db.Timestamptz(3)
+  lastErrorCategory   String?        @db.VarChar(80)
+  lastErrorMessage    String?        @db.Text
+  createdAt           DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime       @updatedAt @db.Timestamptz(3)
+  workspace           Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  uploadedBy          User           @relation("MediaUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+  variants            MediaVariant[]
+  contentItems        ContentItem[]
 
   @@unique([workspaceId, id])
   @@index([workspaceId, state, nextAttemptAt, createdAt(sort: Desc)])
@@ -769,43 +770,44 @@ model AIPromptVersion {
 }
 
 model AIAnalysis {
-  id                String             @id @default(uuid()) @db.Uuid
-  workspaceId       String             @db.Uuid
-  commentId         String             @db.Uuid
-  providerConfigId  String             @db.Uuid
-  promptVersionId   String             @db.Uuid
-  taskType          String             @db.VarChar(100)
-  status            AIAnalysisStatus   @default(QUEUED)
-  provider          String             @db.VarChar(100)
-  model             String             @db.VarChar(200)
-  inputHash         String             @db.Char(64)
-  output            Json?
-  classifications   String[]           @default([])
-  sentiment         String?            @db.VarChar(40)
-  confidence        Float?
-  toxicity          Float?
-  spamProbability   Float?
-  needsReview       Boolean?
-  recommendedAction String?            @db.VarChar(80)
-  failureReason     String?            @db.Text
-  providerRequestId String?            @db.VarChar(300)
-  inputTokens       Int?
-  outputTokens      Int?
-  durationMs        Int?
-  stateVersion      Int                @default(1)
-  attemptCount      Int                @default(0)
-  maxAttempts       Int                @default(5)
-  nextAttemptAt     DateTime?          @db.Timestamptz(3)
-  processingStartedAt DateTime?        @db.Timestamptz(3)
-  createdAt         DateTime           @default(now()) @db.Timestamptz(3)
-  updatedAt         DateTime           @updatedAt @db.Timestamptz(3)
-  completedAt       DateTime?          @db.Timestamptz(3)
-  workspace         Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  comment           Comment            @relation(fields: [workspaceId, commentId], references: [workspaceId, id], onDelete: Cascade)
-  providerConfig    AIProviderConfig   @relation(fields: [workspaceId, providerConfigId], references: [workspaceId, id], onDelete: Restrict)
-  promptVersion     AIPromptVersion    @relation(fields: [promptVersionId], references: [id], onDelete: Restrict)
-  toolRequests      AIToolRequest[]
-  moderationActions ModerationAction[]
+  id                  String                     @id @default(uuid()) @db.Uuid
+  workspaceId         String                     @db.Uuid
+  commentId           String                     @db.Uuid
+  providerConfigId    String                     @db.Uuid
+  promptVersionId     String                     @db.Uuid
+  taskType            String                     @db.VarChar(100)
+  status              AIAnalysisStatus           @default(QUEUED)
+  provider            String                     @db.VarChar(100)
+  model               String                     @db.VarChar(200)
+  inputHash           String                     @db.Char(64)
+  output              Json?
+  classifications     String[]                   @default([])
+  sentiment           String?                    @db.VarChar(40)
+  confidence          Float?
+  toxicity            Float?
+  spamProbability     Float?
+  needsReview         Boolean?
+  recommendedAction   String?                    @db.VarChar(80)
+  failureReason       String?                    @db.Text
+  providerRequestId   String?                    @db.VarChar(300)
+  inputTokens         Int?
+  outputTokens        Int?
+  durationMs          Int?
+  stateVersion        Int                        @default(1)
+  attemptCount        Int                        @default(0)
+  maxAttempts         Int                        @default(5)
+  nextAttemptAt       DateTime?                  @db.Timestamptz(3)
+  processingStartedAt DateTime?                  @db.Timestamptz(3)
+  createdAt           DateTime                   @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime                   @updatedAt @db.Timestamptz(3)
+  completedAt         DateTime?                  @db.Timestamptz(3)
+  workspace           Workspace                  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  comment             Comment                    @relation(fields: [workspaceId, commentId], references: [workspaceId, id], onDelete: Cascade)
+  providerConfig      AIProviderConfig           @relation(fields: [workspaceId, providerConfigId], references: [workspaceId, id], onDelete: Restrict)
+  promptVersion       AIPromptVersion            @relation(fields: [promptVersionId], references: [id], onDelete: Restrict)
+  toolRequests        AIToolRequest[]
+  moderationActions   ModerationAction[]
+  ruleEvaluations     ModerationRuleEvaluation[]
 
   @@unique([commentId, taskType, inputHash, promptVersionId, providerConfigId, model])
   @@unique([workspaceId, id])
@@ -854,29 +856,49 @@ model AIUsageRecord {
 }
 
 model ModerationRule {
-  id                String               @id @default(uuid()) @db.Uuid
-  workspaceId       String               @db.Uuid
-  brandId           String?              @db.Uuid
-  socialAccountId   String?              @db.Uuid
-  name              String               @db.VarChar(200)
-  version           Int                  @default(1)
-  enabled           Boolean              @default(true)
-  priority          Int                  @default(100)
+  id                String                     @id @default(uuid()) @db.Uuid
+  workspaceId       String                     @db.Uuid
+  brandId           String?                    @db.Uuid
+  socialAccountId   String?                    @db.Uuid
+  name              String                     @db.VarChar(200)
+  version           Int                        @default(1)
+  enabled           Boolean                    @default(true)
+  priority          Int                        @default(100)
   conditionTree     Json
   action            ModerationActionType
   minimumConfidence Float?
-  automaticAllowed  Boolean              @default(false)
-  createdAt         DateTime             @default(now()) @db.Timestamptz(3)
-  updatedAt         DateTime             @updatedAt @db.Timestamptz(3)
-  workspace         Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  brand             Brand?               @relation(fields: [workspaceId, brandId], references: [workspaceId, id], onDelete: Cascade)
-  socialAccount     SocialAccount?       @relation(fields: [workspaceId, socialAccountId], references: [workspaceId, id], onDelete: Cascade)
+  automaticAllowed  Boolean                    @default(false)
+  createdAt         DateTime                   @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime                   @updatedAt @db.Timestamptz(3)
+  workspace         Workspace                  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  brand             Brand?                     @relation(fields: [workspaceId, brandId], references: [workspaceId, id], onDelete: Cascade)
+  socialAccount     SocialAccount?             @relation(fields: [workspaceId, socialAccountId], references: [workspaceId, id], onDelete: Cascade)
   moderationActions ModerationAction[]
+  evaluations       ModerationRuleEvaluation[]
 
   @@unique([workspaceId, name, version])
   @@unique([workspaceId, id])
   @@index([workspaceId, enabled, priority])
   @@map("moderation_rules")
+}
+
+model ModerationRuleEvaluation {
+  id                 String         @id @default(uuid()) @db.Uuid
+  workspaceId        String         @db.Uuid
+  moderationRuleId   String         @db.Uuid
+  aiAnalysisId       String         @db.Uuid
+  moderationActionId String?        @db.Uuid
+  matched            Boolean
+  outcome            String         @db.VarChar(80)
+  evaluatedAt        DateTime       @default(now()) @db.Timestamptz(3)
+  workspace          Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  moderationRule     ModerationRule @relation(fields: [workspaceId, moderationRuleId], references: [workspaceId, id], onDelete: Cascade)
+  aiAnalysis         AIAnalysis     @relation(fields: [workspaceId, aiAnalysisId], references: [workspaceId, id], onDelete: Cascade)
+
+  @@unique([moderationRuleId, aiAnalysisId])
+  @@index([workspaceId, evaluatedAt(sort: Desc)])
+  @@index([workspaceId, matched, outcome, evaluatedAt(sort: Desc)])
+  @@map("moderation_rule_evaluations")
 }
 
 model ModerationAction {

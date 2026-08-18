@@ -11,6 +11,7 @@
     { "path": "./packages/platform-mock" },
     { "path": "./packages/queue" },
     { "path": "./packages/ai-core" },
+    { "path": "./packages/automation-core" },
     { "path": "./packages/database" }
   ]
 }

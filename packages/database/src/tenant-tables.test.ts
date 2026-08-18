@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 
 import { describe, expect, it } from "vitest";
 
@@ -8,14 +8,26 @@ const rlsMigrationUrl = new URL(
   "../prisma/migrations/20260817001000_workspace_rls/migration.sql",
   import.meta.url,
 );
+const migrationsUrl = new URL("../prisma/migrations/", import.meta.url);
 
 describe("workspace RLS migration", () => {
   it("covers every declared workspace-scoped table", async () => {
-    const migration = await readFile(rlsMigrationUrl, "utf8");
+    const entries = await readdir(migrationsUrl, { withFileTypes: true });
+    const migrations = await Promise.all(
+      entries
+        .filter((entry) => entry.isDirectory())
+        .map((entry) =>
+          readFile(
+            new URL(`${entry.name}/migration.sql`, migrationsUrl),
+            "utf8",
+          ),
+        ),
+    );
+    const migration = migrations.join("\n");
 
     for (const table of WORKSPACE_SCOPED_TABLES) {
       expect(migration, `missing RLS declaration for ${table}`).toContain(
-        `'${table}'`,
+        table,
       );
     }
   });

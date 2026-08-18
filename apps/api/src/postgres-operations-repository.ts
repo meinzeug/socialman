@@ -2,11 +2,13 @@ import { createHash, randomUUID } from "node:crypto";
 
 import type { Pool, PoolClient, QueryResultRow } from "pg";
 
+import { parseModerationCondition } from "@social-man/automation-core";
 import { DomainError } from "@social-man/shared";
 
 import type {
   AIUsageView,
   AnalyticsMetricView,
+  AutomationRuleView,
   AuditEntryView,
   CalendarEntryView,
   NotificationView,
@@ -83,6 +85,25 @@ interface SearchRow extends QueryResultRow {
   readonly occurredAt: Date | null;
 }
 
+interface AutomationRuleRow extends QueryResultRow {
+  readonly id: string;
+  readonly name: string;
+  readonly version: number;
+  readonly brandId: string | null;
+  readonly brandName: string | null;
+  readonly socialAccountId: string | null;
+  readonly accountDisplayName: string | null;
+  readonly enabled: boolean;
+  readonly priority: number;
+  readonly conditionTree: unknown;
+  readonly action: AutomationRuleView["action"];
+  readonly minimumConfidence: number | null;
+  readonly automaticAllowed: boolean;
+  readonly matchedCount: string;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
 function notificationView(row: NotificationRow): NotificationView {
   return {
     ...row,
@@ -90,6 +111,40 @@ function notificationView(row: NotificationRow): NotificationView {
     readAt: row.readAt?.toISOString() ?? null,
   };
 }
+
+function automationRuleView(row: AutomationRuleRow): AutomationRuleView {
+  return {
+    id: row.id,
+    name: row.name,
+    version: row.version,
+    brandId: row.brandId,
+    brandName: row.brandName,
+    socialAccountId: row.socialAccountId,
+    accountDisplayName: row.accountDisplayName,
+    enabled: row.enabled,
+    priority: row.priority,
+    conditionTree: parseModerationCondition(row.conditionTree),
+    action: row.action,
+    minimumConfidence: row.minimumConfidence,
+    automaticAllowed: row.automaticAllowed,
+    matchedCount: safeNumber(row.matchedCount),
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+const automationRuleSelection = `
+  SELECT rule."id"::text, rule."name", rule."version", rule."brandId"::text,
+    brand."name" AS "brandName", rule."socialAccountId"::text,
+    account."displayName" AS "accountDisplayName", rule."enabled", rule."priority",
+    rule."conditionTree", rule."action"::text, rule."minimumConfidence",
+    rule."automaticAllowed", rule."createdAt", rule."updatedAt",
+    (SELECT COUNT(*)::text FROM "moderation_rule_evaluations" AS evaluation
+      WHERE evaluation."moderationRuleId" = rule."id" AND evaluation."matched") AS "matchedCount"
+  FROM "moderation_rules" AS rule
+  LEFT JOIN "brands" AS brand ON brand."id" = rule."brandId"
+  LEFT JOIN "social_accounts" AS account ON account."id" = rule."socialAccountId"
+`;
 
 async function rollback(client: PoolClient): Promise<void> {
   try {
@@ -447,6 +502,188 @@ export class PostgresOperationsRepository implements OperationsRepository {
         lastEventAt: row.lastEventAt?.toISOString() ?? null,
       };
     });
+  }
+
+  public async listAutomationRules(
+    actor: OperationsActor,
+  ): Promise<readonly AutomationRuleView[]> {
+    return this.withContext(actor, "read", async (client) => {
+      const result = await client.query<AutomationRuleRow>(
+        `${automationRuleSelection} ORDER BY rule."priority" ASC, rule."name" ASC, rule."version" DESC`,
+      );
+      return result.rows.map(automationRuleView);
+    });
+  }
+
+  public async createAutomationRule(
+    actor: OperationsActor,
+    input: Parameters<OperationsRepository["createAutomationRule"]>[1],
+  ): Promise<AutomationRuleView> {
+    return this.withContext(actor, "write", async (client) => {
+      await client.query(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+        [`${actor.workspaceId}:${input.name.toLocaleLowerCase()}`],
+      );
+      if (input.brandId !== null && input.brandId !== undefined) {
+        const brand = await client.query(
+          `SELECT 1 FROM "brands" WHERE "id" = $1::uuid`,
+          [input.brandId],
+        );
+        if (brand.rowCount !== 1) {
+          throw new DomainError("VALIDATION_ERROR", "Brand scope not found");
+        }
+      }
+      if (
+        input.socialAccountId !== null &&
+        input.socialAccountId !== undefined
+      ) {
+        const account = await client.query<{ readonly brandId: string }>(
+          `SELECT "brandId"::text AS "brandId" FROM "social_accounts" WHERE "id" = $1::uuid`,
+          [input.socialAccountId],
+        );
+        const accountBrandId = account.rows[0]?.brandId;
+        if (accountBrandId === undefined) {
+          throw new DomainError("VALIDATION_ERROR", "Account scope not found");
+        }
+        if (
+          input.brandId !== null &&
+          input.brandId !== undefined &&
+          input.brandId !== accountBrandId
+        ) {
+          throw new DomainError(
+            "VALIDATION_ERROR",
+            "Account does not belong to the selected brand",
+          );
+        }
+      }
+      const version = await client.query<{ readonly next: number }>(
+        `SELECT COALESCE(MAX("version"), 0) + 1 AS "next" FROM "moderation_rules" WHERE "name" = $1`,
+        [input.name],
+      );
+      const ruleId = randomUUID();
+      await client.query(
+        `
+          INSERT INTO "moderation_rules" (
+            "id", "workspaceId", "brandId", "socialAccountId", "name", "version",
+            "enabled", "priority", "conditionTree", "action", "minimumConfidence",
+            "automaticAllowed", "createdAt", "updatedAt"
+          ) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, true, $7,
+            $8::jsonb, $9::"ModerationActionType", $10, $11, NOW(), NOW())
+        `,
+        [
+          ruleId,
+          actor.workspaceId,
+          input.brandId ?? null,
+          input.socialAccountId ?? null,
+          input.name,
+          version.rows[0]?.next ?? 1,
+          input.priority,
+          JSON.stringify(input.conditionTree),
+          input.action,
+          input.minimumConfidence ?? null,
+          input.automaticAllowed,
+        ],
+      );
+      await this.recordRuleChange(
+        client,
+        actor,
+        ruleId,
+        "automation.rule_created",
+        input.name,
+        input.correlationId,
+      );
+      const created = await client.query<AutomationRuleRow>(
+        `${automationRuleSelection} WHERE rule."id" = $1::uuid`,
+        [ruleId],
+      );
+      const row = created.rows[0];
+      if (row === undefined)
+        throw new Error("Created rule could not be loaded");
+      return automationRuleView(row);
+    });
+  }
+
+  public async setAutomationRuleEnabled(
+    actor: OperationsActor,
+    input: Parameters<OperationsRepository["setAutomationRuleEnabled"]>[1],
+  ): Promise<AutomationRuleView> {
+    return this.withContext(actor, "write", async (client) => {
+      const updated = await client.query<{ readonly name: string }>(
+        `
+          UPDATE "moderation_rules" SET "enabled" = $2, "updatedAt" = NOW()
+          WHERE "id" = $1::uuid AND "updatedAt" = $3::timestamptz
+          RETURNING "name"
+        `,
+        [input.ruleId, input.enabled, input.expectedUpdatedAt],
+      );
+      const row = updated.rows[0];
+      if (row === undefined) {
+        throw new DomainError(
+          "VALIDATION_ERROR",
+          "Automation rule changed or was not found",
+        );
+      }
+      await this.recordRuleChange(
+        client,
+        actor,
+        input.ruleId,
+        input.enabled ? "automation.rule_enabled" : "automation.rule_disabled",
+        row.name,
+        input.correlationId,
+      );
+      const loaded = await client.query<AutomationRuleRow>(
+        `${automationRuleSelection} WHERE rule."id" = $1::uuid`,
+        [input.ruleId],
+      );
+      const result = loaded.rows[0];
+      if (result === undefined)
+        throw new Error("Updated rule could not be loaded");
+      return automationRuleView(result);
+    });
+  }
+
+  private async recordRuleChange(
+    client: PoolClient,
+    actor: OperationsActor,
+    ruleId: string,
+    action: string,
+    ruleName: string,
+    correlationId: string,
+  ): Promise<void> {
+    await client.query(
+      `
+        INSERT INTO "audit_logs" (
+          "id", "workspaceId", "actorUserId", "actorType", "action", "resourceType",
+          "resourceId", "correlationId", "reason", "metadata"
+        ) VALUES ($1::uuid, $2::uuid, $3::uuid, 'USER', $4, 'moderation_rule',
+          $5::uuid, $6, $7, '{}'::jsonb)
+      `,
+      [
+        randomUUID(),
+        actor.workspaceId,
+        actor.userId,
+        action,
+        ruleId,
+        correlationId,
+        ruleName,
+      ],
+    );
+    await client.query(
+      `
+        INSERT INTO "outbox_events" (
+          "id", "workspaceId", "name", "schemaVersion", "aggregateType", "aggregateId",
+          "correlationId", "payload"
+        ) VALUES ($1::uuid, $2::uuid, 'automation.rule_changed', 1,
+          'moderation_rule', $3::uuid, $4, $5::jsonb)
+      `,
+      [
+        randomUUID(),
+        actor.workspaceId,
+        ruleId,
+        correlationId,
+        JSON.stringify({ ruleId }),
+      ],
+    );
   }
 
   private async withContext<Result>(

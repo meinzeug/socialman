@@ -18,6 +18,7 @@ export const WORKSPACE_SCOPED_TABLES = [
   "ai_tool_requests",
   "ai_usage_records",
   "moderation_rules",
+  "moderation_rule_evaluations",
   "moderation_actions",
   "webhook_events",
   "sync_cursors",

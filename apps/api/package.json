@@ -16,6 +16,7 @@
     "@fastify/helmet": "13.1.0",
     "@fastify/rate-limit": "11.2.0",
     "@social-man/auth": "0.1.0",
+    "@social-man/automation-core": "0.1.0",
     "@social-man/config": "0.1.0",
     "@social-man/media": "0.1.0",
     "@social-man/shared": "0.1.0",

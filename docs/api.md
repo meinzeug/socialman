@@ -71,6 +71,9 @@ Implemented endpoints in the current vertical slice:
 | `GET` | `/api/v1/workspaces/:workspaceId/audit` | `WORKSPACE_READ`; newest append-only actions |
 | `GET` | `/api/v1/workspaces/:workspaceId/search` | `WORKSPACE_READ`; parameterized cross-domain search |
 | `GET` | `/api/v1/workspaces/:workspaceId/system` | `WORKSPACE_READ`; queue/media/rate-limit operational projection |
+| `GET` | `/api/v1/workspaces/:workspaceId/automation/rules` | `WORKSPACE_READ`; versioned scoped rules and match counts |
+| `POST` | `/api/v1/workspaces/:workspaceId/automation/rules` | `AUTOMATIONS_MANAGE`; bounded typed condition tree and explicit auto consent |
+| `PATCH` | `/api/v1/workspaces/:workspaceId/automation/rules/:ruleId` | `AUTOMATIONS_MANAGE`; optimistic enable/disable mutation |
 
 The broader target resource surface remains:
 

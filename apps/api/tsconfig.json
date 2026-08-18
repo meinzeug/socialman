@@ -10,6 +10,7 @@
   "include": ["src/**/*.ts"],
   "references": [
     { "path": "../../packages/auth" },
+    { "path": "../../packages/automation-core" },
     { "path": "../../packages/config" },
     { "path": "../../packages/media" },
     { "path": "../../packages/shared" }

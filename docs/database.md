@@ -11,6 +11,9 @@ Committed migrations are ordered as follows:
 3. `20260817002000_outbox_dead_letter` adds the terminal dispatcher state.
 4. `20260817003000_auth_sessions` adds normalized identities, hashed server-side
    sessions and append-only authentication events.
+5. `20260818000000_ai_moderation_execution` adds durable AI/moderation worker state.
+6. `20260818001000_media_processing` adds upload quarantine/inspection state.
+7. `20260818002000_moderation_rule_evaluations` adds the deduplicated rule ledger.
 
 ## Conventions
 
@@ -107,6 +110,8 @@ is derived when published and failed/cancelled targets coexist.
   validated output, scores and usage.
 - `ai_tool_requests` stores proposals only; it is not an executable callback.
 - `moderation_rules` stores versioned condition trees and action configuration.
+- `moderation_rule_evaluations` uniquely records every `(rule, analysis)` outcome and
+  optional generated action, preventing duplicate execution after worker retries.
 - `moderation_actions` links comment, decision, optional rule/analysis, actor, effective
   capability snapshot, external result and undo relationship.
 
@@ -172,7 +177,7 @@ Workspace deletion is a state machine and deletion ledger, not one large synchro
 cascade. Foreign-key cascades are limited to safe dependent configuration; audit and
 external cleanup require explicit jobs.
 
-At this milestone, Prisma validation and migration/RLS source invariants pass. All four
+At this milestone, Prisma validation and migration/RLS source invariants pass. All seven
 migrations were also applied to a disposable empty PostgreSQL 16 cluster. The demo seed
 was executed twice without duplicates; the API role saw zero tenant rows without
 context, three brands with the correct workspace context and zero with a different

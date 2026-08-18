@@ -128,6 +128,11 @@ export function registerWorkspaceEventRoutes(
   const maxConnectionMs = options.maxConnectionMs ?? 25 * 60_000;
   const maxConnections = options.maxConnections ?? 200;
   let activeConnections = 0;
+  const connections = new Set<AbortController>();
+
+  api.addHook("preClose", () => {
+    for (const connection of connections) connection.abort();
+  });
 
   api.get(base, async (request, reply) => {
     const params = parseOrThrow(workspaceParamsSchema, request.params);
@@ -160,6 +165,7 @@ export function registerWorkspaceEventRoutes(
 
     activeConnections += 1;
     const controller = new AbortController();
+    connections.add(controller);
     const close = (): void => controller.abort();
     request.raw.once("close", close);
     reply.hijack();
@@ -218,6 +224,7 @@ export function registerWorkspaceEventRoutes(
       }
     } finally {
       request.raw.off("close", close);
+      connections.delete(controller);
       activeConnections -= 1;
       if (!reply.raw.destroyed) reply.raw.end();
     }

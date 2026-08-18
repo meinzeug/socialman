@@ -62,6 +62,8 @@ media upload, FFprobe inspection and resumable realtime workspace events are
 implemented. The web UI exposes those real endpoints, updates live and supports
 dark/light/system display modes. Calendar, definition-safe analytics, AI usage,
 notifications, audit/system views and global Ctrl/Cmd-K search use tenant-isolated APIs.
+Versioned moderation automations use a bounded rule tree, a deduplicated evaluation
+ledger, current account capabilities and two separate automod opt-ins.
 Platform-specific transcoding, OAuth and live provider adapters remain release gates. A
 passing mock does **not** imply that a
 real platform integration has been approved or credential-tested. Live integration

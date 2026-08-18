@@ -7,11 +7,18 @@ import type {
   SessionPrincipal,
   WorkspaceMembership,
 } from "@social-man/auth";
+import {
+  parseModerationCondition,
+  type ModerationCondition,
+} from "@social-man/automation-core";
 import { DomainError, type UserId, type WorkspaceId } from "@social-man/shared";
 
 const workspaceParamsSchema = z.object({ workspaceId: z.uuid() }).strict();
 const notificationParamsSchema = workspaceParamsSchema
   .extend({ notificationId: z.uuid() })
+  .strict();
+const automationRuleParamsSchema = workspaceParamsSchema
+  .extend({ ruleId: z.uuid() })
   .strict();
 const limitQuerySchema = z
   .object({ limit: z.coerce.number().int().min(1).max(200).default(50) })
@@ -40,6 +47,24 @@ const searchQuerySchema = z
   .object({
     q: z.string().trim().min(2).max(200),
     limit: z.coerce.number().int().min(1).max(50).default(20),
+  })
+  .strict();
+const createAutomationRuleSchema = z
+  .object({
+    name: z.string().trim().min(1).max(200),
+    brandId: z.uuid().nullable().optional(),
+    socialAccountId: z.uuid().nullable().optional(),
+    priority: z.int().min(1).max(10_000).default(100),
+    conditionTree: z.unknown(),
+    action: z.enum(["IGNORE", "FLAG", "HIDE", "DELETE"]),
+    minimumConfidence: z.number().min(0).max(1).nullable().optional(),
+    automaticAllowed: z.boolean().default(false),
+  })
+  .strict();
+const updateAutomationRuleSchema = z
+  .object({
+    enabled: z.boolean(),
+    expectedUpdatedAt: z.iso.datetime({ offset: true }),
   })
   .strict();
 
@@ -138,6 +163,25 @@ export interface SystemStatusView {
   readonly lastEventAt: string | null;
 }
 
+export interface AutomationRuleView {
+  readonly id: string;
+  readonly name: string;
+  readonly version: number;
+  readonly brandId: string | null;
+  readonly brandName: string | null;
+  readonly socialAccountId: string | null;
+  readonly accountDisplayName: string | null;
+  readonly enabled: boolean;
+  readonly priority: number;
+  readonly conditionTree: ModerationCondition;
+  readonly action: "IGNORE" | "FLAG" | "HIDE" | "DELETE";
+  readonly minimumConfidence: number | null;
+  readonly automaticAllowed: boolean;
+  readonly matchedCount: number;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
 export interface OperationsRepository {
   listCalendar(
     actor: OperationsActor,
@@ -174,6 +218,32 @@ export interface OperationsRepository {
     limit: number,
   ): Promise<readonly SearchResultView[]>;
   getSystemStatus(actor: OperationsActor): Promise<SystemStatusView>;
+  listAutomationRules(
+    actor: OperationsActor,
+  ): Promise<readonly AutomationRuleView[]>;
+  createAutomationRule(
+    actor: OperationsActor,
+    input: {
+      readonly name: string;
+      readonly brandId?: string | null;
+      readonly socialAccountId?: string | null;
+      readonly priority: number;
+      readonly conditionTree: ModerationCondition;
+      readonly action: "IGNORE" | "FLAG" | "HIDE" | "DELETE";
+      readonly minimumConfidence?: number | null;
+      readonly automaticAllowed: boolean;
+      readonly correlationId: string;
+    },
+  ): Promise<AutomationRuleView>;
+  setAutomationRuleEnabled(
+    actor: OperationsActor,
+    input: {
+      readonly ruleId: string;
+      readonly enabled: boolean;
+      readonly expectedUpdatedAt: string;
+      readonly correlationId: string;
+    },
+  ): Promise<AutomationRuleView>;
 }
 
 export interface OperationsRoutesOptions {
@@ -356,5 +426,75 @@ export function registerOperationsRoutes(
     );
     void reply.header("cache-control", "no-store");
     return { data: await options.repository.getSystemStatus(actor) };
+  });
+
+  api.get(`${base}/automation/rules`, async (request, reply) => {
+    const params = parseOrThrow(workspaceParamsSchema, request.params);
+    const actor = await authorize(
+      request,
+      options,
+      params.workspaceId,
+      "WORKSPACE_READ",
+    );
+    void reply.header("cache-control", "no-store");
+    return { data: await options.repository.listAutomationRules(actor) };
+  });
+
+  api.post(`${base}/automation/rules`, async (request, reply) => {
+    requireTrustedOrigin(request, options.allowedOrigin);
+    const params = parseOrThrow(workspaceParamsSchema, request.params);
+    const body = parseOrThrow(createAutomationRuleSchema, request.body);
+    let conditionTree: ModerationCondition;
+    try {
+      conditionTree = parseModerationCondition(body.conditionTree);
+    } catch {
+      throw new DomainError(
+        "VALIDATION_ERROR",
+        "Invalid or excessively complex automation condition",
+      );
+    }
+    const actor = await authorize(
+      request,
+      options,
+      params.workspaceId,
+      "AUTOMATIONS_MANAGE",
+    );
+    const rule = await options.repository.createAutomationRule(actor, {
+      name: body.name,
+      priority: body.priority,
+      conditionTree,
+      action: body.action,
+      automaticAllowed: body.automaticAllowed,
+      ...(body.brandId === undefined ? {} : { brandId: body.brandId }),
+      ...(body.socialAccountId === undefined
+        ? {}
+        : { socialAccountId: body.socialAccountId }),
+      ...(body.minimumConfidence === undefined
+        ? {}
+        : { minimumConfidence: body.minimumConfidence }),
+      correlationId: request.correlationId,
+    });
+    void reply.code(201);
+    return { data: rule };
+  });
+
+  api.patch(`${base}/automation/rules/:ruleId`, async (request) => {
+    requireTrustedOrigin(request, options.allowedOrigin);
+    const params = parseOrThrow(automationRuleParamsSchema, request.params);
+    const body = parseOrThrow(updateAutomationRuleSchema, request.body);
+    const actor = await authorize(
+      request,
+      options,
+      params.workspaceId,
+      "AUTOMATIONS_MANAGE",
+    );
+    return {
+      data: await options.repository.setAutomationRuleEnabled(actor, {
+        ruleId: params.ruleId,
+        enabled: body.enabled,
+        expectedUpdatedAt: body.expectedUpdatedAt,
+        correlationId: request.correlationId,
+      }),
+    };
   });
 }
