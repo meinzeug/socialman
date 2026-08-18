@@ -63,6 +63,14 @@ Implemented endpoints in the current vertical slice:
 | `POST` | `/api/v1/workspaces/:workspaceId/media/:mediaAssetId/complete` | `MEDIA_WRITE`; object metadata validation and quarantine |
 | `GET` | `/api/v1/workspaces/:workspaceId/media` | `WORKSPACE_READ`; bounded asset list |
 | `GET` | `/api/v1/workspaces/:workspaceId/media/:mediaAssetId` | `WORKSPACE_READ`; inspection status/result |
+| `GET` | `/api/v1/workspaces/:workspaceId/calendar` | `CONTENT_READ`; bounded ISO date range and target states |
+| `GET` | `/api/v1/workspaces/:workspaceId/analytics` | `ANALYTICS_READ`; latest raw subjects grouped only by provider metric definition |
+| `GET` | `/api/v1/workspaces/:workspaceId/ai/usage` | `WORKSPACE_READ`; provider/model/task token and priced-cost ledger |
+| `GET` | `/api/v1/workspaces/:workspaceId/notifications` | `WORKSPACE_READ`; bounded status filter |
+| `PATCH` | `/api/v1/workspaces/:workspaceId/notifications/:notificationId/read` | exact-origin mutation plus audit entry |
+| `GET` | `/api/v1/workspaces/:workspaceId/audit` | `WORKSPACE_READ`; newest append-only actions |
+| `GET` | `/api/v1/workspaces/:workspaceId/search` | `WORKSPACE_READ`; parameterized cross-domain search |
+| `GET` | `/api/v1/workspaces/:workspaceId/system` | `WORKSPACE_READ`; queue/media/rate-limit operational projection |
 
 The broader target resource surface remains:
 

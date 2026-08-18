@@ -10,6 +10,7 @@ import { createApi } from "./app.js";
 import { createInfrastructureProbes } from "./infrastructure-probes.js";
 import { PostgresAuthRepository } from "./postgres-auth-repository.js";
 import { PostgresMediaRepository } from "./postgres-media-repository.js";
+import { PostgresOperationsRepository } from "./postgres-operations-repository.js";
 import { PostgresWorkspaceRepository } from "./postgres-workspace-repository.js";
 import { PostgresWorkspaceEventRepository } from "./postgres-workspace-event-repository.js";
 
@@ -63,6 +64,11 @@ const api = await createApi({
     service: authService,
     repository: new PostgresMediaRepository(infrastructure.database),
     storage,
+    cookieName,
+  },
+  operations: {
+    service: authService,
+    repository: new PostgresOperationsRepository(infrastructure.database),
     cookieName,
   },
   readinessProbes: infrastructure.probes,

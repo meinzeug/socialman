@@ -192,3 +192,93 @@ export interface MediaUploadSession {
     readonly expiresAt: string;
   };
 }
+
+export interface CalendarEntry {
+  readonly id: string;
+  readonly contentItemId: string;
+  readonly contentTitle: string | null;
+  readonly brandName: string;
+  readonly status: string;
+  readonly scheduledAt: string;
+  readonly requestedZone: string | null;
+  readonly targets: readonly {
+    readonly id: string;
+    readonly platform: string;
+    readonly accountDisplayName: string;
+    readonly status: string;
+  }[];
+}
+
+export interface AnalyticsMetric {
+  readonly platform: string;
+  readonly providerMetric: string;
+  readonly normalizedName: string | null;
+  readonly unit: string;
+  readonly definition: string;
+  readonly aggregationSafe: boolean;
+  readonly total: string | null;
+  readonly points: readonly {
+    readonly subjectKey: string;
+    readonly value: string;
+    readonly observedAt: string;
+  }[];
+}
+
+export interface AIUsage {
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly costMicros: string;
+  readonly currency: string | null;
+  readonly analysesCompleted: number;
+  readonly groups: readonly {
+    readonly provider: string;
+    readonly model: string;
+    readonly taskType: string;
+    readonly inputTokens: number;
+    readonly outputTokens: number;
+    readonly costMicros: string;
+  }[];
+}
+
+export interface WorkspaceNotification {
+  readonly id: string;
+  readonly severity: "INFO" | "WARNING" | "ERROR" | "CRITICAL";
+  readonly status: "UNREAD" | "READ" | "DISMISSED";
+  readonly type: string;
+  readonly title: string;
+  readonly message: string;
+  readonly actionUrl: string | null;
+  readonly createdAt: string;
+  readonly readAt: string | null;
+}
+
+export interface AuditEntry {
+  readonly id: string;
+  readonly actorType: string;
+  readonly actorName: string | null;
+  readonly action: string;
+  readonly resourceType: string;
+  readonly resourceId: string | null;
+  readonly reason: string | null;
+  readonly correlationId: string;
+  readonly occurredAt: string;
+}
+
+export interface SearchResult {
+  readonly id: string;
+  readonly type: "ACCOUNT" | "COMMENT" | "CONTENT" | "POST" | "USER";
+  readonly title: string;
+  readonly subtitle: string | null;
+  readonly href: string;
+  readonly occurredAt: string | null;
+}
+
+export interface SystemStatus {
+  readonly outbox: Readonly<Record<string, number>>;
+  readonly publishingQueued: number;
+  readonly publishingFailed: number;
+  readonly mediaProcessing: number;
+  readonly mediaFailed: number;
+  readonly expiringRateLimits: number;
+  readonly lastEventAt: string | null;
+}

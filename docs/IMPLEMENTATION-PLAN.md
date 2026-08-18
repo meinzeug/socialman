@@ -34,6 +34,9 @@ of provider approval.
 - Realtime workspace delivery is implemented and PostgreSQL/browser tested with SSE,
   resume cursors, heartbeat, bounded backpressure and polling fallback. Dashboard,
   content, inbox and moderation refresh from event hints.
+- Implemented and PostgreSQL/browser tested: month/week/list content calendar,
+  definition-preserving cross-platform analytics, AI usage/cost ledger, notification
+  center with audited reads, global search and queue/media/rate-limit system view.
 - Next vertical work: platform-specific transcode plans, OAuth/live adapters,
   analytics/calendar/automation surfaces and production operations. Live
   OAuth remains gated by provider credentials and review access.
@@ -380,7 +383,9 @@ official access and cost may reorder it.
 
 ## Current execution point
 
-The first implementation increment covers Tasks **1.1, 1.3, 1.4 and 1.6**, plus the
-schema definition portion of **1.5** and Compose/config baseline of **1.2**. Database
-integration/RLS migrations are deliberately tested only once a local PostgreSQL runtime
-is available; that limitation must remain explicit in the handoff.
+The credential-free vertical slice now includes Tasks **1.1–1.6**, **2.1–2.2**,
+original-media portions of **3.1–3.2**, the core of **3.3**, **4.1–4.3**, and the
+analysis/human-execution core of **5.2–5.4**. Operational calendar, analytics, AI usage,
+notifications, audit, search and system projections are also live. Remaining critical
+path: OAuth vault/lifecycle, live YouTube/Meta adapters, webhook/comment sync,
+platform transcodes, rule automation, privacy lifecycle and production drills.

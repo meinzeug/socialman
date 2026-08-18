@@ -13,6 +13,10 @@ import Fastify, {
 
 import { DomainError } from "@social-man/shared";
 
+import {
+  registerOperationsRoutes,
+  type OperationsRoutesOptions,
+} from "./operations-routes.js";
 import { registerAuthRoutes, type AuthRoutesOptions } from "./auth-routes.js";
 import {
   registerMediaRoutes,
@@ -66,6 +70,7 @@ export interface CreateApiOptions {
   readonly readinessProbes: readonly ReadinessProbe[];
   readonly auth?: Omit<AuthRoutesOptions, "allowedOrigin">;
   readonly media?: Omit<MediaRoutesOptions, "allowedOrigin">;
+  readonly operations?: Omit<OperationsRoutesOptions, "allowedOrigin">;
   readonly workspaceEvents?: Omit<WorkspaceEventRoutesOptions, "allowedOrigin">;
   readonly workspace?: Omit<WorkspaceRoutesOptions, "allowedOrigin">;
   readonly logger?: FastifyServerOptions["logger"];
@@ -175,6 +180,15 @@ export async function createApi(
     }
     registerMediaRoutes(api, {
       ...options.media,
+      allowedOrigin,
+    });
+  }
+  if (options.operations !== undefined) {
+    if (options.auth === undefined) {
+      throw new Error("Operations routes require authentication routes");
+    }
+    registerOperationsRoutes(api, {
+      ...options.operations,
       allowedOrigin,
     });
   }

@@ -1,0 +1,142 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+import {
+  ErrorBanner,
+  LoadingPanel,
+  PageHeader,
+  formatNumber,
+} from "../../../components/ui";
+import { apiRequest, workspacePath } from "../../../lib/api";
+import type { AnalyticsMetric } from "../../../lib/types";
+import { subscribeWorkspaceRefresh } from "../../../lib/workspace-events";
+import { useAuth } from "../../providers";
+
+export default function AnalyticsPage() {
+  const { workspaceId } = useAuth();
+  const [days, setDays] = useState(30);
+  const [metrics, setMetrics] = useState<readonly AnalyticsMetric[] | null>(
+    null,
+  );
+  const [error, setError] = useState<string | null>(null);
+  const range = useMemo(() => {
+    const to = new Date();
+    const from = new Date(to.getTime() - days * 86_400_000);
+    return { from: from.toISOString(), to: to.toISOString() };
+  }, [days]);
+
+  const load = useCallback(async () => {
+    if (workspaceId === null) return;
+    const parameters = new URLSearchParams(range);
+    try {
+      setMetrics(
+        await apiRequest<readonly AnalyticsMetric[]>(
+          workspacePath(workspaceId, `analytics?${parameters.toString()}`),
+        ),
+      );
+      setError(null);
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Analytics konnten nicht geladen werden.",
+      );
+    }
+  }, [range, workspaceId]);
+
+  useEffect(() => {
+    void load();
+    return subscribeWorkspaceRefresh(() => void load());
+  }, [load]);
+
+  return (
+    <>
+      <PageHeader
+        eyebrow="MEASUREMENT"
+        title="Analytics"
+        description="Providerdefinitionen bleiben sichtbar; nur explizit aggregierbare Messwerte werden summiert."
+        action={
+          <select
+            className="range-select"
+            value={days}
+            onChange={(event) => setDays(Number(event.target.value))}
+            aria-label="Zeitraum"
+          >
+            <option value={7}>7 Tage</option>
+            <option value={30}>30 Tage</option>
+            <option value={90}>90 Tage</option>
+          </select>
+        }
+      />
+      {error === null ? null : <ErrorBanner message={error} />}
+      {metrics === null ? (
+        <LoadingPanel />
+      ) : metrics.length === 0 ? (
+        <section className="panel empty-operations">
+          <h2>Noch keine Analytics</h2>
+          <p>Der ausgewählte Zeitraum enthält keine importierten Messwerte.</p>
+        </section>
+      ) : (
+        <>
+          <section className="analytics-grid">
+            {metrics.map((metric) => {
+              const values = metric.points.map((point) => Number(point.value));
+              const max = Math.max(...values, 1);
+              return (
+                <article
+                  className="panel analytics-card"
+                  key={`${metric.platform}-${metric.providerMetric}`}
+                >
+                  <header>
+                    <span className="platform-avatar">
+                      {metric.platform.slice(0, 2).toUpperCase()}
+                    </span>
+                    <div>
+                      <p>{metric.normalizedName ?? metric.providerMetric}</p>
+                      <small>
+                        {metric.platform} · {metric.unit}
+                      </small>
+                    </div>
+                  </header>
+                  <strong className="analytics-total">
+                    {metric.total === null
+                      ? "Nicht summierbar"
+                      : formatNumber(Number(metric.total))}
+                  </strong>
+                  <div
+                    className="spark-bars"
+                    aria-label={`${metric.providerMetric} Werte`}
+                  >
+                    {values.slice(-20).map((value, index) => (
+                      <span
+                        key={metric.points[index]?.subjectKey ?? index}
+                        style={{
+                          height: `${String(Math.max(5, (value / max) * 100))}%`,
+                        }}
+                      />
+                    ))}
+                  </div>
+                  <p>{metric.definition}</p>
+                  <small>
+                    {metric.aggregationSafe
+                      ? "Aggregation laut Definition zulässig"
+                      : "Rohwerte werden nicht zusammengeführt"}
+                  </small>
+                </article>
+              );
+            })}
+          </section>
+          <div className="info-note">
+            <span>i</span>
+            <p>
+              <strong>Keine falsche Normalisierung</strong>Ein YouTube-View und
+              ein Instagram-View werden als getrennte Providerdefinitionen
+              geführt. Rohdaten bleiben erhalten.
+            </p>
+          </div>
+        </>
+      )}
+    </>
+  );
+}
