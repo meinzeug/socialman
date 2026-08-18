@@ -8,6 +8,7 @@ import {
   type OAuthProvider,
 } from "@social-man/oauth-core";
 import { YouTubeOAuthProvider } from "@social-man/platform-youtube";
+import { MetaOAuthProvider } from "@social-man/platform-meta";
 import {
   Argon2idPasswordHasher,
   SessionTokenCodec,
@@ -49,6 +50,25 @@ if (
       clientSecret: config.YOUTUBE_CLIENT_SECRET,
     }),
   );
+}
+if (
+  config.ENABLE_META &&
+  config.META_APP_ID !== undefined &&
+  config.META_APP_SECRET !== undefined &&
+  config.META_LOGIN_CONFIGURATION_ID !== undefined
+) {
+  for (const platform of ["facebook", "instagram"] as const) {
+    oauthProviders.set(
+      platform,
+      new MetaOAuthProvider({
+        platform,
+        appId: config.META_APP_ID,
+        appSecret: config.META_APP_SECRET,
+        loginConfigurationId: config.META_LOGIN_CONFIGURATION_ID,
+        graphVersion: config.META_GRAPH_VERSION,
+      }),
+    );
+  }
 }
 const oauthService = new OAuthService({
   repository: new PostgresOAuthRepository(infrastructure.database),

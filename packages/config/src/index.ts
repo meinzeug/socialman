@@ -42,6 +42,10 @@ export const SERVER_CONFIG_KEYS = [
   "YOUTUBE_UPLOAD_DAILY_LIMIT",
   "YOUTUBE_GENERAL_DAILY_LIMIT",
   "YOUTUBE_ANALYTICS_DAILY_SAFETY_LIMIT",
+  "META_APP_ID",
+  "META_APP_SECRET",
+  "META_LOGIN_CONFIGURATION_ID",
+  "META_GRAPH_VERSION",
 ] as const;
 
 const booleanString = z
@@ -160,6 +164,25 @@ const baseConfigSchema = z
       .int()
       .positive()
       .default(1_000),
+    META_APP_ID: z.preprocess(
+      (value) => (value === "" ? undefined : value),
+      z
+        .string()
+        .regex(/^\d{5,40}$/u)
+        .optional(),
+    ),
+    META_APP_SECRET: optionalString(16),
+    META_LOGIN_CONFIGURATION_ID: z.preprocess(
+      (value) => (value === "" ? undefined : value),
+      z
+        .string()
+        .regex(/^\d{5,40}$/u)
+        .optional(),
+    ),
+    META_GRAPH_VERSION: z
+      .string()
+      .regex(/^v\d{1,2}\.0$/u)
+      .default("v26.0"),
   })
   .strict()
   .superRefine((config, context) => {
@@ -172,6 +195,18 @@ const baseConfigSchema = z
         code: "custom",
         path: ["ENABLE_YOUTUBE"],
         message: "YouTube requires client ID and client secret",
+      });
+    }
+    if (
+      config.ENABLE_META &&
+      (config.META_APP_ID === undefined ||
+        config.META_APP_SECRET === undefined ||
+        config.META_LOGIN_CONFIGURATION_ID === undefined)
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["ENABLE_META"],
+        message: "Meta requires app ID, app secret and login configuration ID",
       });
     }
     if (config.NODE_ENV !== "production") {

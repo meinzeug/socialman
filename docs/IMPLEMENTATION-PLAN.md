@@ -365,6 +365,13 @@ approved-channel validation are still open.
 
 ### TASK 7.1 — Instagram/Facebook OAuth and account discovery
 
+**Status:** Facebook Login for Business is implemented behind `ENABLE_META` for
+separate Facebook Page and Instagram Professional connection intents. Authorization-code
+and long-lived-token exchange, effective permission discovery, up to 100 managed Pages,
+linked professional identities, per-Page token envelopes and Page-task capability gates
+are fixture-tested against pinned Graph API v26.0. App Review/Advanced Access, Business
+Verification, real account evidence and expiry/reauthorization exercises remain open.
+
 - **Goal:** connect eligible professional Instagram accounts and Facebook Pages.
 - **Files:** `packages/platform-meta/**`, OAuth/account UI, review evidence docs.
 - **Dependencies:** G1, Task 2.3, Meta app and business verification.

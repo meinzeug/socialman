@@ -16,6 +16,7 @@
     { "path": "../../packages/oauth-core" },
     { "path": "../../packages/platform-core" },
     { "path": "../../packages/platform-mock" },
+    { "path": "../../packages/platform-meta" },
     { "path": "../../packages/platform-youtube" },
     { "path": "../../packages/queue" },
     { "path": "../../packages/shared" }

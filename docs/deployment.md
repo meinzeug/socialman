@@ -38,6 +38,14 @@ secret and canonical 32-byte-base64 `TOKEN_ENCRYPTION_KEY` are server-only. Prov
 approval and a successful isolated-channel contract run remain release evidence; merely
 setting the variables is not sufficient.
 
+Meta OAuth is also disabled by default. `ENABLE_META=true` additionally requires
+`META_APP_ID`, `META_APP_SECRET` and `META_LOGIN_CONFIGURATION_ID`. Register the exact
+Facebook and Instagram callback URLs shown in `.env.example`. `META_GRAPH_VERSION` is
+deliberately pinned (`v26.0`, released 2026-07-29) and must be upgraded only after a
+changelog/capability review and fixture/live-account regression run. External customers
+still require the relevant Advanced Access/App Review and normally Business
+Verification; configuration alone does not grant API access.
+
 `YOUTUBE_ALLOW_PUBLIC_UPLOADS` must remain `false` until Google's upload audit has passed
 for the deployed API project. The worker then forces `private` even when the requested
 variant says `public` or `unlisted`. Changing the flag requires recorded audit evidence,

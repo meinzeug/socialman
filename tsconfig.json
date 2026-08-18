@@ -11,6 +11,7 @@
     { "path": "./packages/platform-core" },
     { "path": "./packages/platform-mock" },
     { "path": "./packages/platform-youtube" },
+    { "path": "./packages/platform-meta" },
     { "path": "./packages/queue" },
     { "path": "./packages/ai-core" },
     { "path": "./packages/automation-core" },

@@ -15,6 +15,7 @@ import {
 } from "@social-man/oauth-core";
 import type { PlatformAdapter } from "@social-man/platform-core";
 import { MockPlatformAdapter } from "@social-man/platform-mock";
+import { MetaOAuthProvider } from "@social-man/platform-meta";
 import {
   YouTubeOAuthProvider,
   YouTubePlatformAdapter,
@@ -109,6 +110,25 @@ if (
       clientSecret: config.YOUTUBE_CLIENT_SECRET,
     }),
   );
+}
+if (
+  config.ENABLE_META &&
+  config.META_APP_ID !== undefined &&
+  config.META_APP_SECRET !== undefined &&
+  config.META_LOGIN_CONFIGURATION_ID !== undefined
+) {
+  for (const platform of ["facebook", "instagram"] as const) {
+    oauthProviders.set(
+      platform,
+      new MetaOAuthProvider({
+        platform,
+        appId: config.META_APP_ID,
+        appSecret: config.META_APP_SECRET,
+        loginConfigurationId: config.META_LOGIN_CONFIGURATION_ID,
+        graphVersion: config.META_GRAPH_VERSION,
+      }),
+    );
+  }
 }
 const oauthKeys = new LocalKeyEncryptionKeyProvider(
   config.TOKEN_ENCRYPTION_KEY,

@@ -18,6 +18,7 @@
     "@social-man/oauth-core": "0.1.0",
     "@social-man/platform-core": "0.1.0",
     "@social-man/platform-mock": "0.1.0",
+    "@social-man/platform-meta": "0.1.0",
     "@social-man/platform-youtube": "0.1.0",
     "@social-man/queue": "0.1.0",
     "@social-man/shared": "0.1.0",

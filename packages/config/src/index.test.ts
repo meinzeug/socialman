@@ -68,6 +68,28 @@ describe("parseServerConfig", () => {
     ).toBeUndefined();
   });
 
+  it("requires a complete, version-pinned Meta Login configuration", () => {
+    expect(() =>
+      parseServerConfig({ ...validEnvironment, ENABLE_META: "true" }),
+    ).toThrow("ENABLE_META");
+    const config = parseServerConfig({
+      ...validEnvironment,
+      ENABLE_META: "true",
+      META_APP_ID: "123456789012345",
+      META_APP_SECRET: "meta-secret-at-least-sixteen",
+      META_LOGIN_CONFIGURATION_ID: "987654321098765",
+      META_GRAPH_VERSION: "v26.0",
+    });
+    expect(config.ENABLE_META).toBe(true);
+    expect(config.META_GRAPH_VERSION).toBe("v26.0");
+    expect(() =>
+      parseServerConfig({
+        ...validEnvironment,
+        META_GRAPH_VERSION: "latest",
+      }),
+    ).toThrow("META_GRAPH_VERSION");
+  });
+
   it("allows encrypted Redis URLs and rejects unrelated protocols", () => {
     expect(
       parseServerConfig({

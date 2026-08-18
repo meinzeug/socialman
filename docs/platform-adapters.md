@@ -92,6 +92,15 @@ inspected content-variant asset (JPEG/PNG, at most 2 MB), never a path embedded 
 provider JSON. Social MAN checkpoints the published video identity before thumbnail
 transfer, making finalization retry-safe without duplicating the video.
 
+The Meta connection boundary exposes Facebook Pages and Instagram Professional as two
+explicit provider choices, even though both currently use Facebook Login for Business.
+Each flow exchanges its code and long-lived user token server-side, reads the actually
+granted permissions, discovers every eligible Page in one bounded batch, then stores a
+separately encrypted Page access token per resulting account. Instagram discovery emits
+only a linked `instagram_business_account`; personal/unlinked accounts are never
+silently treated as supported. Facebook capabilities additionally require the Page task
+returned by `/me/accounts`, not only a nominal OAuth permission.
+
 ## Error contract
 
 Adapters throw a typed `PlatformError` containing category, retryability, optional
