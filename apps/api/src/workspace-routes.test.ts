@@ -10,6 +10,17 @@ const userId = ids.user("8c68022a-076f-4b8e-89a7-12fa96fb3b9a");
 const workspaceId = ids.workspace("80e33247-6d86-443f-b8c5-06358af9700f");
 const contentId = "7ef82126-0ca6-4dee-aa9c-189c2661bc91";
 const brandId = "304f8692-f1cd-422d-8237-edfb566340cd";
+const brand = {
+  id: brandId,
+  name: "Demo Brand",
+  description: "A distinct brand voice",
+  language: "de",
+  tone: "freundlich",
+  doSay: ["klar"],
+  dontSay: ["beleidigend"],
+  systemPrompt: "Antworte knapp.",
+  responseExamples: ["Danke für deine Frage."],
+} as const;
 const accountId = "d10bd4f1-8a3f-4ac4-a90d-f63b0fc7bbf7";
 const thumbnailMediaId = "46a5ed07-b3b9-46ea-98f9-beb464854caa";
 const publishingJobId = "4f1261e8-b84f-4aad-a5b8-167542bc4fa5";
@@ -87,6 +98,9 @@ function createFakes() {
       recentJobs: [],
     }),
     listBrands: vi.fn().mockResolvedValue([]),
+    createBrand: vi.fn().mockResolvedValue(brand),
+    updateBrand: vi.fn().mockResolvedValue(brand),
+    removeBrand: vi.fn().mockResolvedValue(undefined),
     listAccounts: vi.fn().mockResolvedValue([]),
     listContent: vi.fn().mockResolvedValue([content]),
     createContent: vi.fn().mockResolvedValue(content),
@@ -195,6 +209,43 @@ describe("workspace routes", () => {
     expect(fakes.repository.createContent).not.toHaveBeenCalled();
   });
 
+  it("creates a bounded brand voice with AI_MANAGE permission", async () => {
+    const fakes = createFakes();
+    const api = await testApi(fakes);
+    const response = await api.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/brands`,
+      headers: {
+        cookie: `__Host-socialman_session=${"t".repeat(43)}`,
+        origin: "https://app.example.test",
+      },
+      payload: {
+        name: brand.name,
+        description: brand.description,
+        language: brand.language,
+        tone: brand.tone,
+        doSay: brand.doSay,
+        dontSay: brand.dontSay,
+        systemPrompt: brand.systemPrompt,
+        responseExamples: brand.responseExamples,
+      },
+    });
+
+    expect(response.statusCode).toBe(201);
+    expect(fakes.auth.authorizeWorkspace).toHaveBeenCalledWith(
+      principal,
+      workspaceId,
+      "AI_MANAGE",
+    );
+    expect(fakes.repository.createBrand).toHaveBeenCalledWith(
+      { userId, workspaceId },
+      expect.objectContaining({
+        name: "Demo Brand",
+        doSay: ["klar"],
+      }),
+    );
+  });
+
   it("creates validated account-specific content variants", async () => {
     const fakes = createFakes();
     const api = await testApi(fakes);
@@ -264,6 +315,69 @@ describe("workspace routes", () => {
       "CONTENT_PUBLISH",
     );
     expect(response.json()).toMatchObject({ data: { id: publishingJobId } });
+  });
+
+  it("updates master and versioned variants in one request", async () => {
+    const fakes = createFakes();
+    const api = await testApi(fakes);
+    const response = await api.inject({
+      method: "PATCH",
+      url: `/api/v1/workspaces/${workspaceId}/content/${contentId}`,
+      headers: {
+        cookie: `__Host-socialman_session=${"t".repeat(43)}`,
+        origin: "https://app.example.test",
+      },
+      payload: {
+        expectedVersion: 1,
+        title: "Master neu",
+        text: "Mastertext neu",
+        variants: [
+          {
+            id: content.variants[0].id,
+            expectedVersion: 1,
+            title: "Variante neu",
+            text: "Kurze Caption",
+            platformFields: { visibility: "PUBLIC" },
+          },
+        ],
+      },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(fakes.repository.updateContent).toHaveBeenCalledWith(
+      { userId, workspaceId },
+      expect.objectContaining({
+        contentId,
+        expectedVersion: 1,
+        variants: [
+          expect.objectContaining({
+            id: content.variants[0].id,
+            expectedVersion: 1,
+            platformFields: { visibility: "PUBLIC" },
+          }),
+        ],
+      }),
+    );
+  });
+
+  it("rejects a scheduled timestamp without a valid IANA timezone", async () => {
+    const fakes = createFakes();
+    const api = await testApi(fakes);
+    const response = await api.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/content/${contentId}/publish`,
+      headers: {
+        cookie: `__Host-socialman_session=${"t".repeat(43)}`,
+        origin: "https://app.example.test",
+      },
+      payload: {
+        scheduledAt: "2026-08-20T18:00:00.000Z",
+        requestedZone: "Not/A_Zone",
+      },
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(fakes.repository.requestPublish).not.toHaveBeenCalled();
   });
 
   it("does not access business data when workspace authorization fails", async () => {

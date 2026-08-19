@@ -166,10 +166,13 @@ export class PostgresPrivacyProcessingRepository implements PrivacyRepository {
         await client.query(
           `
             UPDATE "ai_analyses"
-            SET "output" = NULL, "providerRequestId" = NULL, "updatedAt" = NOW()
+            SET "inputSnapshot" = '{}'::jsonb, "brandPolicy" = '{}'::jsonb,
+              "output" = NULL, "providerRequestId" = NULL, "updatedAt" = NOW()
             WHERE "workspaceId" = $1::uuid
               AND "createdAt" < NOW() - ($2::integer * INTERVAL '1 day')
-              AND ("output" IS NOT NULL OR "providerRequestId" IS NOT NULL)
+              AND "status" IN ('COMPLETED', 'INVALID_OUTPUT', 'FAILED')
+              AND ("inputSnapshot" <> '{}'::jsonb OR "brandPolicy" <> '{}'::jsonb
+                OR "output" IS NOT NULL OR "providerRequestId" IS NOT NULL)
           `,
           [policy.workspaceId, policy.aiPayloadDays],
         );

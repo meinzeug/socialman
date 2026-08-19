@@ -880,6 +880,8 @@ model AIAnalysis {
   provider            String                     @db.VarChar(100)
   model               String                     @db.VarChar(200)
   inputHash           String                     @db.Char(64)
+  inputSnapshot       Json                       @default("{}")
+  brandPolicy         Json                       @default("{}")
   output              Json?
   classifications     String[]                   @default([])
   sentiment           String?                    @db.VarChar(40)

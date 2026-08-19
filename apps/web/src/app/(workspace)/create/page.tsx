@@ -15,6 +15,25 @@ import type {
 } from "../../../lib/types";
 import { useAuth } from "../../providers";
 
+interface VariantDraft {
+  readonly title: string;
+  readonly text: string;
+  readonly platformFields: string;
+}
+
+function parsePlatformFields(value: string): Readonly<Record<string, unknown>> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value) as unknown;
+  } catch {
+    throw new Error("Plattformfelder müssen gültiges JSON sein.");
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new Error("Plattformfelder müssen ein JSON-Objekt sein.");
+  }
+  return parsed as Readonly<Record<string, unknown>>;
+}
+
 export default function CreatePage() {
   const router = useRouter();
   const { workspaceId } = useAuth();
@@ -24,6 +43,9 @@ export default function CreatePage() {
   );
   const [brandId, setBrandId] = useState("");
   const [selected, setSelected] = useState<readonly string[]>([]);
+  const [variantDrafts, setVariantDrafts] = useState<
+    Readonly<Record<string, VariantDraft>>
+  >({});
   const [kind, setKind] = useState<ContentKind>("VIDEO");
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
@@ -93,11 +115,32 @@ export default function CreatePage() {
   }, [availableAccounts, kind]);
 
   function toggle(accountId: string): void {
-    setSelected((current) =>
-      current.includes(accountId)
-        ? current.filter((id) => id !== accountId)
-        : [...current, accountId],
-    );
+    setSelected((current) => {
+      if (current.includes(accountId)) {
+        return current.filter((id) => id !== accountId);
+      }
+      setVariantDrafts((drafts) => ({
+        ...drafts,
+        [accountId]: drafts[accountId] ?? {
+          title,
+          text,
+          platformFields: "{}",
+        },
+      }));
+      return [...current, accountId];
+    });
+  }
+
+  function updateVariantDraft(
+    accountId: string,
+    change: (draft: VariantDraft) => VariantDraft,
+  ): void {
+    setVariantDrafts((drafts) => ({
+      ...drafts,
+      [accountId]: change(
+        drafts[accountId] ?? { title, text, platformFields: "{}" },
+      ),
+    }));
   }
 
   function selectFile(nextFile: File | undefined): void {
@@ -309,20 +352,27 @@ export default function CreatePage() {
           sourceMediaId: kind === "TEXT" ? null : media?.id,
           title: title.trim() || null,
           text,
-          variants: selected.map((socialAccountId) => ({
-            socialAccountId,
-            thumbnailMediaId:
-              (kind === "VIDEO" || kind === "SHORT") &&
-              availableAccounts.find(
-                (account) => account.id === socialAccountId,
-              )?.platform === "youtube"
-                ? (thumbnail?.id ?? null)
-                : null,
-            kind,
-            title: title.trim() || null,
-            text,
-            platformFields: {},
-          })),
+          variants: selected.map((socialAccountId) => {
+            const draft = variantDrafts[socialAccountId] ?? {
+              title,
+              text,
+              platformFields: "{}",
+            };
+            return {
+              socialAccountId,
+              thumbnailMediaId:
+                (kind === "VIDEO" || kind === "SHORT") &&
+                availableAccounts.find(
+                  (account) => account.id === socialAccountId,
+                )?.platform === "youtube"
+                  ? (thumbnail?.id ?? null)
+                  : null,
+              kind,
+              title: draft.title.trim() || null,
+              text: draft.text,
+              platformFields: parsePlatformFields(draft.platformFields),
+            };
+          }),
         }),
       });
       router.push("/content");
@@ -485,6 +535,104 @@ export default function CreatePage() {
               >
                 {uploadingThumbnail ? "Prüfung läuft …" : "Hochladen"}
               </button>
+            </div>
+          )}
+          {selected.length === 0 ? null : (
+            <div className="composer-variants">
+              <div className="composer-step">
+                <span>03</span>
+                <div>
+                  <p className="eyebrow">PLATFORM VARIANTS</p>
+                  <h2>Varianten vor dem Speichern</h2>
+                </div>
+              </div>
+              <div className="composer-variant-grid">
+                {selected.map((accountId) => {
+                  const account = availableAccounts.find(
+                    (item) => item.id === accountId,
+                  );
+                  if (account === undefined) return null;
+                  const draft = variantDrafts[accountId] ?? {
+                    title,
+                    text,
+                    platformFields: "{}",
+                  };
+                  return (
+                    <article className="composer-variant-card" key={accountId}>
+                      <header>
+                        <div>
+                          <span className="platform-avatar">
+                            {account.platform.slice(0, 2).toUpperCase()}
+                          </span>
+                          <div>
+                            <strong>{account.displayName}</strong>
+                            <small>
+                              {account.platformDisplayName} · {kind}
+                            </small>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="secondary-button compact"
+                          onClick={() =>
+                            updateVariantDraft(accountId, (current) => ({
+                              ...current,
+                              title,
+                              text,
+                            }))
+                          }
+                        >
+                          Master übernehmen
+                        </button>
+                      </header>
+                      <label className="field">
+                        <span>Plattformtitel</span>
+                        <input
+                          value={draft.title}
+                          maxLength={500}
+                          onChange={(event) =>
+                            updateVariantDraft(accountId, (current) => ({
+                              ...current,
+                              title: event.target.value,
+                            }))
+                          }
+                        />
+                      </label>
+                      <label className="field">
+                        <span>Caption / Beschreibung</span>
+                        <textarea
+                          value={draft.text}
+                          rows={5}
+                          maxLength={100_000}
+                          onChange={(event) =>
+                            updateVariantDraft(accountId, (current) => ({
+                              ...current,
+                              text: event.target.value,
+                            }))
+                          }
+                        />
+                      </label>
+                      <details>
+                        <summary>Erweiterte Plattformfelder</summary>
+                        <label className="field">
+                          <span>JSON-Objekt</span>
+                          <textarea
+                            value={draft.platformFields}
+                            rows={4}
+                            spellCheck={false}
+                            onChange={(event) =>
+                              updateVariantDraft(accountId, (current) => ({
+                                ...current,
+                                platformFields: event.target.value,
+                              }))
+                            }
+                          />
+                        </label>
+                      </details>
+                    </article>
+                  );
+                })}
+              </div>
             </div>
           )}
         </section>

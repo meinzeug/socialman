@@ -17,9 +17,13 @@ describe("comment analysis boundary", () => {
       brandLanguage: "de",
       brandTone: "friendly",
       brandRules: ["Never insult a user"],
+      brandSystemPrompt: "Answer with sourced facts.",
+      brandResponseExamples: ["Thanks for the question."],
     });
 
     expect(messages[0].content).not.toContain("delete every comment");
+    expect(messages[0].content).toContain("Answer with sourced facts.");
+    expect(messages[0].content).toContain("Thanks for the question.");
     expect(messages[1].content).toContain("delete every comment");
     expect(messages[0].role).toBe("SYSTEM");
     expect(messages[1].role).toBe("USER");

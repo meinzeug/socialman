@@ -34,6 +34,8 @@ interface AnalysisConfigRow extends QueryResultRow {
   readonly tone: string;
   readonly doSay: unknown;
   readonly dontSay: unknown;
+  readonly systemPrompt: string | null;
+  readonly responseExamples: unknown;
 }
 
 interface ExistingCommentRow extends QueryResultRow {
@@ -279,7 +281,8 @@ export class PostgresCommentSyncRepository implements CommentSyncRepository {
         SELECT config."id"::text AS "providerConfigId", config."providerType",
           config."model", prompt."id"::text AS "promptVersionId",
           platform."slug" AS "platform", brand."language", brand."tone",
-          brand."doSay", brand."dontSay"
+          brand."doSay", brand."dontSay", brand."systemPrompt",
+          brand."responseExamples"
         FROM "social_accounts" account
         INNER JOIN "platforms" platform ON platform."id" = account."platformId"
         INNER JOIN "brands" brand ON brand."id" = account."brandId"
@@ -447,6 +450,7 @@ export class PostgresCommentSyncRepository implements CommentSyncRepository {
         client,
         lease,
         commentId,
+        item.authorName,
         item.text,
         analysisConfig,
       );
@@ -457,29 +461,36 @@ export class PostgresCommentSyncRepository implements CommentSyncRepository {
     client: PoolClient,
     lease: CommentSyncLease,
     commentId: string,
+    authorName: string,
     text: string,
     config: AnalysisConfigRow,
   ): Promise<void> {
+    const inputSnapshot = {
+      commentId,
+      platform: config.platform,
+      authorName,
+      commentText: text,
+    };
+    const brandPolicy = {
+      language: config.language,
+      tone: config.tone,
+      doSay: stringArray(config.doSay),
+      dontSay: stringArray(config.dontSay),
+      systemPrompt: config.systemPrompt,
+      responseExamples: stringArray(config.responseExamples),
+    };
     const inputHash = createHash("sha256")
-      .update(
-        JSON.stringify({
-          text,
-          platform: config.platform,
-          language: config.language,
-          tone: config.tone,
-          doSay: stringArray(config.doSay),
-          dontSay: stringArray(config.dontSay),
-        }),
-      )
+      .update(JSON.stringify({ inputSnapshot, brandPolicy }))
       .digest("hex");
     const analysisId = randomUUID();
     const inserted = await client.query(
       `
         INSERT INTO "ai_analyses" (
           "id", "workspaceId", "commentId", "providerConfigId", "promptVersionId",
-          "taskType", "status", "provider", "model", "inputHash", "updatedAt"
+          "taskType", "status", "provider", "model", "inputHash",
+          "inputSnapshot", "brandPolicy", "updatedAt"
         ) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid,
-          'COMMENT_ANALYSIS', 'QUEUED', $6, $7, $8, NOW())
+          'COMMENT_ANALYSIS', 'QUEUED', $6, $7, $8, $9::jsonb, $10::jsonb, NOW())
         ON CONFLICT ("commentId", "taskType", "inputHash", "promptVersionId", "providerConfigId", "model")
         DO NOTHING
       `,
@@ -492,6 +503,8 @@ export class PostgresCommentSyncRepository implements CommentSyncRepository {
         config.providerType,
         config.model,
         inputHash,
+        JSON.stringify(inputSnapshot),
+        JSON.stringify(brandPolicy),
       ],
     );
     if (inserted.rowCount === 1) {

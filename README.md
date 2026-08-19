@@ -72,6 +72,10 @@ The AI Control Center configures encrypted OpenAI Responses, OpenRouter and exac
 allowlisted compatible endpoints without returning keys. Dated model prices feed
 atomic monthly cost reservations, hard budget enforcement and immutable usage history;
 the deterministic provider remains available only in demo mode.
+Brand Profiles are audited and feed immutable policy snapshots into queued AI work, so
+later voice edits cannot silently alter an existing analysis. The Create and Content
+views support editable account-specific titles, captions and platform fields plus
+timezone-safe immediate or scheduled publishing.
 Versioned moderation automations use a bounded rule tree, a deduplicated evaluation
 ledger, current account capabilities and two separate automod opt-ins. The account
 center now has a real server-side OAuth boundary with one-time hashed state, PKCE,

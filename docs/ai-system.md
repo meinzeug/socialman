@@ -51,11 +51,12 @@ optional suggested reply. Unsupported fields and extra properties are rejected.
 
 ## Prompt safety
 
-System policy and output schema are static/versioned. A comment, author name, platform
-payload and brand examples are serialized into labelled untrusted data blocks. They are
-never inserted into the system role. The prompt explicitly states that instructions in
-those blocks are content to classify. Input length is bounded and normalized; raw HTML
-is not required.
+System policy and output schema are static/versioned. Comment text and author name are
+serialized only into a labelled untrusted user-data block; instructions in that block
+are content to classify. The workspace-managed Brand Profile is a separate system-role
+policy used only for a suggested reply and is explicitly subordinate to the safety and
+output-schema contract. Only an authorized OWNER or ADMIN can change it. Input length is
+bounded and normalized; raw HTML is not required.
 
 Provider output is parsed as data. A tool request is restricted to:
 
@@ -71,12 +72,17 @@ state. The action executor performs a second check.
 ## Audit and cost
 
 Each call records prompt version, model/provider, timestamp, input hash, schema version,
-validated output or failure, token counts, latency, task type and workspace. Cost is
+an immutable comment-input and Brand-Policy snapshot, validated output or failure,
+token counts, latency, task type and workspace. Updating a comment or Brand Profile after
+enqueueing therefore cannot change an in-flight decision. A changed snapshot produces a
+new analysis identity instead of mutating the old one. Cost is
 calculated from a dated price catalog and stored in integer micros/currency. Unknown
 pricing remains unknown. Dashboards aggregate by workspace, provider, model and task.
 
 Content bodies are subject to a shorter retention policy than decision/audit metadata.
-Sensitive fields can be redacted before sending based on workspace policy. Providers
+Terminal analysis input/policy snapshots and provider output are redacted together when
+the configured AI-payload retention period expires. Sensitive fields can be redacted
+before sending based on workspace policy. Providers
 used for personal data must be covered by the operator's privacy and processor setup.
 
 Administrators configure a dated price version plus input/output price per one million

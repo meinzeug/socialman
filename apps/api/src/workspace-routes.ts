@@ -11,6 +11,10 @@ import { DomainError, type UserId, type WorkspaceId } from "@social-man/shared";
 
 const workspaceParamsSchema = z.object({ workspaceId: z.uuid() }).strict();
 
+const brandParamsSchema = workspaceParamsSchema
+  .extend({ brandId: z.uuid() })
+  .strict();
+
 const contentParamsSchema = workspaceParamsSchema
   .extend({ contentId: z.uuid() })
   .strict();
@@ -24,6 +28,19 @@ const commentParamsSchema = workspaceParamsSchema
   .strict();
 
 const contentKindSchema = z.enum(["TEXT", "IMAGE", "VIDEO", "SHORT", "STORY"]);
+
+const brandProfileBodySchema = z
+  .object({
+    name: z.string().trim().min(1).max(160),
+    description: z.string().trim().max(5_000).nullable(),
+    language: z.string().trim().min(2).max(35),
+    tone: z.string().trim().min(1).max(80),
+    doSay: z.array(z.string().trim().min(1).max(500)).max(50),
+    dontSay: z.array(z.string().trim().min(1).max(500)).max(50),
+    systemPrompt: z.string().trim().max(10_000).nullable(),
+    responseExamples: z.array(z.string().trim().min(1).max(2_000)).max(50),
+  })
+  .strict();
 
 const createContentBodySchema = z
   .object({
@@ -56,15 +73,54 @@ const updateContentBodySchema = z
     expectedVersion: z.int().positive(),
     title: z.string().trim().min(1).max(500).nullable().optional(),
     text: z.string().max(100_000),
+    variants: z
+      .array(
+        z
+          .object({
+            id: z.uuid(),
+            expectedVersion: z.int().positive(),
+            title: z.string().trim().min(1).max(500).nullable(),
+            text: z.string().max(100_000),
+            platformFields: z.record(z.string().max(100), z.unknown()),
+          })
+          .strict(),
+      )
+      .max(50)
+      .default([]),
   })
   .strict();
+
+function validTimezone(value: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: value }).format();
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const requestPublishBodySchema = z
   .object({
     scheduledAt: z.iso.datetime({ offset: true }).optional(),
-    requestedZone: z.string().min(1).max(100).optional(),
+    requestedZone: z
+      .string()
+      .min(1)
+      .max(100)
+      .refine(validTimezone, "Invalid IANA timezone")
+      .optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((body, context) => {
+    if (
+      (body.scheduledAt === undefined) !==
+      (body.requestedZone === undefined)
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "Scheduled publishing requires timestamp and IANA timezone",
+      });
+    }
+  });
 
 const listQuerySchema = z
   .object({
@@ -119,6 +175,22 @@ export interface BrandSummary {
   readonly description: string | null;
   readonly language: string;
   readonly tone: string;
+  readonly doSay: readonly string[];
+  readonly dontSay: readonly string[];
+  readonly systemPrompt: string | null;
+  readonly responseExamples: readonly string[];
+}
+
+export interface BrandProfileInput {
+  readonly name: string;
+  readonly description: string | null;
+  readonly language: string;
+  readonly tone: string;
+  readonly doSay: readonly string[];
+  readonly dontSay: readonly string[];
+  readonly systemPrompt: string | null;
+  readonly responseExamples: readonly string[];
+  readonly correlationId: string;
 }
 
 export interface CapabilitySummary {
@@ -309,6 +381,13 @@ export interface UpdateContentInput {
   readonly title?: string | null;
   readonly text: string;
   readonly correlationId: string;
+  readonly variants: readonly {
+    readonly id: string;
+    readonly expectedVersion: number;
+    readonly title: string | null;
+    readonly text: string;
+    readonly platformFields: Readonly<Record<string, unknown>>;
+  }[];
 }
 
 export interface RequestPublishInput {
@@ -321,6 +400,20 @@ export interface RequestPublishInput {
 export interface WorkspaceRepository {
   getDashboard(actor: WorkspaceActor): Promise<DashboardView>;
   listBrands(actor: WorkspaceActor): Promise<readonly BrandSummary[]>;
+  createBrand(
+    actor: WorkspaceActor,
+    input: BrandProfileInput,
+  ): Promise<BrandSummary>;
+  updateBrand(
+    actor: WorkspaceActor,
+    brandId: string,
+    input: BrandProfileInput,
+  ): Promise<BrandSummary>;
+  removeBrand(
+    actor: WorkspaceActor,
+    brandId: string,
+    correlationId: string,
+  ): Promise<void>;
   listAccounts(actor: WorkspaceActor): Promise<readonly AccountSummary[]>;
   listContent(
     actor: WorkspaceActor,
@@ -451,6 +544,61 @@ export function registerWorkspaceRoutes(
     return { data: await options.repository.listBrands(actor) };
   });
 
+  api.post(`${base}/brands`, async (request, reply) => {
+    requireTrustedOrigin(request, options.allowedOrigin);
+    const params = parseOrThrow(workspaceParamsSchema, request.params);
+    const body = parseOrThrow(brandProfileBodySchema, request.body);
+    const { actor } = await authorize(
+      request,
+      options,
+      params.workspaceId,
+      "AI_MANAGE",
+    );
+    void reply.code(201).header("cache-control", "no-store");
+    return {
+      data: await options.repository.createBrand(actor, {
+        ...body,
+        correlationId: request.correlationId,
+      }),
+    };
+  });
+
+  api.put(`${base}/brands/:brandId`, async (request, reply) => {
+    requireTrustedOrigin(request, options.allowedOrigin);
+    const params = parseOrThrow(brandParamsSchema, request.params);
+    const body = parseOrThrow(brandProfileBodySchema, request.body);
+    const { actor } = await authorize(
+      request,
+      options,
+      params.workspaceId,
+      "AI_MANAGE",
+    );
+    void reply.header("cache-control", "no-store");
+    return {
+      data: await options.repository.updateBrand(actor, params.brandId, {
+        ...body,
+        correlationId: request.correlationId,
+      }),
+    };
+  });
+
+  api.delete(`${base}/brands/:brandId`, async (request, reply) => {
+    requireTrustedOrigin(request, options.allowedOrigin);
+    const params = parseOrThrow(brandParamsSchema, request.params);
+    const { actor } = await authorize(
+      request,
+      options,
+      params.workspaceId,
+      "AI_MANAGE",
+    );
+    await options.repository.removeBrand(
+      actor,
+      params.brandId,
+      request.correlationId,
+    );
+    return reply.code(204).send();
+  });
+
   api.get(`${base}/accounts`, async (request, reply) => {
     const params = parseOrThrow(workspaceParamsSchema, request.params);
     const { actor } = await authorize(
@@ -524,6 +672,7 @@ export function registerWorkspaceRoutes(
         contentId: params.contentId,
         expectedVersion: body.expectedVersion,
         text: body.text,
+        variants: body.variants,
         ...(body.title === undefined ? {} : { title: body.title }),
         correlationId: request.correlationId,
       }),

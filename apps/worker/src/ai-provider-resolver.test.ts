@@ -54,6 +54,8 @@ async function lease(
     brandLanguage: "de",
     brandTone: "neutral",
     brandRules: [],
+    brandSystemPrompt: null,
+    brandResponseExamples: [],
   };
 }
 

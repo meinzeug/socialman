@@ -7,6 +7,7 @@ import { DomainError } from "@social-man/shared";
 import type {
   AccountSummary,
   AIAnalysisRequestView,
+  BrandProfileInput,
   BrandSummary,
   CapabilitySummary,
   CommentAnalysisView,
@@ -32,6 +33,10 @@ interface BrandRow extends QueryResultRow {
   readonly description: string | null;
   readonly language: string;
   readonly tone: string;
+  readonly doSay: unknown;
+  readonly dontSay: unknown;
+  readonly systemPrompt: string | null;
+  readonly responseExamples: unknown;
 }
 
 interface AccountRow extends QueryResultRow {
@@ -229,6 +234,37 @@ function record(value: unknown): Readonly<Record<string, unknown>> {
   return value as Readonly<Record<string, unknown>>;
 }
 
+function stringList(value: unknown, field: string): readonly string[] {
+  if (!Array.isArray(value)) {
+    throw new Error(`Database returned invalid ${field}`);
+  }
+  const result: string[] = [];
+  for (const item of value as unknown[]) {
+    if (typeof item !== "string") {
+      throw new Error(`Database returned invalid ${field}`);
+    }
+    result.push(item);
+  }
+  return result;
+}
+
+function mapBrand(row: BrandRow): BrandSummary {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    language: row.language,
+    tone: row.tone,
+    doSay: stringList(row.doSay, "brand doSay"),
+    dontSay: stringList(row.dontSay, "brand dontSay"),
+    systemPrompt: row.systemPrompt,
+    responseExamples: stringList(
+      row.responseExamples,
+      "brand responseExamples",
+    ),
+  };
+}
+
 function iso(value: Date | null): string | null {
   return value === null ? null : value.toISOString();
 }
@@ -318,11 +354,160 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
   ): Promise<readonly BrandSummary[]> {
     return this.withContext(actor, "read", async (client) => {
       const result = await client.query<BrandRow>(`
-        SELECT "id"::text AS "id", "name", "description", "language", "tone"
+        SELECT "id"::text AS "id", "name", "description", "language", "tone",
+          "doSay", "dontSay", "systemPrompt", "responseExamples"
         FROM "brands"
         ORDER BY "name" ASC, "id" ASC
       `);
-      return result.rows;
+      return result.rows.map(mapBrand);
+    });
+  }
+
+  public async createBrand(
+    actor: WorkspaceActor,
+    input: BrandProfileInput,
+  ): Promise<BrandSummary> {
+    return this.withContext(actor, "write", async (client) => {
+      const brandId = randomUUID();
+      const result = await client.query<BrandRow>(
+        `
+          INSERT INTO "brands" (
+            "id", "workspaceId", "name", "description", "language", "tone",
+            "doSay", "dontSay", "systemPrompt", "responseExamples", "updatedAt"
+          ) VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7::jsonb, $8::jsonb,
+            $9, $10::jsonb, NOW())
+          ON CONFLICT ("workspaceId", "name") DO NOTHING
+          RETURNING "id"::text AS "id", "name", "description", "language", "tone",
+            "doSay", "dontSay", "systemPrompt", "responseExamples"
+        `,
+        [
+          brandId,
+          actor.workspaceId,
+          input.name,
+          input.description,
+          input.language,
+          input.tone,
+          JSON.stringify(input.doSay),
+          JSON.stringify(input.dontSay),
+          input.systemPrompt,
+          JSON.stringify(input.responseExamples),
+        ],
+      );
+      const row = result.rows[0];
+      if (row === undefined) {
+        throw new DomainError(
+          "VALIDATION_ERROR",
+          "A brand with this name already exists",
+        );
+      }
+      await this.insertAudit(client, actor, {
+        action: "brand.created",
+        resourceType: "brand",
+        resourceId: brandId,
+        correlationId: input.correlationId,
+        metadata: {
+          name: input.name,
+          language: input.language,
+          tone: input.tone,
+        },
+      });
+      return mapBrand(row);
+    });
+  }
+
+  public async updateBrand(
+    actor: WorkspaceActor,
+    brandId: string,
+    input: BrandProfileInput,
+  ): Promise<BrandSummary> {
+    return this.withContext(actor, "write", async (client) => {
+      const duplicate = await client.query(
+        `SELECT 1 FROM "brands" WHERE "name" = $1 AND "id" <> $2::uuid`,
+        [input.name, brandId],
+      );
+      if (duplicate.rowCount !== 0) {
+        throw new DomainError(
+          "VALIDATION_ERROR",
+          "A brand with this name already exists",
+        );
+      }
+      const result = await client.query<BrandRow>(
+        `
+          UPDATE "brands" SET "name" = $3, "description" = $4,
+            "language" = $5, "tone" = $6, "doSay" = $7::jsonb,
+            "dontSay" = $8::jsonb, "systemPrompt" = $9,
+            "responseExamples" = $10::jsonb, "updatedAt" = NOW()
+          WHERE "id" = $1::uuid AND "workspaceId" = $2::uuid
+          RETURNING "id"::text AS "id", "name", "description", "language", "tone",
+            "doSay", "dontSay", "systemPrompt", "responseExamples"
+        `,
+        [
+          brandId,
+          actor.workspaceId,
+          input.name,
+          input.description,
+          input.language,
+          input.tone,
+          JSON.stringify(input.doSay),
+          JSON.stringify(input.dontSay),
+          input.systemPrompt,
+          JSON.stringify(input.responseExamples),
+        ],
+      );
+      const row = result.rows[0];
+      if (row === undefined) {
+        throw new DomainError("VALIDATION_ERROR", "Brand profile not found");
+      }
+      await this.insertAudit(client, actor, {
+        action: "brand.updated",
+        resourceType: "brand",
+        resourceId: brandId,
+        correlationId: input.correlationId,
+        metadata: {
+          name: input.name,
+          language: input.language,
+          tone: input.tone,
+        },
+      });
+      return mapBrand(row);
+    });
+  }
+
+  public async removeBrand(
+    actor: WorkspaceActor,
+    brandId: string,
+    correlationId: string,
+  ): Promise<void> {
+    await this.withContext(actor, "write", async (client) => {
+      const dependencies = await client.query(
+        `
+          SELECT 1 FROM "social_accounts" WHERE "brandId" = $1::uuid
+          UNION ALL SELECT 1 FROM "content_items" WHERE "brandId" = $1::uuid
+          UNION ALL SELECT 1 FROM "moderation_rules" WHERE "brandId" = $1::uuid
+          LIMIT 1
+        `,
+        [brandId],
+      );
+      if (dependencies.rowCount !== 0) {
+        throw new DomainError(
+          "VALIDATION_ERROR",
+          "Brand is in use and cannot be deleted",
+        );
+      }
+      const removed = await client.query(
+        `DELETE FROM "brands" WHERE "id" = $1::uuid AND "workspaceId" = $2::uuid`,
+        [brandId, actor.workspaceId],
+      );
+      if (removed.rowCount !== 1) {
+        throw new DomainError("VALIDATION_ERROR", "Brand profile not found");
+      }
+      await this.insertAudit(client, actor, {
+        action: "brand.deleted",
+        resourceType: "brand",
+        resourceId: brandId,
+        correlationId,
+        metadata: {},
+      });
     });
   }
 
@@ -590,6 +775,41 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
           "VALIDATION_ERROR",
           "Content changed or can no longer be edited",
         );
+      }
+      const seenVariants = new Set<string>();
+      for (const variant of input.variants) {
+        if (seenVariants.has(variant.id)) {
+          throw new DomainError(
+            "VALIDATION_ERROR",
+            "A content variant can only be updated once per request",
+          );
+        }
+        seenVariants.add(variant.id);
+        const updated = await client.query(
+          `
+            UPDATE "content_variants"
+            SET "title" = $5, "text" = $6, "platformFields" = $7::jsonb,
+              "validationErrors" = '[]'::jsonb,
+              "version" = "version" + 1, "updatedAt" = NOW()
+            WHERE "id" = $1::uuid AND "workspaceId" = $2::uuid
+              AND "contentItemId" = $3::uuid AND "version" = $4
+          `,
+          [
+            variant.id,
+            actor.workspaceId,
+            input.contentId,
+            variant.expectedVersion,
+            variant.title,
+            variant.text,
+            JSON.stringify(variant.platformFields),
+          ],
+        );
+        if (updated.rowCount !== 1) {
+          throw new DomainError(
+            "VALIDATION_ERROR",
+            "A content variant changed or no longer belongs to this draft",
+          );
+        }
       }
       await this.insertOutbox(client, actor, {
         name: "content.updated",
@@ -1020,15 +1240,19 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
         {
           readonly text: string;
           readonly platform: string;
+          readonly authorName: string;
           readonly language: string;
           readonly tone: string;
           readonly doSay: unknown;
           readonly dontSay: unknown;
+          readonly systemPrompt: string | null;
+          readonly responseExamples: unknown;
         } & QueryResultRow
       >(
         `
-          SELECT comment."text", platform."slug" AS "platform", brand."language", brand."tone",
-            brand."doSay", brand."dontSay"
+          SELECT comment."text", comment."authorName", platform."slug" AS "platform",
+            brand."language", brand."tone", brand."doSay", brand."dontSay",
+            brand."systemPrompt", brand."responseExamples"
           FROM "comments" AS comment
           INNER JOIN "social_accounts" AS account ON account."id" = comment."socialAccountId"
           INNER JOIN "platforms" AS platform ON platform."id" = account."platformId"
@@ -1081,17 +1305,22 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
           "No comment-analysis prompt version is installed",
         );
       }
+      const inputSnapshot = {
+        commentId: input.commentId,
+        platform: comment.platform,
+        authorName: comment.authorName,
+        commentText: comment.text,
+      };
+      const brandPolicy = {
+        language: comment.language,
+        tone: comment.tone,
+        doSay: comment.doSay,
+        dontSay: comment.dontSay,
+        systemPrompt: comment.systemPrompt,
+        responseExamples: comment.responseExamples,
+      };
       const inputHash = createHash("sha256")
-        .update(
-          JSON.stringify({
-            text: comment.text,
-            platform: comment.platform,
-            language: comment.language,
-            tone: comment.tone,
-            doSay: comment.doSay,
-            dontSay: comment.dontSay,
-          }),
-        )
+        .update(JSON.stringify({ inputSnapshot, brandPolicy }))
         .digest("hex");
       const analysis = await client.query<
         {
@@ -1106,10 +1335,11 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
         `
           INSERT INTO "ai_analyses" (
             "id", "workspaceId", "commentId", "providerConfigId", "promptVersionId",
-            "taskType", "status", "provider", "model", "inputHash", "updatedAt"
+            "taskType", "status", "provider", "model", "inputHash",
+            "inputSnapshot", "brandPolicy", "updatedAt"
           ) VALUES (
             $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid,
-            'COMMENT_ANALYSIS', 'QUEUED', $6, $7, $8, NOW()
+            'COMMENT_ANALYSIS', 'QUEUED', $6, $7, $8, $9::jsonb, $10::jsonb, NOW()
           )
           ON CONFLICT ("commentId", "taskType", "inputHash", "promptVersionId", "providerConfigId", "model")
           DO UPDATE SET
@@ -1133,6 +1363,8 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
           providerConfig.providerType,
           providerConfig.model,
           inputHash,
+          JSON.stringify(inputSnapshot),
+          JSON.stringify(brandPolicy),
         ],
       );
       const row = analysis.rows[0];
@@ -1407,6 +1639,37 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
       updatedAt: job.updatedAt.toISOString(),
       targets: targetsByJob.get(job.id) ?? [],
     }));
+  }
+
+  private async insertAudit(
+    client: PoolClient,
+    actor: WorkspaceActor,
+    entry: {
+      readonly action: string;
+      readonly resourceType: string;
+      readonly resourceId: string;
+      readonly correlationId: string;
+      readonly metadata: Readonly<Record<string, unknown>>;
+    },
+  ): Promise<void> {
+    await client.query(
+      `
+        INSERT INTO "audit_logs" (
+          "id", "workspaceId", "actorUserId", "actorType", "action",
+          "resourceType", "resourceId", "correlationId", "metadata"
+        ) VALUES ($1::uuid, $2::uuid, $3::uuid, 'USER', $4, $5, $6, $7, $8::jsonb)
+      `,
+      [
+        randomUUID(),
+        actor.workspaceId,
+        actor.userId,
+        entry.action,
+        entry.resourceType,
+        entry.resourceId,
+        entry.correlationId,
+        JSON.stringify(entry.metadata),
+      ],
+    );
   }
 
   private async insertOutbox(

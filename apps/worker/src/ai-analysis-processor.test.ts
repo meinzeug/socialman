@@ -38,6 +38,8 @@ function lease(overrides: Partial<AIAnalysisLease> = {}): AIAnalysisLease {
     brandLanguage: "de",
     brandTone: "friendly",
     brandRules: [],
+    brandSystemPrompt: null,
+    brandResponseExamples: [],
     ...overrides,
   };
 }

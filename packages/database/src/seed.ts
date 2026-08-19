@@ -356,7 +356,8 @@ async function seedDatabase(
     `
       INSERT INTO "ai_analyses" (
         "id", "workspaceId", "commentId", "providerConfigId", "promptVersionId",
-        "taskType", "status", "provider", "model", "inputHash", "output",
+        "taskType", "status", "provider", "model", "inputHash",
+        "inputSnapshot", "brandPolicy", "output",
         "classifications", "sentiment", "confidence", "toxicity", "spamProbability",
         "needsReview", "recommendedAction", "inputTokens", "outputTokens",
         "durationMs", "completedAt"
@@ -364,18 +365,21 @@ async function seedDatabase(
       SELECT
         seed."id", $1::uuid, seed."commentId", $2::uuid, $3::uuid,
         'COMMENT_ANALYSIS', 'COMPLETED', 'DETERMINISTIC_MOCK',
-        'social-man-demo-classifier-v1', seed."inputHash", seed."output",
+        'social-man-demo-classifier-v1', seed."inputHash", seed."inputSnapshot",
+        seed."brandPolicy", seed."output",
         ARRAY(SELECT jsonb_array_elements_text(seed."classifications")),
         seed."sentiment", seed."confidence", seed."toxicity", seed."spamProbability",
         true, seed."recommendedAction", 80, 40, 5, NOW()
       FROM jsonb_to_recordset($4::jsonb) AS seed(
-        "id" uuid, "commentId" uuid, "inputHash" text, "output" jsonb,
+        "id" uuid, "commentId" uuid, "inputHash" text, "inputSnapshot" jsonb,
+        "brandPolicy" jsonb, "output" jsonb,
         "classifications" jsonb, "sentiment" text, "confidence" double precision,
         "toxicity" double precision, "spamProbability" double precision,
         "recommendedAction" text
       )
       ON CONFLICT ("id") DO UPDATE SET
         "output" = EXCLUDED."output", "classifications" = EXCLUDED."classifications",
+        "inputSnapshot" = EXCLUDED."inputSnapshot", "brandPolicy" = EXCLUDED."brandPolicy",
         "sentiment" = EXCLUDED."sentiment", "confidence" = EXCLUDED."confidence",
         "toxicity" = EXCLUDED."toxicity", "spamProbability" = EXCLUDED."spamProbability",
         "needsReview" = true, "recommendedAction" = EXCLUDED."recommendedAction",

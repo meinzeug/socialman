@@ -50,6 +50,9 @@ Implemented endpoints in the current vertical slice:
 | -------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `GET`    | `/api/v1/workspaces/:workspaceId/dashboard`                          | `WORKSPACE_READ`; counters and recent target states                                                      |
 | `GET`    | `/api/v1/workspaces/:workspaceId/brands`                             | `WORKSPACE_READ`                                                                                         |
+| `POST`   | `/api/v1/workspaces/:workspaceId/brands`                             | exact-origin + `AI_MANAGE`; creates a Brand Voice and audit record                                       |
+| `PUT`    | `/api/v1/workspaces/:workspaceId/brands/:brandId`                    | exact-origin + `AI_MANAGE`; replaces validated voice policy and audits                                   |
+| `DELETE` | `/api/v1/workspaces/:workspaceId/brands/:brandId`                    | exact-origin + `AI_MANAGE`; only when no account/content/rule references it                               |
 | `GET`    | `/api/v1/workspaces/:workspaceId/accounts`                           | `WORKSPACE_READ`; account capabilities                                                                   |
 | `GET`    | `/api/v1/workspaces/:workspaceId/oauth/providers`                    | `WORKSPACE_READ`; only configured live providers and requested scopes                                    |
 | `POST`   | `/api/v1/workspaces/:workspaceId/accounts/connect`                   | exact-origin + `ACCOUNTS_MANAGE`; creates short-lived OAuth state and returns provider authorization URL |
@@ -57,8 +60,8 @@ Implemented endpoints in the current vertical slice:
 | `DELETE` | `/api/v1/workspaces/:workspaceId/accounts/:accountId`                | exact-origin + `ACCOUNTS_MANAGE`; provider revoke where supported, credential destruction and audit      |
 | `GET`    | `/api/v1/workspaces/:workspaceId/content`                            | `CONTENT_READ`; bounded newest-first list                                                                |
 | `POST`   | `/api/v1/workspaces/:workspaceId/content`                            | `CONTENT_WRITE`; master, variants and outbox event                                                       |
-| `PATCH`  | `/api/v1/workspaces/:workspaceId/content/:contentId`                 | `CONTENT_WRITE`; optimistic `expectedVersion`                                                            |
-| `POST`   | `/api/v1/workspaces/:workspaceId/content/:contentId/publish`         | `CONTENT_PUBLISH`; capability validation and `202`                                                       |
+| `PATCH`  | `/api/v1/workspaces/:workspaceId/content/:contentId`                 | `CONTENT_WRITE`; atomic optimistic master plus per-variant versions                                      |
+| `POST`   | `/api/v1/workspaces/:workspaceId/content/:contentId/publish`         | `CONTENT_PUBLISH`; capability validation, paired future instant/IANA zone and `202`                       |
 | `GET`    | `/api/v1/workspaces/:workspaceId/publishing/:publishingJobId`        | `CONTENT_READ`; target-level status/errors                                                               |
 | `GET`    | `/api/v1/workspaces/:workspaceId/comments`                           | `COMMENTS_READ`; search/platform/review/unanswered filters                                               |
 | `POST`   | `/api/v1/workspaces/:workspaceId/comments/:commentId/analyze`        | `COMMENTS_MODERATE`; deduplicated schema-validated AI job                                                |

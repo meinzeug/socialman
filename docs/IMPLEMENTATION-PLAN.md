@@ -63,9 +63,12 @@ of provider approval.
   exactly-one-active-provider switching, versioned model pricing, atomic hard monthly
   budget reservations and the AI Control Center UI. Live provider calls remain gated by
   operator credentials, privacy setup and an isolated contract run.
-- Next vertical work: editable brand voice/content variants and production operations.
-  Live OAuth remains gated by provider credentials, exact redirect registration and
-  review access.
+- Implemented and API/PostgreSQL/browser tested: audited Brand Profile CRUD, immutable
+  AI input/voice snapshots, editable account-specific content variants and timezone-safe
+  immediate/scheduled publishing controls in the Content and Create views.
+- Next vertical work: proactive credential-expiry operations, bulk inbox actions and
+  remaining production runbooks. Live OAuth remains gated by provider credentials,
+  exact redirect registration and review access.
 
 ## Release gates
 
@@ -229,8 +232,9 @@ isolation remains a deployment release check.
 
 ### TASK 3.3 — Content composer domain and UI
 
-**Status:** Implemented for master content, account selection, capability gating and a
-ready inspected source asset. Per-account preview/edit and schedule controls remain.
+**Status:** Implemented for master content, account selection, capability gating, a
+ready inspected source asset, editable per-account variants and timezone-aware immediate
+or scheduled publication. Full provider-rendered visual previews remain incremental.
 
 - **Goal:** author master content and editable variants for selected accounts.
 - **Files:** content API/application module, `apps/web` create/content routes, UI package.

@@ -52,6 +52,8 @@ function lease(analysisId: string): AIAnalysisLease {
     brandLanguage: "de",
     brandTone: "neutral",
     brandRules: [],
+    brandSystemPrompt: null,
+    brandResponseExamples: [],
   };
 }
 
@@ -74,10 +76,6 @@ describe.skipIf(databaseUrl === undefined)(
       await owner.query(`DELETE FROM "users" WHERE "id" = $1::uuid`, [
         ids.user,
       ]);
-      await owner.query(
-        `DELETE FROM "ai_prompt_versions" WHERE "id" = $1::uuid`,
-        [ids.prompt],
-      );
       const platform = await owner.query<{ readonly id: string }>(
         `SELECT "id"::text AS "id" FROM "platforms" WHERE "slug" = 'mock'`,
       );
@@ -156,6 +154,7 @@ describe.skipIf(databaseUrl === undefined)(
             "template", "outputSchema"
           ) VALUES ($1::uuid, 'COMMENT_ANALYSIS', 'budget-v1', repeat('a', 64),
             repeat('b', 64), 'budget test', '{}'::jsonb)
+          ON CONFLICT ("id") DO UPDATE SET "template" = EXCLUDED."template"
         `,
         [ids.prompt],
       );
@@ -191,10 +190,6 @@ describe.skipIf(databaseUrl === undefined)(
       await owner.query(`DELETE FROM "users" WHERE "id" = $1::uuid`, [
         ids.user,
       ]);
-      await owner.query(
-        `DELETE FROM "ai_prompt_versions" WHERE "id" = $1::uuid`,
-        [ids.prompt],
-      );
       await Promise.all([owner.end(), worker.end()]);
     });
 

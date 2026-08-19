@@ -9,6 +9,7 @@ import {
   StatusBadge,
   formatNumber,
 } from "../../../components/ui";
+import { BrandProfiles } from "../../../components/brand-profiles";
 import { apiRequest, workspacePath } from "../../../lib/api";
 import type {
   AIProviderConfig,
@@ -651,6 +652,10 @@ export default function AIPage() {
                 </button>
               </div>
             </section>
+          )}
+
+          {workspaceId === null ? null : (
+            <BrandProfiles workspaceId={workspaceId} canManage={canManage} />
           )}
 
           <section className="panel table-panel">

@@ -287,12 +287,35 @@ export function createDemoSeedData(now: Date): DemoSeedData {
   const aiAnalyses = reviewComments.map((comment, index) => {
     const spam = index % 3 === 0;
     const toxicity = index % 3 === 1;
+    const account = accounts.find(
+      (candidate) => candidate.id === comment["socialAccountId"],
+    );
+    const brand = brands.find((candidate) => candidate.id === account?.brandId);
+    if (account === undefined || brand === undefined) {
+      throw new Error("Demo AI analysis relationship generation failed");
+    }
+    const inputSnapshot = {
+      commentId: String(comment["id"]),
+      platform: "mock",
+      authorName: String(comment["authorName"]),
+      commentText: String(comment["text"]),
+    };
+    const brandPolicy = {
+      language: brand.language,
+      tone: brand.tone,
+      doSay: brand.doSay,
+      dontSay: brand.dontSay,
+      systemPrompt: brand.systemPrompt,
+      responseExamples: brand.responseExamples,
+    };
     return {
       id: deterministicUuid(`analysis:${String(comment["id"])}`),
       commentId: comment["id"],
       inputHash: createHash("sha256")
-        .update(String(comment["text"]))
+        .update(JSON.stringify({ inputSnapshot, brandPolicy }))
         .digest("hex"),
+      inputSnapshot,
+      brandPolicy,
       classifications: spam
         ? ["SPAM", "WERBUNG"]
         : toxicity

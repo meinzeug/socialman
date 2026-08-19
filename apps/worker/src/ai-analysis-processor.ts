@@ -37,6 +37,8 @@ export interface AIAnalysisLease {
   readonly brandLanguage: string;
   readonly brandTone: string;
   readonly brandRules: readonly string[];
+  readonly brandSystemPrompt: string | null;
+  readonly brandResponseExamples: readonly string[];
 }
 
 export interface AIAnalysisFailure {
@@ -210,6 +212,8 @@ export class AIAnalysisProcessor {
       brandLanguage: lease.brandLanguage,
       brandTone: lease.brandTone,
       brandRules: lease.brandRules,
+      brandSystemPrompt: lease.brandSystemPrompt,
+      brandResponseExamples: lease.brandResponseExamples,
     });
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), timeoutMs);

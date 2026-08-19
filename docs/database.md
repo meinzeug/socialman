@@ -142,7 +142,9 @@ is derived when published and failed/cancelled targets coexist.
   same-workspace parent, tombstones, source versions, searchable text and raw payload.
 - `ai_prompt_versions` is immutable and stores template/output-schema hashes.
 - `ai_analyses` is append-only per comment/task/input/prompt and stores model/provider,
-  validated output, scores and usage.
+  immutable `inputSnapshot`/`brandPolicy` JSON objects, validated output, scores and
+  usage. The worker never re-reads mutable comment or brand text to execute a queued
+  analysis; terminal snapshots are cleared by the AI-payload retention policy.
 - `ai_provider_configs` stores the active adapter/model, encrypted credential envelope,
   dated input/output price and an optional same-currency monthly hard budget.
 - `ai_budget_reservations` atomically reserves a conservative paid-call ceiling per

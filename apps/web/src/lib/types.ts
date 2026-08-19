@@ -34,6 +34,10 @@ export interface Brand {
   readonly description: string | null;
   readonly language: string;
   readonly tone: string;
+  readonly doSay: readonly string[];
+  readonly dontSay: readonly string[];
+  readonly systemPrompt: string | null;
+  readonly responseExamples: readonly string[];
 }
 
 export interface AccountCapability {

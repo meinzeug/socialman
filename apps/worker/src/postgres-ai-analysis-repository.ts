@@ -41,13 +41,8 @@ interface AnalysisRow extends QueryResultRow {
   readonly outputPriceMicrosPerMillion: string | null;
   readonly pricingCurrency: string | null;
   readonly pricingVersion: string | null;
-  readonly platform: string;
-  readonly authorName: string;
-  readonly commentText: string;
-  readonly brandLanguage: string;
-  readonly brandTone: string;
-  readonly doSay: unknown;
-  readonly dontSay: unknown;
+  readonly inputSnapshot: unknown;
+  readonly brandPolicy: unknown;
 }
 
 interface BudgetConfigRow extends QueryResultRow {
@@ -91,6 +86,33 @@ function stringArray(value: unknown): readonly string[] {
     return [];
   }
   return value.filter((item): item is string => typeof item === "string");
+}
+
+function record(value: unknown, field: string): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error(`AI analysis ${field} is not an object`);
+  }
+  return value as Record<string, unknown>;
+}
+
+function requiredString(value: Record<string, unknown>, field: string): string {
+  const selected = value[field];
+  if (typeof selected !== "string") {
+    throw new Error(`AI analysis snapshot field ${field} is missing`);
+  }
+  return selected;
+}
+
+function nullableString(
+  value: Record<string, unknown>,
+  field: string,
+): string | null {
+  const selected = value[field];
+  if (selected === null) return null;
+  if (typeof selected !== "string") {
+    throw new Error(`AI analysis snapshot field ${field} is invalid`);
+  }
+  return selected;
 }
 
 function credentialEnvelope(row: AnalysisRow): TokenEnvelope | null {
@@ -199,53 +221,53 @@ export class PostgresAIAnalysisRepository implements AIAnalysisRepository {
             config."inputPriceMicrosPerMillion"::text AS "inputPriceMicrosPerMillion",
             config."outputPriceMicrosPerMillion"::text AS "outputPriceMicrosPerMillion",
             config."pricingCurrency", config."pricingVersion",
-            platform."slug" AS "platform", comment."authorName", comment."text" AS "commentText",
-            brand."language" AS "brandLanguage", brand."tone" AS "brandTone",
-            brand."doSay", brand."dontSay"
+            analysis."inputSnapshot", analysis."brandPolicy"
           FROM "ai_analyses" AS analysis
           INNER JOIN "ai_provider_configs" AS config ON config."id" = analysis."providerConfigId"
           INNER JOIN "ai_prompt_versions" AS prompt ON prompt."id" = analysis."promptVersionId"
-          INNER JOIN "comments" AS comment ON comment."id" = analysis."commentId"
-          INNER JOIN "social_accounts" AS account ON account."id" = comment."socialAccountId"
-          INNER JOIN "platforms" AS platform ON platform."id" = account."platformId"
-          INNER JOIN "brands" AS brand ON brand."id" = account."brandId"
           WHERE analysis."id" = ANY($1::uuid[])
           ORDER BY analysis."id" ASC
         `,
         [claimed.rows.map((row) => row.id)],
       );
       await client.query("COMMIT");
-      return rows.rows.map((row) => ({
-        id: row.id,
-        workspaceId: row.workspaceId,
-        commentId: row.commentId,
-        stateVersion: row.stateVersion,
-        attemptNumber: row.attemptNumber,
-        maxAttempts: row.maxAttempts,
-        providerConfigId: row.providerConfigId,
-        providerType: row.providerType,
-        providerEndpoint: row.providerEndpoint,
-        credentialEnvelope: credentialEnvelope(row),
-        model: row.model,
-        promptVersion: row.promptVersion,
-        temperature: row.temperature,
-        maxOutputTokens: row.maxOutputTokens,
-        timeoutMs: row.timeoutMs,
-        monthlyBudgetMicros: row.monthlyBudgetMicros,
-        inputPriceMicrosPerMillion: row.inputPriceMicrosPerMillion,
-        outputPriceMicrosPerMillion: row.outputPriceMicrosPerMillion,
-        pricingCurrency: row.pricingCurrency,
-        pricingVersion: row.pricingVersion,
-        platform: row.platform,
-        authorName: row.authorName,
-        commentText: row.commentText,
-        brandLanguage: row.brandLanguage,
-        brandTone: row.brandTone,
-        brandRules: [
-          ...stringArray(row.doSay).map((rule) => `Do: ${rule}`),
-          ...stringArray(row.dontSay).map((rule) => `Do not: ${rule}`),
-        ],
-      }));
+      return rows.rows.map((row) => {
+        const input = record(row.inputSnapshot, "inputSnapshot");
+        const policy = record(row.brandPolicy, "brandPolicy");
+        return {
+          id: row.id,
+          workspaceId: row.workspaceId,
+          commentId: row.commentId,
+          stateVersion: row.stateVersion,
+          attemptNumber: row.attemptNumber,
+          maxAttempts: row.maxAttempts,
+          providerConfigId: row.providerConfigId,
+          providerType: row.providerType,
+          providerEndpoint: row.providerEndpoint,
+          credentialEnvelope: credentialEnvelope(row),
+          model: row.model,
+          promptVersion: row.promptVersion,
+          temperature: row.temperature,
+          maxOutputTokens: row.maxOutputTokens,
+          timeoutMs: row.timeoutMs,
+          monthlyBudgetMicros: row.monthlyBudgetMicros,
+          inputPriceMicrosPerMillion: row.inputPriceMicrosPerMillion,
+          outputPriceMicrosPerMillion: row.outputPriceMicrosPerMillion,
+          pricingCurrency: row.pricingCurrency,
+          pricingVersion: row.pricingVersion,
+          platform: requiredString(input, "platform"),
+          authorName: requiredString(input, "authorName"),
+          commentText: requiredString(input, "commentText"),
+          brandLanguage: requiredString(policy, "language"),
+          brandTone: requiredString(policy, "tone"),
+          brandRules: [
+            ...stringArray(policy["doSay"]).map((rule) => `Do: ${rule}`),
+            ...stringArray(policy["dontSay"]).map((rule) => `Do not: ${rule}`),
+          ],
+          brandSystemPrompt: nullableString(policy, "systemPrompt"),
+          brandResponseExamples: stringArray(policy["responseExamples"]),
+        };
+      });
     } catch (error) {
       await rollback(client);
       throw error;
