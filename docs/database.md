@@ -122,7 +122,8 @@ the local credential envelope transactionally while retaining a non-secret audit
 
 ### Publishing
 
-- `publishing_jobs` stores intent and aggregate status.
+- `publishing_jobs` stores intent and aggregate status. Its workspace-scoped request
+  idempotency key rejects key reuse with different content, schedule, timezone or user.
 - `publishing_targets` stores the actual account/variant schedule and state. A unique
   `(workspace_id, idempotency_key)` prevents duplicate intent. Its four all-or-none
   provider-state columns hold an authenticated encrypted resumable-operation checkpoint;
@@ -159,6 +160,9 @@ is derived when published and failed/cancelled targets coexist.
   optional generated action, preventing duplicate execution after worker retries.
 - `moderation_actions` links comment, decision, optional rule/analysis, actor, effective
   capability snapshot, external result and undo relationship.
+- `moderation_bulk_previews` stores only hashed, expiring confirmation tokens plus the
+  per-item capability snapshot and final multi-status result. A workspace-scoped
+  idempotency constraint makes a confirmed batch resumable without duplicate actions.
 
 ### Integration and operations
 

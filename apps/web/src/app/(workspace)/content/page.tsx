@@ -11,7 +11,11 @@ import {
   StatusBadge,
   formatDate,
 } from "../../../components/ui";
-import { apiRequest, workspacePath } from "../../../lib/api";
+import {
+  apiRequest,
+  createIdempotencyKey,
+  workspacePath,
+} from "../../../lib/api";
 import type { ContentItem, PublishingJob } from "../../../lib/types";
 import { subscribeWorkspaceRefresh } from "../../../lib/workspace-events";
 import { useAuth } from "../../providers";
@@ -164,6 +168,7 @@ export default function ContentPage() {
         workspacePath(workspaceId, `content/${item.id}/publish`),
         {
           method: "POST",
+          headers: { "Idempotency-Key": createIdempotencyKey("publish") },
           body: JSON.stringify(schedule ?? {}),
         },
       );

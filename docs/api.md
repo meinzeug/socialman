@@ -61,11 +61,13 @@ Implemented endpoints in the current vertical slice:
 | `GET`    | `/api/v1/workspaces/:workspaceId/content`                            | `CONTENT_READ`; bounded newest-first list                                                                |
 | `POST`   | `/api/v1/workspaces/:workspaceId/content`                            | `CONTENT_WRITE`; master, variants and outbox event                                                       |
 | `PATCH`  | `/api/v1/workspaces/:workspaceId/content/:contentId`                 | `CONTENT_WRITE`; atomic optimistic master plus per-variant versions                                      |
-| `POST`   | `/api/v1/workspaces/:workspaceId/content/:contentId/publish`         | `CONTENT_PUBLISH`; capability validation, paired future instant/IANA zone and `202`                       |
+| `POST`   | `/api/v1/workspaces/:workspaceId/content/:contentId/publish`         | `CONTENT_PUBLISH`; required idempotency key, capability validation, paired future instant/IANA zone       |
 | `GET`    | `/api/v1/workspaces/:workspaceId/publishing/:publishingJobId`        | `CONTENT_READ`; target-level status/errors                                                               |
 | `GET`    | `/api/v1/workspaces/:workspaceId/comments`                           | `COMMENTS_READ`; search/platform/review/unanswered filters                                               |
 | `POST`   | `/api/v1/workspaces/:workspaceId/comments/:commentId/analyze`        | `COMMENTS_MODERATE`; deduplicated schema-validated AI job                                                |
-| `POST`   | `/api/v1/workspaces/:workspaceId/comments/:commentId/moderation`     | `COMMENTS_MODERATE`; reply/hide/delete capability check, audit and queue intent                          |
+| `POST`   | `/api/v1/workspaces/:workspaceId/comments/:commentId/moderation`     | `COMMENTS_MODERATE`; required idempotency key, capability check, audit and queue intent                   |
+| `POST`   | `/api/v1/workspaces/:workspaceId/comments/bulk/preview`              | `COMMENTS_MODERATE`; expiring per-item capability preview, raw token is never persisted                   |
+| `POST`   | `/api/v1/workspaces/:workspaceId/comments/bulk/execute`              | `COMMENTS_MODERATE`; confirmed idempotent execution with per-item result/`207` for partial outcome        |
 | `POST`   | `/api/v1/workspaces/:workspaceId/media/uploads`                      | `MEDIA_WRITE`; exact-size direct S3 upload signature                                                     |
 | `POST`   | `/api/v1/workspaces/:workspaceId/media/:mediaAssetId/complete`       | `MEDIA_WRITE`; object metadata validation and quarantine                                                 |
 | `GET`    | `/api/v1/workspaces/:workspaceId/media`                              | `WORKSPACE_READ`; bounded asset list                                                                     |

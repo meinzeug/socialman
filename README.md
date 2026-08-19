@@ -76,6 +76,9 @@ Brand Profiles are audited and feed immutable policy snapshots into queued AI wo
 later voice edits cannot silently alter an existing analysis. The Create and Content
 views support editable account-specific titles, captions and platform fields plus
 timezone-safe immediate or scheduled publishing.
+Publishing and moderation requests are transport-idempotent. Inbox bulk analysis,
+flag/ignore/hide/delete uses an expiring server preview, confirmation and a separate
+result for every selected comment instead of hiding partial provider limitations.
 Versioned moderation automations use a bounded rule tree, a deduplicated evaluation
 ledger, current account capabilities and two separate automod opt-ins. The account
 center now has a real server-side OAuth boundary with one-time hashed state, PKCE,

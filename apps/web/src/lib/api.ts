@@ -68,3 +68,7 @@ export async function apiRequest<Data>(
 export function workspacePath(workspaceId: string, resource: string): string {
   return `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/${resource}`;
 }
+
+export function createIdempotencyKey(operation: string): string {
+  return `${operation}:${crypto.randomUUID()}`;
+}

@@ -66,9 +66,11 @@ of provider approval.
 - Implemented and API/PostgreSQL/browser tested: audited Brand Profile CRUD, immutable
   AI input/voice snapshots, editable account-specific content variants and timezone-safe
   immediate/scheduled publishing controls in the Content and Create views.
-- Next vertical work: proactive credential-expiry operations, bulk inbox actions and
-  remaining production runbooks. Live OAuth remains gated by provider credentials,
-  exact redirect registration and review access.
+- Implemented and API/PostgreSQL/browser tested: proactive credential-expiry operations,
+  HTTP-level publishing/moderation idempotency and preview-confirmed, per-item Bulk Inbox
+  actions with partial-outcome reporting.
+- Next vertical work: remaining analytics coverage and production runbooks. Live OAuth
+  remains gated by provider credentials, exact redirect registration and review access.
 
 ## Release gates
 

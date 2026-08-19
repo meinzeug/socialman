@@ -126,6 +126,22 @@ describe.skipIf(databaseUrl === undefined)(
       );
       await owner.query(
         `
+          INSERT INTO "account_capabilities" (
+            "id", "workspaceId", "socialAccountId", "key", "status", "available",
+            "requiredScopes", "missingScopes", "restrictions", "sourceUrl",
+            "sourceVerifiedAt", "checkedAt"
+          ) VALUES
+            (gen_random_uuid(), $1::uuid, $2::uuid, 'PUBLISH_TEXT', 'SUPPORTED', true,
+              '{}'::text[], '{}'::text[], '[]'::jsonb, 'https://example.invalid/mock',
+              CURRENT_DATE, NOW()),
+            (gen_random_uuid(), $1::uuid, $2::uuid, 'COMMENTS_HIDE', 'SUPPORTED', true,
+              '{}'::text[], '{}'::text[], '[]'::jsonb, 'https://example.invalid/mock',
+              CURRENT_DATE, NOW())
+        `,
+        [workspaceId, accountId],
+      );
+      await owner.query(
+        `
           INSERT INTO "comment_threads" (
             "id", "workspaceId", "socialAccountId", "platformThreadId",
             "lastActivityAt", "updatedAt"
@@ -199,6 +215,59 @@ describe.skipIf(databaseUrl === undefined)(
           systemPrompt: "Antworte nun humorvoll.",
         },
       });
+      const firstModeration = await repository.requestModeration(actor, {
+        commentId,
+        action: "HIDE",
+        reason: "Confirmed spam",
+        idempotencyKey: "integration-moderation-idempotency",
+        correlationId: "moderation-first",
+      });
+      const repeatedModeration = await repository.requestModeration(actor, {
+        commentId,
+        action: "HIDE",
+        reason: "Confirmed spam",
+        idempotencyKey: "integration-moderation-idempotency",
+        correlationId: "moderation-retry",
+      });
+      expect(repeatedModeration.id).toBe(firstModeration.id);
+      const bulkPreview = await repository.createBulkModerationPreview(actor, {
+        commentIds: [commentId],
+        action: "HIDE",
+        reason: "Bulk integration cleanup",
+      });
+      expect(bulkPreview.items).toEqual([
+        { commentId, allowed: true, reason: null },
+      ]);
+      const claimedBulk = await repository.claimBulkModerationPreview(
+        actor,
+        bulkPreview.token,
+        "integration-bulk-idempotency",
+      );
+      expect(claimedBulk.existingResult).toBeNull();
+      const bulkResult = [
+        {
+          commentId,
+          status: "QUEUED" as const,
+          resourceId: firstModeration.id,
+          error: null,
+        },
+      ];
+      await expect(
+        repository.completeBulkModerationPreview(
+          actor,
+          claimedBulk.id,
+          "integration-bulk-idempotency",
+          bulkResult,
+          "integration-bulk-complete",
+        ),
+      ).resolves.toEqual(bulkResult);
+      await expect(
+        repository.claimBulkModerationPreview(
+          actor,
+          bulkPreview.token,
+          "integration-bulk-idempotency",
+        ),
+      ).resolves.toMatchObject({ existingResult: bulkResult });
       await owner.query(
         `
           INSERT INTO "content_items" (
@@ -250,10 +319,35 @@ describe.skipIf(databaseUrl === undefined)(
           },
         ],
       });
+      const firstPublish = await repository.requestPublish(actor, {
+        contentId,
+        idempotencyKey: "integration-publishing-idempotency",
+        correlationId: "publishing-first",
+      });
+      const repeatedPublish = await repository.requestPublish(actor, {
+        contentId,
+        idempotencyKey: "integration-publishing-idempotency",
+        correlationId: "publishing-retry",
+      });
+      expect(repeatedPublish.id).toBe(firstPublish.id);
+      expect(repeatedPublish.targets).toHaveLength(1);
+      await expect(
+        repository.requestPublish(actor, {
+          contentId,
+          idempotencyKey: "integration-publishing-idempotency",
+          scheduledAt: "2026-08-30T18:00:00.000Z",
+          requestedZone: "Europe/Berlin",
+          correlationId: "publishing-key-reused",
+        }),
+      ).rejects.toMatchObject({ category: "VALIDATION_ERROR" });
       await expect(
         repository.removeBrand(actor, created.id, "brand-delete-blocked"),
       ).rejects.toMatchObject({ category: "VALIDATION_ERROR" });
 
+      await owner.query(
+        `DELETE FROM "publishing_jobs" WHERE "contentItemId" = $1::uuid`,
+        [contentId],
+      );
       await owner.query(`DELETE FROM "content_items" WHERE "id" = $1::uuid`, [
         contentId,
       ]);
@@ -282,6 +376,6 @@ describe.skipIf(databaseUrl === undefined)(
         "brand.updated",
         "brand.deleted",
       ]);
-    });
+    }, 15_000);
   },
 );

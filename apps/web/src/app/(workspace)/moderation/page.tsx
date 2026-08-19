@@ -8,7 +8,11 @@ import {
   PageHeader,
   formatDate,
 } from "../../../components/ui";
-import { apiRequest, workspacePath } from "../../../lib/api";
+import {
+  apiRequest,
+  createIdempotencyKey,
+  workspacePath,
+} from "../../../lib/api";
 import type { ModerationAction, UnifiedComment } from "../../../lib/types";
 import { subscribeWorkspaceRefresh } from "../../../lib/workspace-events";
 import { useAuth } from "../../providers";
@@ -54,6 +58,7 @@ export default function ModerationPage() {
         workspacePath(workspaceId, `comments/${comment.id}/moderation`),
         {
           method: "POST",
+          headers: { "Idempotency-Key": createIdempotencyKey("moderation") },
           body: JSON.stringify({
             action,
             reason: `Human-confirmed ${action.toLowerCase()}`,

@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 import type { Pool, PoolClient, QueryResultRow } from "pg";
 
@@ -7,9 +7,14 @@ import { DomainError } from "@social-man/shared";
 import type {
   AccountSummary,
   AIAnalysisRequestView,
+  BulkModerationAction,
+  BulkModerationPreviewItem,
+  BulkModerationPreviewView,
+  BulkModerationResultItem,
   BrandProfileInput,
   BrandSummary,
   CapabilitySummary,
+  ClaimedBulkModerationPreview,
   CommentAnalysisView,
   CommentFilters,
   CommentView,
@@ -246,6 +251,74 @@ function stringList(value: unknown, field: string): readonly string[] {
     result.push(item);
   }
   return result;
+}
+
+function bulkAction(value: string): BulkModerationAction {
+  switch (value) {
+    case "IGNORE":
+    case "FLAG":
+    case "HIDE":
+    case "DELETE":
+    case "ANALYZE":
+      return value;
+    default:
+      throw new Error("Database returned an invalid bulk moderation action");
+  }
+}
+
+function bulkPreviewItems(
+  value: unknown,
+): readonly BulkModerationPreviewItem[] {
+  if (!Array.isArray(value)) {
+    throw new Error("Database returned an invalid bulk moderation preview");
+  }
+  return (value as unknown[]).map((item) => {
+    const selected = record(item);
+    if (
+      typeof selected["commentId"] !== "string" ||
+      typeof selected["allowed"] !== "boolean" ||
+      (selected["reason"] !== null && typeof selected["reason"] !== "string")
+    ) {
+      throw new Error(
+        "Database returned an invalid bulk moderation preview item",
+      );
+    }
+    return {
+      commentId: selected["commentId"],
+      allowed: selected["allowed"],
+      reason: selected["reason"],
+    };
+  });
+}
+
+function bulkResultItems(value: unknown): readonly BulkModerationResultItem[] {
+  if (!Array.isArray(value)) {
+    throw new Error("Database returned an invalid bulk moderation result");
+  }
+  return (value as unknown[]).map((item) => {
+    const selected = record(item);
+    const status = selected["status"];
+    if (
+      typeof selected["commentId"] !== "string" ||
+      (status !== "QUEUED" &&
+        status !== "COMPLETED" &&
+        status !== "SKIPPED" &&
+        status !== "FAILED") ||
+      (selected["resourceId"] !== null &&
+        typeof selected["resourceId"] !== "string") ||
+      (selected["error"] !== null && typeof selected["error"] !== "string")
+    ) {
+      throw new Error(
+        "Database returned an invalid bulk moderation result item",
+      );
+    }
+    return {
+      commentId: selected["commentId"],
+      status,
+      resourceId: selected["resourceId"],
+      error: selected["error"],
+    };
+  });
 }
 
 function mapBrand(row: BrandRow): BrandSummary {
@@ -827,6 +900,39 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
     input: RequestPublishInput,
   ): Promise<PublishingJobView> {
     return this.withContext(actor, "write", async (client) => {
+      const scheduledAt =
+        input.scheduledAt === undefined ? null : new Date(input.scheduledAt);
+      await client.query(
+        `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
+        [`${actor.workspaceId}:publish:${input.idempotencyKey}`],
+      );
+      const existing = await client.query<
+        (PublishingJobRow & { readonly requestedById: string }) & QueryResultRow
+      >(
+        `
+          SELECT "id"::text AS "id", "contentItemId"::text AS "contentItemId",
+            "requestedById"::text AS "requestedById", "status"::text AS "status",
+            "scheduledAt", "requestedZone", "createdAt", "updatedAt"
+          FROM "publishing_jobs" WHERE "idempotencyKey" = $1
+          FOR UPDATE
+        `,
+        [input.idempotencyKey],
+      );
+      const existingJob = existing.rows[0];
+      if (existingJob !== undefined) {
+        if (
+          existingJob.contentItemId !== input.contentId ||
+          existingJob.requestedById !== actor.userId ||
+          existingJob.requestedZone !== (input.requestedZone ?? null) ||
+          existingJob.scheduledAt?.getTime() !== scheduledAt?.getTime()
+        ) {
+          throw new DomainError(
+            "VALIDATION_ERROR",
+            "Idempotency key was already used for a different publishing request",
+          );
+        }
+        return this.requirePublishingJob(client, existingJob.id);
+      }
       const content = await client.query<
         { readonly status: string } & QueryResultRow
       >(
@@ -886,8 +992,6 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
           "One or more targets cannot publish this content kind",
         );
       }
-      const scheduledAt =
-        input.scheduledAt === undefined ? null : new Date(input.scheduledAt);
       if (
         scheduledAt !== null &&
         scheduledAt.getTime() <= Date.now() - 30_000
@@ -902,8 +1006,8 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
         `
           INSERT INTO "publishing_jobs" (
             "id", "workspaceId", "contentItemId", "requestedById", "status",
-            "correlationId", "scheduledAt", "requestedZone", "updatedAt"
-          ) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 'QUEUED', $5, $6, $7, NOW())
+            "correlationId", "idempotencyKey", "scheduledAt", "requestedZone", "updatedAt"
+          ) VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 'QUEUED', $5, $6, $7, $8, NOW())
         `,
         [
           publishingJobId,
@@ -911,6 +1015,7 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
           input.contentId,
           actor.userId,
           input.correlationId,
+          input.idempotencyKey,
           scheduledAt,
           input.requestedZone ?? null,
         ],
@@ -1092,6 +1197,235 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
     });
   }
 
+  public async createBulkModerationPreview(
+    actor: WorkspaceActor,
+    input: {
+      readonly commentIds: readonly string[];
+      readonly action: BulkModerationAction;
+      readonly reason: string;
+    },
+  ): Promise<BulkModerationPreviewView> {
+    return this.withContext(actor, "write", async (client) => {
+      const comments = await client.query<
+        {
+          readonly commentId: string;
+          readonly exists: boolean;
+          readonly canHide: boolean;
+          readonly canDelete: boolean;
+          readonly canAnalyze: boolean;
+        } & QueryResultRow
+      >(
+        `
+          SELECT requested."commentId"::text AS "commentId",
+            (comment."id" IS NOT NULL) AS "exists",
+            CASE WHEN comment."id" IS NULL THEN false ELSE EXISTS (
+              SELECT 1 FROM "account_capabilities" capability
+              WHERE capability."socialAccountId" = comment."socialAccountId"
+                AND capability."key" = 'COMMENTS_HIDE' AND capability."available" = true
+            ) END AS "canHide",
+            CASE WHEN comment."id" IS NULL THEN false ELSE EXISTS (
+              SELECT 1 FROM "account_capabilities" capability
+              WHERE capability."socialAccountId" = comment."socialAccountId"
+                AND capability."key" = 'COMMENTS_DELETE' AND capability."available" = true
+            ) END AS "canDelete",
+            CASE WHEN comment."id" IS NULL THEN false ELSE EXISTS (
+              SELECT 1 FROM "ai_provider_configs" config WHERE config."enabled" = true
+            ) END AS "canAnalyze"
+          FROM unnest($1::uuid[]) WITH ORDINALITY AS requested("commentId", "position")
+          LEFT JOIN "comments" comment
+            ON comment."id" = requested."commentId" AND comment."deletedAt" IS NULL
+          ORDER BY requested."position"
+        `,
+        [input.commentIds],
+      );
+      const items = comments.rows.map((comment): BulkModerationPreviewItem => {
+        if (!comment.exists) {
+          return {
+            commentId: comment.commentId,
+            allowed: false,
+            reason: "Comment not found or no longer available",
+          };
+        }
+        const allowed =
+          input.action === "HIDE"
+            ? comment.canHide
+            : input.action === "DELETE"
+              ? comment.canDelete
+              : input.action === "ANALYZE"
+                ? comment.canAnalyze
+                : true;
+        return {
+          commentId: comment.commentId,
+          allowed,
+          reason: allowed
+            ? null
+            : `Action ${input.action} is unavailable for this account`,
+        };
+      });
+      const token = randomBytes(32).toString("base64url");
+      const expiresAt = new Date(Date.now() + 5 * 60_000);
+      await client.query(
+        `
+          INSERT INTO "moderation_bulk_previews" (
+            "id", "workspaceId", "requestedById", "tokenHash", "action", "reason",
+            "commentIds", "preview", "expiresAt"
+          ) VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7::uuid[], $8::jsonb, $9)
+        `,
+        [
+          randomUUID(),
+          actor.workspaceId,
+          actor.userId,
+          createHash("sha256").update(token).digest("hex"),
+          input.action,
+          input.reason,
+          input.commentIds,
+          JSON.stringify(items),
+          expiresAt,
+        ],
+      );
+      return {
+        token,
+        expiresAt: expiresAt.toISOString(),
+        action: input.action,
+        items,
+      };
+    });
+  }
+
+  public async claimBulkModerationPreview(
+    actor: WorkspaceActor,
+    token: string,
+    idempotencyKey: string,
+  ): Promise<ClaimedBulkModerationPreview> {
+    return this.withContext(actor, "write", async (client) => {
+      const claimed = await client.query<
+        {
+          readonly id: string;
+          readonly requestedById: string;
+          readonly action: string;
+          readonly reason: string;
+          readonly preview: unknown;
+          readonly result: unknown;
+          readonly expiresAt: Date;
+          readonly idempotencyKey: string | null;
+        } & QueryResultRow
+      >(
+        `
+          SELECT "id"::text AS "id", "requestedById"::text AS "requestedById",
+            "action", "reason", "preview", "result", "expiresAt", "idempotencyKey"
+          FROM "moderation_bulk_previews" WHERE "tokenHash" = $1
+          FOR UPDATE
+        `,
+        [createHash("sha256").update(token).digest("hex")],
+      );
+      const row = claimed.rows[0];
+      if (row?.requestedById !== actor.userId) {
+        throw new DomainError(
+          "VALIDATION_ERROR",
+          "Bulk moderation preview is invalid",
+        );
+      }
+      if (
+        row.idempotencyKey !== null &&
+        row.idempotencyKey !== idempotencyKey
+      ) {
+        throw new DomainError(
+          "VALIDATION_ERROR",
+          "Bulk moderation preview was already used with another idempotency key",
+        );
+      }
+      if (
+        row.idempotencyKey === null &&
+        row.expiresAt.getTime() <= Date.now()
+      ) {
+        throw new DomainError(
+          "VALIDATION_ERROR",
+          "Bulk moderation preview has expired",
+        );
+      }
+      if (row.idempotencyKey === null) {
+        await client.query(
+          `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
+          [`${actor.workspaceId}:bulk-moderation:${idempotencyKey}`],
+        );
+        const reused = await client.query(
+          `SELECT 1 FROM "moderation_bulk_previews"
+            WHERE "idempotencyKey" = $1 AND "id" <> $2::uuid`,
+          [idempotencyKey, row.id],
+        );
+        if (reused.rowCount !== 0) {
+          throw new DomainError(
+            "VALIDATION_ERROR",
+            "Idempotency key was already used for another bulk preview",
+          );
+        }
+        await client.query(
+          `UPDATE "moderation_bulk_previews" SET "idempotencyKey" = $2 WHERE "id" = $1::uuid`,
+          [row.id, idempotencyKey],
+        );
+      }
+      return {
+        id: row.id,
+        action: bulkAction(row.action),
+        reason: row.reason,
+        items: bulkPreviewItems(row.preview),
+        existingResult:
+          row.result === null ? null : bulkResultItems(row.result),
+      };
+    });
+  }
+
+  public async completeBulkModerationPreview(
+    actor: WorkspaceActor,
+    previewId: string,
+    idempotencyKey: string,
+    result: readonly BulkModerationResultItem[],
+    correlationId: string,
+  ): Promise<readonly BulkModerationResultItem[]> {
+    return this.withContext(actor, "write", async (client) => {
+      const completed = await client.query(
+        `
+          UPDATE "moderation_bulk_previews"
+          SET "result" = $3::jsonb, "consumedAt" = NOW()
+          WHERE "id" = $1::uuid AND "idempotencyKey" = $2 AND "consumedAt" IS NULL
+        `,
+        [previewId, idempotencyKey, JSON.stringify(result)],
+      );
+      if (completed.rowCount === 1) {
+        const counts = result.reduce<Record<string, number>>(
+          (summary, item) => {
+            summary[item.status] = (summary[item.status] ?? 0) + 1;
+            return summary;
+          },
+          {},
+        );
+        await this.insertAudit(client, actor, {
+          action: "comment.bulk_moderation_completed",
+          resourceType: "moderation_bulk_preview",
+          resourceId: previewId,
+          correlationId,
+          metadata: { counts },
+        });
+        return result;
+      }
+      const existing = await client.query<
+        { readonly result: unknown } & QueryResultRow
+      >(
+        `SELECT "result" FROM "moderation_bulk_previews"
+          WHERE "id" = $1::uuid AND "idempotencyKey" = $2`,
+        [previewId, idempotencyKey],
+      );
+      const stored = existing.rows[0]?.result;
+      if (stored === undefined || stored === null) {
+        throw new DomainError(
+          "VALIDATION_ERROR",
+          "Bulk moderation preview could not be completed",
+        );
+      }
+      return bulkResultItems(stored);
+    });
+  }
+
   public async requestModeration(
     actor: WorkspaceActor,
     input: {
@@ -1099,10 +1433,57 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
       readonly action: "IGNORE" | "REPLY" | "FLAG" | "HIDE" | "DELETE";
       readonly reason: string;
       readonly text?: string;
+      readonly idempotencyKey: string;
       readonly correlationId: string;
     },
   ): Promise<ModerationActionView> {
     return this.withContext(actor, "write", async (client) => {
+      const requestedPayload =
+        input.action === "REPLY" ? { text: input.text } : {};
+      await client.query(
+        `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
+        [`${actor.workspaceId}:moderation:${input.idempotencyKey}`],
+      );
+      const existing = await client.query<
+        (ModerationActionRow & {
+          readonly actorUserId: string | null;
+          readonly requestedPayload: unknown;
+        }) &
+          QueryResultRow
+      >(
+        `
+          SELECT "id"::text AS "id", "commentId"::text AS "commentId",
+            "actorUserId"::text AS "actorUserId", "action"::text AS "action",
+            "status"::text AS "status", "reason", "requestedPayload", "createdAt"
+          FROM "moderation_actions" WHERE "idempotencyKey" = $1
+          FOR UPDATE
+        `,
+        [input.idempotencyKey],
+      );
+      const existingAction = existing.rows[0];
+      if (existingAction !== undefined) {
+        if (
+          existingAction.commentId !== input.commentId ||
+          existingAction.actorUserId !== actor.userId ||
+          existingAction.action !== input.action ||
+          existingAction.reason !== input.reason ||
+          JSON.stringify(existingAction.requestedPayload) !==
+            JSON.stringify(requestedPayload)
+        ) {
+          throw new DomainError(
+            "VALIDATION_ERROR",
+            "Idempotency key was already used for a different moderation request",
+          );
+        }
+        return {
+          id: existingAction.id,
+          commentId: existingAction.commentId,
+          action: existingAction.action,
+          status: existingAction.status,
+          reason: existingAction.reason,
+          createdAt: existingAction.createdAt.toISOString(),
+        };
+      }
       const capabilityKey =
         input.action === "REPLY"
           ? "COMMENTS_REPLY"
@@ -1168,8 +1549,8 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
           completed ? "COMPLETED" : "APPROVED",
           input.reason,
           JSON.stringify(capabilitySnapshot),
-          `moderation:${actionId}`,
-          JSON.stringify(input.action === "REPLY" ? { text: input.text } : {}),
+          input.idempotencyKey,
+          JSON.stringify(requestedPayload),
           completed ? new Date() : null,
         ],
       );

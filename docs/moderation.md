@@ -53,7 +53,11 @@ key.
 Queue items show original comment, platform/account/post, provider status, AI labels and
 confidence, reason, matching rules and exact supported operations. The moderator can
 ignore, edit/submit a reply, hide/unhide, delete or block only where separately supported.
-Bulk operations provide a per-item preview and confirmation for destructive actions.
+Bulk operations provide a five-minute, per-item capability preview and confirmation for
+analysis, flag, ignore, hide and delete. Only the SHA-256 hash of the opaque preview
+token is stored. Execution binds the preview to one workspace/user and one required
+idempotency key, can safely resume after a client retry, rechecks capabilities in each
+normal action request and returns `207 Multi-Status` for mixed outcomes.
 
 ## Audit and reversibility
 
@@ -76,6 +80,8 @@ redacted provider result and reversibility flag, writes a system audit record an
 `moderation.completed` through the outbox. The original human request remains a
 separate audit entry. The Inbox exposes reply controls only where the account reports
 `COMMENTS_REPLY`, and reply text is validated server-side before it is queued.
+Selection and “all visible” controls expose destructive bulk buttons only when every
+selected item currently advertises the relevant capability.
 
 The Automations page provides brand/account scoping, multiple `ALL`/`ANY` predicates,
 confidence threshold, action selection, explicit per-rule automod consent and

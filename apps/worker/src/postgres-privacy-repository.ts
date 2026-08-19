@@ -215,6 +215,10 @@ export class PostgresPrivacyProcessingRepository implements PrivacyRepository {
           [policy.workspaceId, policy.notificationDays],
         );
         await client.query(
+          `DELETE FROM "moderation_bulk_previews" WHERE "workspaceId" = $1::uuid AND "expiresAt" < NOW() - INTERVAL '1 day'`,
+          [policy.workspaceId],
+        );
+        await client.query(
           `DELETE FROM "audit_logs" WHERE "workspaceId" = $1::uuid AND "occurredAt" < NOW() - ($2::integer * INTERVAL '1 day')`,
           [policy.workspaceId, policy.auditDays],
         );

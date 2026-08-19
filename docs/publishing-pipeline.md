@@ -50,9 +50,11 @@ a tenant projection; the shared deployment key/ledger is inaccessible to the API
 
 ## Idempotency and uncertain outcomes
 
-The API accepts `Idempotency-Key` for request creation. Each target receives a separate
-stable key derived from immutable target identity—not attempt number. The database
-uniquely constrains it. Provider-native idempotency is used where available.
+The API requires `Idempotency-Key` for request creation and binds it to workspace,
+requesting user, content and exact schedule/timezone. Key reuse with a changed request
+is rejected. Each target receives a separate stable key derived from immutable target
+identity—not attempt number. Both levels are uniquely constrained in PostgreSQL.
+Provider-native idempotency is used where available.
 
 If a connection drops after bytes were sent, the attempt becomes `OUTCOME_UNKNOWN` and
 the target `RECONCILING`. The worker queries upload/status/post listings with provider

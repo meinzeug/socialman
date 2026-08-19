@@ -9,8 +9,18 @@ import {
   StatusBadge,
   formatDate,
 } from "../../../components/ui";
-import { apiRequest, workspacePath } from "../../../lib/api";
-import type { ModerationAction, UnifiedComment } from "../../../lib/types";
+import {
+  apiRequest,
+  createIdempotencyKey,
+  workspacePath,
+} from "../../../lib/api";
+import type {
+  BulkModerationAction,
+  BulkModerationPreview,
+  BulkModerationResult,
+  ModerationAction,
+  UnifiedComment,
+} from "../../../lib/types";
 import type { AIAnalysisRequest } from "../../../lib/types";
 import { subscribeWorkspaceRefresh } from "../../../lib/workspace-events";
 import { useAuth } from "../../providers";
@@ -21,6 +31,7 @@ export default function InboxPage() {
     null,
   );
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
   const [query, setQuery] = useState("");
   const [unanswered, setUnanswered] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -38,6 +49,9 @@ export default function InboxPage() {
         workspacePath(workspaceId, `comments?${parameters.toString()}`),
       );
       setComments(result);
+      setSelectedIds((current) =>
+        current.filter((id) => result.some((comment) => comment.id === id)),
+      );
       setSelectedId((current) =>
         current !== null && result.some((comment) => comment.id === current)
           ? current
@@ -66,6 +80,14 @@ export default function InboxPage() {
     () => comments?.find((comment) => comment.id === selectedId) ?? null,
     [comments, selectedId],
   );
+  const selectedComments = useMemo(
+    () => comments?.filter((comment) => selectedIds.includes(comment.id)) ?? [],
+    [comments, selectedIds],
+  );
+  const allVisibleSelected =
+    comments !== null &&
+    comments.length > 0 &&
+    selectedIds.length === comments.length;
 
   useEffect(() => {
     setReplyText(selected?.analysis?.suggestedReply ?? "");
@@ -81,6 +103,7 @@ export default function InboxPage() {
         workspacePath(workspaceId, `comments/${selected.id}/moderation`),
         {
           method: "POST",
+          headers: { "Idempotency-Key": createIdempotencyKey("moderation") },
           body: JSON.stringify({
             action,
             reason: "Manual decision in Unified Inbox",
@@ -131,6 +154,62 @@ export default function InboxPage() {
     }
   }
 
+  async function bulk(action: BulkModerationAction): Promise<void> {
+    if (workspaceId === null || selectedIds.length === 0) return;
+    setWorking(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const preview = await apiRequest<BulkModerationPreview>(
+        workspacePath(workspaceId, "comments/bulk/preview"),
+        {
+          method: "POST",
+          body: JSON.stringify({
+            commentIds: selectedIds,
+            action,
+            reason: `Human-confirmed bulk ${action.toLowerCase()}`,
+          }),
+        },
+      );
+      const allowed = preview.items.filter((item) => item.allowed).length;
+      const blocked = preview.items.length - allowed;
+      if (
+        !window.confirm(
+          `${String(allowed)} Aktion(en) ausführen${blocked > 0 ? `, ${String(blocked)} nicht unterstützt` : ""}? Die Vorschau läuft um ${formatDate(preview.expiresAt)} ab.`,
+        )
+      ) {
+        return;
+      }
+      const result = await apiRequest<readonly BulkModerationResult[]>(
+        workspacePath(workspaceId, "comments/bulk/execute"),
+        {
+          method: "POST",
+          headers: {
+            "Idempotency-Key": createIdempotencyKey("bulk-moderation"),
+          },
+          body: JSON.stringify({ previewToken: preview.token }),
+        },
+      );
+      const completed = result.filter(
+        (item) => item.status === "COMPLETED" || item.status === "QUEUED",
+      ).length;
+      const skipped = result.length - completed;
+      setNotice(
+        `${String(completed)} Bulk-Aktion(en) übernommen${skipped > 0 ? `, ${String(skipped)} übersprungen/fehlgeschlagen` : ""}.`,
+      );
+      setSelectedIds([]);
+      await load();
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Bulk-Moderation konnte nicht ausgeführt werden.",
+      );
+    } finally {
+      setWorking(false);
+    }
+  }
+
   return (
     <>
       <PageHeader
@@ -164,36 +243,121 @@ export default function InboxPage() {
                 Unbeantwortet
               </button>
             </div>
-            <div className="inbox-count">{comments.length} Kommentare</div>
-            <div className="comment-list">
-              {comments.map((comment) => (
+            <div className="inbox-count">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={allVisibleSelected}
+                  aria-label="Alle sichtbaren Kommentare auswählen"
+                  onChange={() =>
+                    setSelectedIds(
+                      allVisibleSelected
+                        ? []
+                        : comments.map((comment) => comment.id),
+                    )
+                  }
+                />
+                {comments.length} Kommentare
+              </label>
+              <span>{selectedIds.length} ausgewählt</span>
+            </div>
+            {selectedIds.length === 0 ? null : (
+              <div
+                className="inbox-bulk-bar"
+                role="toolbar"
+                aria-label="Bulk-Aktionen"
+              >
                 <button
                   type="button"
-                  className={comment.id === selectedId ? "active" : ""}
-                  key={comment.id}
-                  onClick={() => setSelectedId(comment.id)}
+                  disabled={working}
+                  onClick={() => void bulk("ANALYZE")}
                 >
-                  <span className="platform-avatar">
-                    {comment.platform.slice(0, 2).toUpperCase()}
-                  </span>
-                  <span className="comment-preview">
-                    <span>
-                      <strong>{comment.authorName}</strong>
-                      <small>{formatDate(comment.publishedAt)}</small>
-                    </span>
-                    <b>{comment.accountDisplayName}</b>
-                    <p>{comment.text}</p>
-                    <span className="comment-flags">
-                      {comment.needsReview ? <em>Review</em> : null}
-                      {comment.answered ? <em>Beantwortet</em> : null}
-                      {comment.analysis?.classifications
-                        .slice(0, 2)
-                        .map((value) => (
-                          <em key={value}>{value}</em>
-                        ))}
-                    </span>
-                  </span>
+                  KI analysieren
                 </button>
+                <button
+                  type="button"
+                  disabled={working}
+                  onClick={() => void bulk("FLAG")}
+                >
+                  Markieren
+                </button>
+                <button
+                  type="button"
+                  disabled={working}
+                  onClick={() => void bulk("IGNORE")}
+                >
+                  Ignorieren
+                </button>
+                {selectedComments.every(
+                  (comment) => comment.capabilities.hide,
+                ) ? (
+                  <button
+                    type="button"
+                    className="warning-button"
+                    disabled={working}
+                    onClick={() => void bulk("HIDE")}
+                  >
+                    Verbergen
+                  </button>
+                ) : null}
+                {selectedComments.every(
+                  (comment) => comment.capabilities.delete,
+                ) ? (
+                  <button
+                    type="button"
+                    className="danger-button"
+                    disabled={working}
+                    onClick={() => void bulk("DELETE")}
+                  >
+                    Löschen
+                  </button>
+                ) : null}
+              </div>
+            )}
+            <div className="comment-list">
+              {comments.map((comment) => (
+                <div className="comment-list-item" key={comment.id}>
+                  <label className="comment-selector">
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.includes(comment.id)}
+                      aria-label={`Kommentar von ${comment.authorName} auswählen`}
+                      onChange={() =>
+                        setSelectedIds((current) =>
+                          current.includes(comment.id)
+                            ? current.filter((id) => id !== comment.id)
+                            : [...current, comment.id],
+                        )
+                      }
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className={comment.id === selectedId ? "active" : ""}
+                    onClick={() => setSelectedId(comment.id)}
+                  >
+                    <span className="platform-avatar">
+                      {comment.platform.slice(0, 2).toUpperCase()}
+                    </span>
+                    <span className="comment-preview">
+                      <span>
+                        <strong>{comment.authorName}</strong>
+                        <small>{formatDate(comment.publishedAt)}</small>
+                      </span>
+                      <b>{comment.accountDisplayName}</b>
+                      <p>{comment.text}</p>
+                      <span className="comment-flags">
+                        {comment.needsReview ? <em>Review</em> : null}
+                        {comment.answered ? <em>Beantwortet</em> : null}
+                        {comment.analysis?.classifications
+                          .slice(0, 2)
+                          .map((value) => (
+                            <em key={value}>{value}</em>
+                          ))}
+                      </span>
+                    </span>
+                  </button>
+                </div>
               ))}
             </div>
           </div>

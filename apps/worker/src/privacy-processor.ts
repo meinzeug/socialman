@@ -35,6 +35,7 @@ export const PRIVACY_EXPORT_TABLES = [
   "moderation_rules",
   "moderation_rule_evaluations",
   "moderation_actions",
+  "moderation_bulk_previews",
   "webhook_events",
   "sync_cursors",
   "outbox_events",

@@ -230,6 +230,7 @@ model User {
   createdContent            ContentItem[]              @relation("ContentCreator")
   requestedJobs             PublishingJob[]            @relation("PublishingRequester")
   moderationActions         ModerationAction[]         @relation("ModerationActor")
+  moderationBulkPreviews    ModerationBulkPreview[]
   auditLogs                 AuditLog[]                 @relation("AuditActor")
   oauthAuthorizationStates  OAuthAuthorizationState[]
   requestedPrivacyExports   PrivacyExport[]            @relation("PrivacyExportRequester")
@@ -313,6 +314,7 @@ model Workspace {
   moderationRules           ModerationRule[]
   moderationRuleEvaluations ModerationRuleEvaluation[]
   moderationActions         ModerationAction[]
+  moderationBulkPreviews    ModerationBulkPreview[]
   webhookEvents             WebhookEvent[]
   syncCursors               SyncCursor[]
   outboxEvents              OutboxEvent[]
@@ -628,6 +630,7 @@ model PublishingJob {
   requestedById String              @db.Uuid
   status        PublishingJobStatus @default(DRAFT)
   correlationId String              @db.VarChar(200)
+  idempotencyKey String              @db.VarChar(200)
   scheduledAt   DateTime?           @db.Timestamptz(3)
   requestedZone String?             @db.VarChar(100)
   createdAt     DateTime            @default(now()) @db.Timestamptz(3)
@@ -638,6 +641,7 @@ model PublishingJob {
   targets       PublishingTarget[]
 
   @@unique([workspaceId, id])
+  @@unique([workspaceId, idempotencyKey])
   @@index([workspaceId, status, scheduledAt, id])
   @@map("publishing_jobs")
 }
@@ -1046,6 +1050,29 @@ model ModerationAction {
   @@index([workspaceId, status, nextAttemptAt, createdAt(sort: Desc)])
   @@index([commentId, createdAt(sort: Desc)])
   @@map("moderation_actions")
+}
+
+model ModerationBulkPreview {
+  id             String    @id @default(uuid()) @db.Uuid
+  workspaceId    String    @db.Uuid
+  requestedById  String    @db.Uuid
+  tokenHash      String    @unique @db.Char(64)
+  action         String    @db.VarChar(40)
+  reason         String    @db.Text
+  commentIds     String[]  @db.Uuid
+  preview        Json
+  idempotencyKey String?   @db.VarChar(200)
+  result         Json?
+  expiresAt      DateTime  @db.Timestamptz(3)
+  consumedAt     DateTime? @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  workspace      Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  requestedBy    User      @relation(fields: [requestedById], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, id])
+  @@unique([workspaceId, idempotencyKey])
+  @@index([workspaceId, expiresAt, consumedAt])
+  @@map("moderation_bulk_previews")
 }
 
 model WebhookEvent {

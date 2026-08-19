@@ -116,6 +116,14 @@ function createFakes() {
       reason: "Spam",
       createdAt: "2026-08-18T00:00:00.000Z",
     }),
+    createBulkModerationPreview: vi.fn().mockResolvedValue({
+      token: "p".repeat(43),
+      expiresAt: "2026-08-19T00:05:00.000Z",
+      action: "HIDE",
+      items: [],
+    }),
+    claimBulkModerationPreview: vi.fn(),
+    completeBulkModerationPreview: vi.fn(),
     requestCommentAnalysis: vi.fn().mockResolvedValue({
       id: "54a4efb5-46e8-4eca-950a-faa395f1be4c",
       commentId: "c1b49b87-94a8-4e64-85bd-46ad48769890",
@@ -304,6 +312,7 @@ describe("workspace routes", () => {
       headers: {
         cookie: `__Host-socialman_session=${"t".repeat(43)}`,
         origin: "https://app.example.test",
+        "idempotency-key": "publish-request-test-0001",
       },
       payload: {},
     });
@@ -406,6 +415,7 @@ describe("workspace routes", () => {
       headers: {
         cookie: `__Host-socialman_session=${"t".repeat(43)}`,
         origin: "https://app.example.test",
+        "idempotency-key": "moderation-request-test-0001",
       },
       payload: { action: "HIDE", reason: "Spam" },
     });
@@ -444,6 +454,7 @@ describe("workspace routes", () => {
       headers: {
         cookie: `__Host-socialman_session=${"t".repeat(43)}`,
         origin: "https://app.example.test",
+        "idempotency-key": "moderation-request-test-0002",
       },
       payload: {
         action: "REPLY",
@@ -460,6 +471,89 @@ describe("workspace routes", () => {
         text: "Danke für deine Frage!",
       }),
     );
+  });
+
+  it("previews and executes bulk moderation with per-item capability outcomes", async () => {
+    const fakes = createFakes();
+    const api = await testApi(fakes);
+    const firstCommentId = "c1b49b87-94a8-4e64-85bd-46ad48769890";
+    const secondCommentId = "c1b49b87-94a8-4e64-85bd-46ad48769891";
+    fakes.repository.createBulkModerationPreview.mockResolvedValue({
+      token: "p".repeat(43),
+      expiresAt: "2026-08-19T00:05:00.000Z",
+      action: "HIDE",
+      items: [
+        { commentId: firstCommentId, allowed: true, reason: null },
+        {
+          commentId: secondCommentId,
+          allowed: false,
+          reason: "Action HIDE is unavailable for this account",
+        },
+      ],
+    });
+    const preview = await api.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/comments/bulk/preview`,
+      headers: {
+        cookie: `__Host-socialman_session=${"t".repeat(43)}`,
+        origin: "https://app.example.test",
+      },
+      payload: {
+        commentIds: [firstCommentId, secondCommentId],
+        action: "HIDE",
+        reason: "Bulk spam cleanup",
+      },
+    });
+    expect(preview.statusCode).toBe(200);
+    expect(preview.json()).toMatchObject({
+      data: { items: [{ allowed: true }, { allowed: false }] },
+    });
+
+    const results = [
+      {
+        commentId: firstCommentId,
+        status: "QUEUED" as const,
+        resourceId: "5af5e55d-c842-4dbc-b2a4-19a66f85a6be",
+        error: null,
+      },
+      {
+        commentId: secondCommentId,
+        status: "SKIPPED" as const,
+        resourceId: null,
+        error: "Action HIDE is unavailable for this account",
+      },
+    ];
+    fakes.repository.claimBulkModerationPreview.mockResolvedValue({
+      id: "b4a66ca8-9c07-4f12-a09d-c01aed0cc7c9",
+      action: "HIDE",
+      reason: "Bulk spam cleanup",
+      items: [
+        { commentId: firstCommentId, allowed: true, reason: null },
+        {
+          commentId: secondCommentId,
+          allowed: false,
+          reason: "Action HIDE is unavailable for this account",
+        },
+      ],
+      existingResult: null,
+    });
+    fakes.repository.completeBulkModerationPreview.mockResolvedValue(results);
+    const execute = await api.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/comments/bulk/execute`,
+      headers: {
+        cookie: `__Host-socialman_session=${"t".repeat(43)}`,
+        origin: "https://app.example.test",
+        "idempotency-key": "bulk-moderation-test-0001",
+      },
+      payload: { previewToken: "p".repeat(43) },
+    });
+
+    expect(execute.statusCode).toBe(207);
+    expect(execute.json()).toMatchObject({
+      data: [{ status: "QUEUED" }, { status: "SKIPPED" }],
+    });
+    expect(fakes.repository.requestModeration).toHaveBeenCalledTimes(1);
   });
 
   it("queues schema-validated comment analysis with moderation permission", async () => {

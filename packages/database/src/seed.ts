@@ -201,18 +201,19 @@ async function seedDatabase(
     `
       INSERT INTO "publishing_jobs" (
         "id", "workspaceId", "contentItemId", "requestedById", "status",
-        "correlationId", "scheduledAt", "requestedZone", "updatedAt"
+        "correlationId", "idempotencyKey", "scheduledAt", "requestedZone", "updatedAt"
       )
       SELECT
         seed."id", $1::uuid, seed."contentItemId", $2::uuid,
         seed."status"::"PublishingJobStatus", seed."correlationId",
-        seed."scheduledAt", 'Europe/Berlin', NOW()
+        'seed:' || seed."id"::text, seed."scheduledAt", 'Europe/Berlin', NOW()
       FROM jsonb_to_recordset($3::jsonb) AS seed(
         "id" uuid, "contentItemId" uuid, "status" text, "correlationId" text,
         "scheduledAt" timestamptz
       )
       ON CONFLICT ("id") DO UPDATE SET
         "status" = EXCLUDED."status", "scheduledAt" = EXCLUDED."scheduledAt",
+        "idempotencyKey" = EXCLUDED."idempotencyKey",
         "updatedAt" = NOW()
     `,
     [data.workspaceId, data.userId, json(data.publishingJobs)],

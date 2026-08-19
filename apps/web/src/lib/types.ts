@@ -178,6 +178,27 @@ export interface ModerationAction {
   readonly createdAt: string;
 }
 
+export type BulkModerationAction =
+  "IGNORE" | "FLAG" | "HIDE" | "DELETE" | "ANALYZE";
+
+export interface BulkModerationPreview {
+  readonly token: string;
+  readonly expiresAt: string;
+  readonly action: BulkModerationAction;
+  readonly items: readonly {
+    readonly commentId: string;
+    readonly allowed: boolean;
+    readonly reason: string | null;
+  }[];
+}
+
+export interface BulkModerationResult {
+  readonly commentId: string;
+  readonly status: "QUEUED" | "COMPLETED" | "SKIPPED" | "FAILED";
+  readonly resourceId: string | null;
+  readonly error: string | null;
+}
+
 export interface AIAnalysisRequest {
   readonly id: string;
   readonly commentId: string;

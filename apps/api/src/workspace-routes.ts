@@ -28,6 +28,7 @@ const commentParamsSchema = workspaceParamsSchema
   .strict();
 
 const contentKindSchema = z.enum(["TEXT", "IMAGE", "VIDEO", "SHORT", "STORY"]);
+const idempotencyKeySchema = z.string().trim().min(16).max(200);
 
 const brandProfileBodySchema = z
   .object({
@@ -161,6 +162,35 @@ const moderationBodySchema = z
       });
     }
   });
+
+const bulkModerationActionSchema = z.enum([
+  "IGNORE",
+  "FLAG",
+  "HIDE",
+  "DELETE",
+  "ANALYZE",
+]);
+
+const bulkModerationPreviewBodySchema = z
+  .object({
+    commentIds: z.array(z.uuid()).min(1).max(100),
+    action: bulkModerationActionSchema,
+    reason: z.string().trim().min(1).max(1_000).default("Bulk moderation"),
+  })
+  .strict()
+  .superRefine((body, context) => {
+    if (new Set(body.commentIds).size !== body.commentIds.length) {
+      context.addIssue({
+        code: "custom",
+        message: "Each comment can only appear once",
+        path: ["commentIds"],
+      });
+    }
+  });
+
+const bulkModerationExecuteBodySchema = z
+  .object({ previewToken: z.string().min(40).max(100) })
+  .strict();
 
 export type ContentKind = z.output<typeof contentKindSchema>;
 
@@ -350,6 +380,36 @@ export interface ModerationActionView {
   readonly createdAt: string;
 }
 
+export type BulkModerationAction = z.output<typeof bulkModerationActionSchema>;
+
+export interface BulkModerationPreviewItem {
+  readonly commentId: string;
+  readonly allowed: boolean;
+  readonly reason: string | null;
+}
+
+export interface BulkModerationResultItem {
+  readonly commentId: string;
+  readonly status: "QUEUED" | "COMPLETED" | "SKIPPED" | "FAILED";
+  readonly resourceId: string | null;
+  readonly error: string | null;
+}
+
+export interface BulkModerationPreviewView {
+  readonly token: string;
+  readonly expiresAt: string;
+  readonly action: BulkModerationAction;
+  readonly items: readonly BulkModerationPreviewItem[];
+}
+
+export interface ClaimedBulkModerationPreview {
+  readonly id: string;
+  readonly action: BulkModerationAction;
+  readonly reason: string;
+  readonly items: readonly BulkModerationPreviewItem[];
+  readonly existingResult: readonly BulkModerationResultItem[] | null;
+}
+
 export interface AIAnalysisRequestView {
   readonly id: string;
   readonly commentId: string;
@@ -392,6 +452,7 @@ export interface UpdateContentInput {
 
 export interface RequestPublishInput {
   readonly contentId: string;
+  readonly idempotencyKey: string;
   readonly scheduledAt?: string;
   readonly requestedZone?: string;
   readonly correlationId: string;
@@ -446,6 +507,7 @@ export interface WorkspaceRepository {
       readonly action: "IGNORE" | "REPLY" | "FLAG" | "HIDE" | "DELETE";
       readonly reason: string;
       readonly text?: string;
+      readonly idempotencyKey: string;
       readonly correlationId: string;
     },
   ): Promise<ModerationActionView>;
@@ -456,6 +518,26 @@ export interface WorkspaceRepository {
       readonly correlationId: string;
     },
   ): Promise<AIAnalysisRequestView>;
+  createBulkModerationPreview(
+    actor: WorkspaceActor,
+    input: {
+      readonly commentIds: readonly string[];
+      readonly action: BulkModerationAction;
+      readonly reason: string;
+    },
+  ): Promise<BulkModerationPreviewView>;
+  claimBulkModerationPreview(
+    actor: WorkspaceActor,
+    token: string,
+    idempotencyKey: string,
+  ): Promise<ClaimedBulkModerationPreview>;
+  completeBulkModerationPreview(
+    actor: WorkspaceActor,
+    previewId: string,
+    idempotencyKey: string,
+    result: readonly BulkModerationResultItem[],
+    correlationId: string,
+  ): Promise<readonly BulkModerationResultItem[]>;
 }
 
 export interface WorkspaceRoutesOptions {
@@ -683,6 +765,10 @@ export function registerWorkspaceRoutes(
     requireTrustedOrigin(request, options.allowedOrigin);
     const params = parseOrThrow(contentParamsSchema, request.params);
     const body = parseOrThrow(requestPublishBodySchema, request.body ?? {});
+    const idempotencyKey = parseOrThrow(
+      idempotencyKeySchema,
+      request.headers["idempotency-key"],
+    );
     const { actor } = await authorize(
       request,
       options,
@@ -691,6 +777,7 @@ export function registerWorkspaceRoutes(
     );
     const publishingJob = await options.repository.requestPublish(actor, {
       contentId: params.contentId,
+      idempotencyKey,
       ...(body.scheduledAt === undefined
         ? {}
         : { scheduledAt: body.scheduledAt }),
@@ -745,10 +832,119 @@ export function registerWorkspaceRoutes(
     };
   });
 
+  api.post(`${base}/comments/bulk/preview`, async (request, reply) => {
+    requireTrustedOrigin(request, options.allowedOrigin);
+    const params = parseOrThrow(workspaceParamsSchema, request.params);
+    const body = parseOrThrow(bulkModerationPreviewBodySchema, request.body);
+    const { actor } = await authorize(
+      request,
+      options,
+      params.workspaceId,
+      "COMMENTS_MODERATE",
+    );
+    void reply.header("cache-control", "no-store");
+    return {
+      data: await options.repository.createBulkModerationPreview(actor, body),
+    };
+  });
+
+  api.post(`${base}/comments/bulk/execute`, async (request, reply) => {
+    requireTrustedOrigin(request, options.allowedOrigin);
+    const params = parseOrThrow(workspaceParamsSchema, request.params);
+    const body = parseOrThrow(bulkModerationExecuteBodySchema, request.body);
+    const idempotencyKey = parseOrThrow(
+      idempotencyKeySchema,
+      request.headers["idempotency-key"],
+    );
+    const { actor } = await authorize(
+      request,
+      options,
+      params.workspaceId,
+      "COMMENTS_MODERATE",
+    );
+    const preview = await options.repository.claimBulkModerationPreview(
+      actor,
+      body.previewToken,
+      idempotencyKey,
+    );
+    let result = preview.existingResult;
+    if (result === null) {
+      const processed: BulkModerationResultItem[] = [];
+      for (const [index, item] of preview.items.entries()) {
+        if (!item.allowed) {
+          processed.push({
+            commentId: item.commentId,
+            status: "SKIPPED",
+            resourceId: null,
+            error: item.reason,
+          });
+          continue;
+        }
+        try {
+          if (preview.action === "ANALYZE") {
+            const analysis = await options.repository.requestCommentAnalysis(
+              actor,
+              {
+                commentId: item.commentId,
+                correlationId: `${request.correlationId}:${String(index)}`,
+              },
+            );
+            processed.push({
+              commentId: item.commentId,
+              status: analysis.status === "COMPLETED" ? "COMPLETED" : "QUEUED",
+              resourceId: analysis.id,
+              error: null,
+            });
+          } else {
+            const action = await options.repository.requestModeration(actor, {
+              commentId: item.commentId,
+              action: preview.action,
+              reason: preview.reason,
+              idempotencyKey: `bulk:${preview.id}:${item.commentId}:${preview.action}`,
+              correlationId: `${request.correlationId}:${String(index)}`,
+            });
+            processed.push({
+              commentId: item.commentId,
+              status: action.status === "COMPLETED" ? "COMPLETED" : "QUEUED",
+              resourceId: action.id,
+              error: null,
+            });
+          }
+        } catch (error) {
+          processed.push({
+            commentId: item.commentId,
+            status: "FAILED",
+            resourceId: null,
+            error:
+              error instanceof DomainError
+                ? error.message
+                : "Item processing failed",
+          });
+        }
+      }
+      result = await options.repository.completeBulkModerationPreview(
+        actor,
+        preview.id,
+        idempotencyKey,
+        processed,
+        request.correlationId,
+      );
+    }
+    const hasPartial = result.some(
+      (item) => item.status === "SKIPPED" || item.status === "FAILED",
+    );
+    void reply.code(hasPartial ? 207 : 202).header("cache-control", "no-store");
+    return { data: result };
+  });
+
   api.post(`${base}/comments/:commentId/moderation`, async (request, reply) => {
     requireTrustedOrigin(request, options.allowedOrigin);
     const params = parseOrThrow(commentParamsSchema, request.params);
     const body = parseOrThrow(moderationBodySchema, request.body);
+    const idempotencyKey = parseOrThrow(
+      idempotencyKeySchema,
+      request.headers["idempotency-key"],
+    );
     const { actor } = await authorize(
       request,
       options,
@@ -759,6 +955,7 @@ export function registerWorkspaceRoutes(
       commentId: params.commentId,
       action: body.action,
       reason: body.reason,
+      idempotencyKey,
       ...(body.text === undefined ? {} : { text: body.text }),
       correlationId: request.correlationId,
     });

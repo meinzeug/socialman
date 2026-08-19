@@ -1859,17 +1859,63 @@ select:focus-visible {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.08em;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.inbox-count label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.inbox-count input,
+.comment-selector input {
+  accent-color: var(--accent);
+}
+.inbox-bulk-bar {
+  padding: 8px 12px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  background: var(--accent-soft);
+}
+.inbox-bulk-bar button {
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--text);
+  background: var(--surface);
+  font-size: 8px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.inbox-bulk-bar button:disabled {
+  opacity: 0.55;
+  cursor: wait;
 }
 .comment-list {
   max-height: 630px;
   overflow-y: auto;
 }
-.comment-list > button {
+.comment-list-item {
+  border-top: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+}
+.comment-selector {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 18px;
+  background: transparent;
+}
+.comment-list-item > button {
   width: 100%;
   min-height: 108px;
-  padding: 14px;
+  padding: 14px 14px 14px 2px;
   border: 0;
-  border-top: 1px solid var(--line);
   display: grid;
   grid-template-columns: 31px minmax(0, 1fr);
   gap: 10px;
@@ -1878,11 +1924,11 @@ select:focus-visible {
   text-align: left;
   cursor: pointer;
 }
-.comment-list > button:hover,
-.comment-list > button.active {
+.comment-list-item:hover,
+.comment-list-item:has(> button.active) {
   background: var(--surface-hover);
 }
-.comment-list > button.active {
+.comment-list-item:has(> button.active) {
   box-shadow: inset 3px 0 var(--accent);
 }
 .comment-preview {
