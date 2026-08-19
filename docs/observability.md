@@ -58,14 +58,33 @@ scrape_configs:
       - targets: [api.internal.example:443]
 ```
 
-## Tracing
+## Distributed tracing
 
-Correlation/causation fields form the stable propagation contract across API, outbox,
-worker and adapter boundaries. An OpenTelemetry SDK/collector may translate these into
-traces without changing job payloads or adding content to spans. Allowed span attributes
-are service, operation, route template, platform, safe error category, attempt and
-opaque internal job/account/workspace IDs. Raw content, provider payloads, URLs and all
-credentials are prohibited. Sampling and exporter failure must never block publishing.
+The production server images include the official Node.js OpenTelemetry zero-code
+instrumentation. It remains disabled unless the deployment sets:
+
+```text
+OTEL_NODE_OPTIONS=--require @opentelemetry/auto-instrumentations-node/register
+OTEL_EXPORTER_OTLP_ENDPOINT=https://collector.internal.example
+OTEL_EXPORTER_OTLP_HEADERS=<secret-manager injection>
+```
+
+Compose assigns distinct `social-man-api`, `social-man-worker` and
+`social-man-webhook` service names. The default allowlist instruments HTTP, Fastify,
+PostgreSQL, ioredis, DNS and network calls; filesystem and cloud-detector instrumentation
+are not enabled. OTLP metrics/log export stays off because metrics use the authenticated
+Prometheus endpoint and application logs remain structured stdout. Production keeps W3C
+Trace Context propagation, sends OTLP through private TLS and controls sampling through
+standard SDK/collector configuration.
+
+Correlation/causation fields remain the stable propagation contract across durable API,
+outbox, worker and adapter boundaries. Allowed span attributes are service, operation,
+route template, platform, safe error category and attempt. Raw content, provider
+payloads, URLs, query strings, cookies, credentials and tenant/account identifiers are
+prohibited. `OTEL_RESOURCE_ATTRIBUTES` is restricted to deployment metadata such as
+environment, region and release digest. Collector credentials belong in the platform
+secret manager, never `.env`, images or repository manifests. Sampling and exporter
+failure must never block requests or publishing.
 
 ## Initial alerts and SLO inputs
 

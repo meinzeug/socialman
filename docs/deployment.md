@@ -63,6 +63,10 @@ Local ports bind to loopback by default. Set `APP_BIND_ADDRESS` or
 requires a strong `METRICS_BEARER_TOKEN`. Expose it only to the private scraper over TLS,
 prefer a mounted token file on the Prometheus side and see
 [observability.md](observability.md) for labels and alert inputs.
+Optional OTLP tracing uses the official zero-code runtime included in server images.
+Enable it only with the documented `OTEL_NODE_OPTIONS` preload, a private TLS collector
+endpoint and secret-manager-injected headers. It is intentionally off in local/default
+Compose runs, so an absent collector cannot add retry noise or alter readiness.
 
 Live YouTube OAuth is disabled by default. Enabling it requires
 `ENABLE_YOUTUBE=true`, `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`, and the exact

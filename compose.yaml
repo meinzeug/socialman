@@ -45,6 +45,18 @@ x-app-environment: &app-environment
   META_LOGIN_CONFIGURATION_ID: ${META_LOGIN_CONFIGURATION_ID:-}
   META_GRAPH_VERSION: ${META_GRAPH_VERSION:-v26.0}
   META_WEBHOOK_VERIFY_TOKEN: ${META_WEBHOOK_VERIFY_TOKEN:-}
+  # Keep empty locally. Production enables the official zero-code SDK with
+  # --require @opentelemetry/auto-instrumentations-node/register.
+  NODE_OPTIONS: ${OTEL_NODE_OPTIONS:-}
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+  OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
+  OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL:-http/protobuf}
+  OTEL_LOGS_EXPORTER: none
+  OTEL_METRICS_EXPORTER: none
+  OTEL_NODE_ENABLED_INSTRUMENTATIONS: ${OTEL_NODE_ENABLED_INSTRUMENTATIONS:-http,fastify,pg,ioredis,dns,net}
+  OTEL_NODE_RESOURCE_DETECTORS: ${OTEL_NODE_RESOURCE_DETECTORS:-env,host,os,process}
+  OTEL_RESOURCE_ATTRIBUTES: ${OTEL_RESOURCE_ATTRIBUTES:-service.namespace=social-man}
+  OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER:-otlp}
 
 services:
   postgres:
@@ -169,6 +181,7 @@ services:
       DATABASE_URL: postgresql://socialman_app:${POSTGRES_APP_PASSWORD:-socialman_dev_app_password}@postgres:5432/socialman
       SESSION_SECRET: ${SESSION_SECRET:-replace-with-at-least-32-random-characters}
       SESSION_TTL_SECONDS: ${SESSION_TTL_SECONDS:-43200}
+      OTEL_SERVICE_NAME: social-man-api
     healthcheck:
       test:
         [
@@ -203,6 +216,7 @@ services:
     environment:
       <<: *app-environment
       WORKER_DATABASE_URL: postgresql://socialman_worker:${POSTGRES_WORKER_PASSWORD:-socialman_dev_worker_password}@postgres:5432/socialman
+      OTEL_SERVICE_NAME: social-man-worker
     init: true
     read_only: true
     restart: unless-stopped
@@ -258,6 +272,7 @@ services:
       WEBHOOK_DATABASE_URL: postgresql://socialman_webhook:${POSTGRES_WEBHOOK_PASSWORD:-socialman_dev_webhook_password}@postgres:5432/socialman
       WEBHOOK_HOST: 0.0.0.0
       WEBHOOK_PORT: 3002
+      OTEL_SERVICE_NAME: social-man-webhook
     init: true
     ports:
       - "${APP_BIND_ADDRESS:-127.0.0.1}:${WEBHOOK_PORT:-3002}:3002"

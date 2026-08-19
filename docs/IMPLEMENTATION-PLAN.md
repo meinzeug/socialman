@@ -493,7 +493,9 @@ tests remain production-environment gates.
 real database recovery/re-deletion verification, pinned CI, dependency/source/container
 scans, authenticated Prometheus process/HTTP metrics and recovery/release/provider/key/
 DLQ/privacy incident runbooks are implemented. CodeQL analysis and per-image CycloneDX
-SBOM artifacts are required CI gates with immutable action pins.
+SBOM artifacts are required CI gates with immutable action pins. Official opt-in Node.js
+OpenTelemetry auto-instrumentation exports bounded server traces through standard OTLP;
+metrics and application logs retain their separate controlled paths.
 Target-container CI, load/chaos/DAST, live-provider exercises, managed-KMS custody,
 alert delivery and independent manual penetration review remain release-environment
 gates rather than locally fabricated evidence.
