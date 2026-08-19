@@ -243,6 +243,7 @@ const analyticsSyncProcessor = new AnalyticsSyncProcessor({
   syncIntervalMs: config.ANALYTICS_SYNC_INTERVAL_MS,
   lookbackDays: config.ANALYTICS_LOOKBACK_DAYS,
   lookbackDaysByPlatform: {
+    facebook: Math.min(config.ANALYTICS_LOOKBACK_DAYS, 90),
     instagram: Math.min(config.ANALYTICS_LOOKBACK_DAYS, 90),
   },
   metrics: [
@@ -258,6 +259,7 @@ const analyticsSyncProcessor = new AnalyticsSyncProcessor({
     "subscribersLost",
   ],
   metricsByPlatform: {
+    facebook: ["page_media_view", "page_post_engagements"],
     instagram: ["views", "reach", "profile_views"],
   },
   postAnalyticsByPlatform: {

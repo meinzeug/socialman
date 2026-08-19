@@ -27,13 +27,17 @@ import {
   INSTAGRAM_CAPABILITIES,
 } from "./meta-capabilities.js";
 
-const VERIFIED_AT = "2026-08-18";
+const VERIFIED_AT = "2026-08-19";
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 const PULL_URL_TTL_SECONDS = 60 * 60;
 const CURSOR_MAX_BYTES = 32_768;
 const WEBHOOK_MAX_BYTES = 1024 * 1024;
 const INSTAGRAM_INSIGHTS_SOURCE =
   "https://www.postman.com/meta/instagram/documentation/6yqw8pt/instagram-api";
+const FACEBOOK_INSIGHTS_SOURCE =
+  "https://developers.facebook.com/docs/graph-api/reference/page/insights/";
+const FACEBOOK_ACCOUNT_ANALYTICS_DEFINITION_VERSION =
+  "meta-facebook-page-v26.0-2026-08-19";
 const INSTAGRAM_ACCOUNT_ANALYTICS_DEFINITION_VERSION =
   "meta-instagram-v26.0-2026-08-18";
 const INSTAGRAM_MEDIA_ANALYTICS_DEFINITION_VERSION =
@@ -149,6 +153,29 @@ const webhookPayloadSchema = z
   })
   .strict();
 const instagramInsightNameSchema = z.enum(["views", "reach", "profile_views"]);
+const facebookInsightNameSchema = z.enum([
+  "page_media_view",
+  "page_post_engagements",
+]);
+const facebookInsightsSchema = z.looseObject({
+  data: z
+    .array(
+      z.looseObject({
+        id: z.string().max(1_000).optional(),
+        name: facebookInsightNameSchema,
+        period: z.literal("day"),
+        values: z
+          .array(
+            z.looseObject({
+              value: z.number().nonnegative(),
+              end_time: z.string().min(1).max(100),
+            }),
+          )
+          .max(100),
+      }),
+    )
+    .max(2),
+});
 const instagramInsightsSchema = z.looseObject({
   data: z
     .array(
@@ -206,6 +233,29 @@ const INSTAGRAM_ANALYTICS_METRICS = {
 } as const satisfies Readonly<
   Record<
     z.output<typeof instagramInsightNameSchema>,
+    {
+      readonly normalizedName: string;
+      readonly definition: string;
+      readonly aggregationSafe: boolean;
+    }
+  >
+>;
+const FACEBOOK_ANALYTICS_METRICS = {
+  page_media_view: {
+    normalizedName: "VIEWS",
+    definition:
+      "Facebook Page media views: the provider-defined number of times Page content was played or displayed in the daily window. It is not interchangeable with legacy impressions.",
+    aggregationSafe: true,
+  },
+  page_post_engagements: {
+    normalizedName: "ENGAGEMENTS",
+    definition:
+      "Facebook Page post engagements reported by Page Insights for the daily window.",
+    aggregationSafe: true,
+  },
+} as const satisfies Readonly<
+  Record<
+    z.output<typeof facebookInsightNameSchema>,
     {
       readonly normalizedName: string;
       readonly definition: string;
@@ -1015,7 +1065,7 @@ export class MetaPlatformAdapter implements PlatformAdapter {
       context: PlatformCallContext,
       query: AnalyticsQuery,
     ): Promise<readonly AnalyticsMetric[]> =>
-      await this.queryInstagramAnalytics(context, query),
+      await this.queryMetaAnalytics(context, query),
   } as const;
 
   private async publishFacebook(
@@ -1455,16 +1505,129 @@ export class MetaPlatformAdapter implements PlatformAdapter {
     }
   }
 
+  private async queryMetaAnalytics(
+    context: PlatformCallContext,
+    query: AnalyticsQuery,
+  ): Promise<readonly AnalyticsMetric[]> {
+    if (this.options.platform === "facebook") {
+      return await this.queryFacebookAnalytics(context, query);
+    }
+    return await this.queryInstagramAnalytics(context, query);
+  }
+
+  private async queryFacebookAnalytics(
+    context: PlatformCallContext,
+    query: AnalyticsQuery,
+  ): Promise<readonly AnalyticsMetric[]> {
+    if (query.subjectType !== "ACCOUNT" || query.platformPostId !== undefined) {
+      throw new PlatformError(
+        "VALIDATION_ERROR",
+        "Facebook Page analytics only supports account-level reports",
+      );
+    }
+    const requested = [...new Set(query.metrics)];
+    const metrics = requested.flatMap((metric) => {
+      const parsed = facebookInsightNameSchema.safeParse(metric);
+      return parsed.success ? [parsed.data] : [];
+    });
+    if (metrics.length === 0 || metrics.length !== requested.length) {
+      throw new PlatformError(
+        "VALIDATION_ERROR",
+        "Facebook Page analytics contains an unsupported metric",
+      );
+    }
+    const startAt = new Date(query.startAt);
+    const endAt = new Date(query.endAt);
+    if (
+      !Number.isFinite(startAt.getTime()) ||
+      !Number.isFinite(endAt.getTime()) ||
+      startAt > endAt ||
+      endAt.getTime() - startAt.getTime() > 89 * 86_400_000
+    ) {
+      throw new PlatformError(
+        "VALIDATION_ERROR",
+        "Facebook Page analytics window must contain at most 90 days",
+      );
+    }
+    const until = new Date(endAt.getTime() + 86_400_000);
+    if (!Number.isFinite(until.getTime())) {
+      throw new PlatformError(
+        "VALIDATION_ERROR",
+        "Facebook Page analytics window end is invalid",
+      );
+    }
+    const credential = await this.options.credentials.getCredential(context);
+    const url = this.graphUrl(`${credential.providerAccountId}/insights`);
+    url.searchParams.set("metric", metrics.join(","));
+    url.searchParams.set("period", "day");
+    url.searchParams.set(
+      "since",
+      String(Math.floor(startAt.getTime() / 1_000)),
+    );
+    url.searchParams.set("until", String(Math.floor(until.getTime() / 1_000)));
+    const report = await requestJson(
+      this.request,
+      url,
+      {
+        headers: { authorization: `Bearer ${credential.accessToken}` },
+        signal: context.signal,
+      },
+      facebookInsightsSchema,
+      "Facebook Page insights",
+    );
+    if (report.data.some((series) => !metrics.includes(series.name))) {
+      throw new PlatformError(
+        "PLATFORM_ERROR",
+        "Facebook Page analytics returned an unrequested metric",
+      );
+    }
+    const seen = new Set<string>();
+    return report.data.flatMap((series) =>
+      series.values.map((point) => {
+        const windowEnd = this.metaInsightTime(
+          point.end_time,
+          "Facebook Page analytics",
+        );
+        if (windowEnd <= startAt || windowEnd > until) {
+          throw new PlatformError(
+            "PLATFORM_ERROR",
+            "Facebook Page analytics returned an observation outside the requested window",
+          );
+        }
+        const key = `${series.name}:${windowEnd.toISOString()}`;
+        if (seen.has(key)) {
+          throw new PlatformError(
+            "PLATFORM_ERROR",
+            "Facebook Page analytics report contains duplicate observations",
+          );
+        }
+        seen.add(key);
+        const definition = FACEBOOK_ANALYTICS_METRICS[series.name];
+        return {
+          providerMetric: series.name,
+          normalizedName: definition.normalizedName,
+          value: point.value,
+          unit: "COUNT" as const,
+          definition: definition.definition,
+          definitionVersion: FACEBOOK_ACCOUNT_ANALYTICS_DEFINITION_VERSION,
+          aggregationSafe: definition.aggregationSafe,
+          windowStart: new Date(windowEnd.getTime() - 86_400_000).toISOString(),
+          windowEnd: windowEnd.toISOString(),
+          raw: {
+            source: "facebook-graph-api",
+            sourceUrl: FACEBOOK_INSIGHTS_SOURCE,
+            period: series.period,
+            providerSeriesId: series.id ?? null,
+          },
+        };
+      }),
+    );
+  }
+
   private async queryInstagramAnalytics(
     context: PlatformCallContext,
     query: AnalyticsQuery,
   ): Promise<readonly AnalyticsMetric[]> {
-    if (this.options.platform !== "instagram") {
-      throw new PlatformError(
-        "VALIDATION_ERROR",
-        "Facebook Page Insights are not enabled in this adapter version",
-      );
-    }
     if (query.subjectType === "POST") {
       return await this.queryInstagramMediaAnalytics(context, query);
     }
@@ -1533,7 +1696,10 @@ export class MetaPlatformAdapter implements PlatformAdapter {
     const seen = new Set<string>();
     return report.data.flatMap((series) =>
       series.values.map((point) => {
-        const windowEnd = this.instagramInsightTime(point.end_time);
+        const windowEnd = this.metaInsightTime(
+          point.end_time,
+          "Instagram analytics",
+        );
         if (windowEnd <= startAt || windowEnd > until) {
           throw new PlatformError(
             "PLATFORM_ERROR",
@@ -1665,13 +1831,13 @@ export class MetaPlatformAdapter implements PlatformAdapter {
     });
   }
 
-  private instagramInsightTime(value: string): Date {
+  private metaInsightTime(value: string, reportName: string): Date {
     const normalized = value.replace(/([+-]\d{2})(\d{2})$/u, "$1:$2");
     const parsed = new Date(normalized);
     if (!Number.isFinite(parsed.getTime())) {
       throw new PlatformError(
         "PLATFORM_ERROR",
-        "Instagram analytics returned an invalid timestamp",
+        `${reportName} returned an invalid timestamp`,
       );
     }
     return parsed;

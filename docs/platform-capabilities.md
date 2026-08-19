@@ -1,6 +1,7 @@
 # Official Platform Capability Matrix
 
-Research date: **2026-08-15**  
+Research date: **2026-08-19**
+
 Policy: production integrations use only official, provider-approved APIs. No browser
 automation, private endpoint reverse engineering, cookie reuse or scraping is an
 acceptable fallback.
@@ -118,7 +119,7 @@ each, with daily reset at midnight Pacific Time.
 | Delete | ✅ | Graph comment delete | `pages_manage_engagement` | Only comments the Page can moderate; provider semantics determine reversibility. |
 | Hide/unhide | ✅ | comment `is_hidden` update | `pages_manage_engagement` | Page-moderatable comment; distinct from deletion. |
 | Likes/reactions | ✅/🟨 | reactions/likes edges and fields | Page read/manage engagement as operation requires | Read and Page reaction operations depend on object/task; never infer permission from counts alone. |
-| Analytics | 🟨 official; deployed adapter disabled | Page Insights | `read_insights`, Page read permissions | The API is official, but metric availability/windows vary by version and Page. Social MAN does not advertise the runtime capability until a pinned v26 metric catalog and approved-account evidence are present. |
+| Analytics | ✅ restricted account implementation; live approval pending | Page Insights | `read_insights`, Page read permissions | The deployed v26 adapter ingests definition-versioned daily `page_media_view` and `page_post_engagements` reports over windows of at most 90 days. Deprecated `page_impressions` is deliberately rejected and media views are not equated with legacy impressions. Metric availability still varies by Page; empty data is not zero. Approved-account evidence remains required before release. |
 | Webhooks | ✅ | Webhooks for Pages | `pages_manage_metadata` plus Page subscription/task | Verify signature and subscription; use dynamic `X-App-Usage`, `X-Page-Usage`, `X-Business-Use-Case-Usage`. |
 
 ### Threads

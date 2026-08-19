@@ -3,22 +3,23 @@
 ## Foundation
 
 Architecture truth, capability research, strict contracts, schema, configuration,
-infrastructure baseline and deterministic MockPlatform. This phase is complete only
-when the quality gate passes and Docker-backed schema/infrastructure tests run on an
-appropriate host.
+infrastructure baseline and deterministic MockPlatform are implemented. The final
+remote quality and Docker-backed schema/infrastructure gates run on every push.
 
 ## Demo vertical slice
 
 Authentication/demo workspace, seed data, media inspection, composer, target state
-machine, worker/outbox, dashboard, inbox, deterministic AI and human moderation reply.
-This is the first product milestone and must work without external credentials.
+machine, worker/outbox, dashboard, inbox, deterministic AI and human moderation reply
+are implemented as a credential-free vertical browser journey.
 
 ## External MVP
 
-YouTube first, then Instagram/Facebook. Each requires official app setup, review/audit
-where applicable, isolated test accounts, quota/cost observability and opt-in live
-contract evidence. TikTok publishing may proceed in parallel with review, but TikTok
-comments remain unavailable unless TikTok introduces an applicable official product.
+YouTube and Instagram/Facebook adapters, official request fixtures, quotas, encrypted
+OAuth and capability-aware UI are implemented. Promotion from fixture-verified code to
+an external MVP still requires official app setup, review/audit, isolated test accounts
+and opt-in live contract evidence. TikTok publishing may proceed after access, but
+TikTok comments remain unavailable unless TikTok introduces an applicable official
+product.
 
 ## Production beta
 

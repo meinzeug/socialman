@@ -605,6 +605,93 @@ describe("MetaPlatformAdapter webhooks", () => {
 });
 
 describe("MetaPlatformAdapter analytics", () => {
+  it("normalizes current Facebook Page daily insights without using deprecated impressions", async () => {
+    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      json({
+        data: [
+          {
+            id: "page-1/insights/page_media_view/day",
+            name: "page_media_view",
+            period: "day",
+            values: [{ value: 57, end_time: "2026-08-17T00:00:00+0000" }],
+          },
+          {
+            id: "page-1/insights/page_post_engagements/day",
+            name: "page_post_engagements",
+            period: "day",
+            values: [{ value: 13, end_time: "2026-08-17T00:00:00+0000" }],
+          },
+        ],
+      }),
+    );
+    const adapter = new MetaPlatformAdapter({
+      platform: "facebook",
+      appSecret,
+      credentials: credentials("page-1"),
+      fetch: request,
+    });
+
+    const report = await adapter.analytics.query(context(), {
+      subjectType: "ACCOUNT",
+      startAt: "2026-08-01T00:00:00.000Z",
+      endAt: "2026-08-16T00:00:00.000Z",
+      metrics: ["page_media_view", "page_post_engagements"],
+    });
+
+    expect(report).toEqual([
+      expect.objectContaining({
+        providerMetric: "page_media_view",
+        normalizedName: "VIEWS",
+        value: 57,
+        aggregationSafe: true,
+        windowStart: "2026-08-16T00:00:00.000Z",
+        windowEnd: "2026-08-17T00:00:00.000Z",
+      }),
+      expect.objectContaining({
+        providerMetric: "page_post_engagements",
+        normalizedName: "ENGAGEMENTS",
+        value: 13,
+      }),
+    ]);
+    expect(report[0]?.definition).toContain("not interchangeable");
+    expect(report[0]?.raw).toMatchObject({
+      source: "facebook-graph-api",
+      period: "day",
+    });
+    const url = request.mock.calls[0]?.[0];
+    expect(url).toBeInstanceOf(URL);
+    expect(url instanceof URL ? url.pathname : "").toBe(
+      "/v26.0/page-1/insights",
+    );
+    expect(url instanceof URL ? url.searchParams.get("metric") : null).toBe(
+      "page_media_view,page_post_engagements",
+    );
+    expect(url instanceof URL ? url.searchParams.get("period") : null).toBe(
+      "day",
+    );
+  });
+
+  it("preserves unavailable Facebook Page insight data as an empty report", async () => {
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(json({ data: [] }));
+    const adapter = new MetaPlatformAdapter({
+      platform: "facebook",
+      appSecret,
+      credentials: credentials("page-1"),
+      fetch: request,
+    });
+
+    await expect(
+      adapter.analytics.query(context(), {
+        subjectType: "ACCOUNT",
+        startAt: "2026-08-01T00:00:00.000Z",
+        endAt: "2026-08-16T00:00:00.000Z",
+        metrics: ["page_media_view"],
+      }),
+    ).resolves.toEqual([]);
+  });
+
   it("normalizes bounded Instagram daily account insights without equating reach and views", async () => {
     const request = vi.fn<typeof fetch>().mockResolvedValueOnce(
       json({
@@ -753,7 +840,7 @@ describe("MetaPlatformAdapter analytics", () => {
     );
   });
 
-  it("rejects unverified metrics and unsupported Facebook reports before I/O", async () => {
+  it("rejects unverified metrics and unsupported Facebook report shapes before I/O", async () => {
     const request = vi.fn<typeof fetch>();
     const instagram = new MetaPlatformAdapter({
       platform: "instagram",
@@ -778,7 +865,18 @@ describe("MetaPlatformAdapter analytics", () => {
       instagram.analytics.query(context(), query),
     ).rejects.toMatchObject({ category: "VALIDATION_ERROR" });
     await expect(
-      facebook.analytics.query(context(), { ...query, metrics: ["views"] }),
+      facebook.analytics.query(context(), {
+        ...query,
+        metrics: ["page_impressions"],
+      }),
+    ).rejects.toMatchObject({ category: "VALIDATION_ERROR" });
+    await expect(
+      facebook.analytics.query(context(), {
+        ...query,
+        subjectType: "POST",
+        platformPostId: "facebook-post-1",
+        metrics: ["page_media_view"],
+      }),
     ).rejects.toMatchObject({ category: "VALIDATION_ERROR" });
     await expect(
       instagram.analytics.query(context(), {

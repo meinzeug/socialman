@@ -443,8 +443,10 @@ checkpointed and polled; Facebook mutations and Instagram `media_publish` are
 checkpointed before their non-idempotent request and never blindly repeated after an
 ambiguous outcome. Meta receives one-hour signed pull URLs without storage credentials.
 Facebook Reel start/transfer/finish uses encrypted resumable checkpoints and an exact
-`rupload.facebook.com` destination allowlist. Facebook Page insights and live
-reviewed-account validation remain open. Definition-versioned Instagram daily account
+`rupload.facebook.com` destination allowlist. Definition-versioned Facebook Page daily
+`page_media_view` and `page_post_engagements` reports are fixture-tested against the
+pinned v26 request/response contract; deprecated impressions are rejected and live
+reviewed-account validation remains open. Definition-versioned Instagram daily account
 `views`, `reach`, `profile_views` and owned-Reel lifetime `shares`/`comments` reports are
 fixture-tested; post persistence is PostgreSQL-integration-tested, empty data is not
 converted to zero and reach is non-additive. Valid `X-App-Usage`, `X-Page-Usage` and
@@ -524,5 +526,5 @@ The credential-free vertical slice now includes Tasks **1.1–1.6**, **2.1–2.2
 analysis/human-execution core of **5.2–5.4**. Operational calendar, analytics, AI usage,
 notifications, audit, search and system projections are also live. Database recovery
 drills and CI/incident controls are implemented. Remaining external critical path:
-Facebook Page Insights evidence plus provider-approved YouTube/Meta live validation,
-production KMS/observability wiring and independent security/operations exercises.
+provider-approved YouTube/Meta live validation, production KMS/observability wiring and
+independent security/operations exercises.

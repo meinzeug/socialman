@@ -1,6 +1,6 @@
 # Social MAN
 
-Social MAN is a planned social-media operations platform built around four principles:
+Social MAN is a modular social-media operations platform built around four principles:
 
 - **One input → many networks**
 - **One inbox → all communities**
@@ -16,9 +16,11 @@ Social MAN never simulates unavailable APIs through scraping.
 
 ## Current scope
 
-The MVP targets a working vertical slice with a mock platform first, followed by
-YouTube and Meta (Instagram/Facebook). TikTok is prepared architecturally but its
-commercial comment-management limitations are explicit.
+The credential-free MVP vertical slice is implemented with MockPlatform. YouTube and
+Meta (Instagram/Facebook) are implemented behind feature flags and fixture-tested
+against their official APIs; enabling them for customers still requires provider
+credentials, app review/audit and isolated live-account evidence. TikTok is prepared
+architecturally, while its commercial comment-management limitations remain explicit.
 
 Start with:
 
@@ -72,7 +74,8 @@ standalone production web image contains no prefilled demo credential.
 
 ## Status
 
-This project is in the demo vertical-slice phase. Login, dashboard projections,
+This repository contains the complete credential-free vertical slice and the
+controlled-beta application baseline. Login, dashboard projections,
 account/capability views, content creation, target-level MockPlatform publishing,
 Unified Inbox reads, persistent AI analysis, reply/moderation execution, secure direct
 media upload, FFprobe inspection, versioned YouTube/Meta/Instagram FFmpeg delivery
@@ -101,7 +104,8 @@ behind `ENABLE_YOUTUBE`; it is not offered without configured Google credentials
 The worker refreshes expiring OAuth credentials through skip-locked leases, preserves
 non-rotated refresh tokens, applies bounded backoff and raises an audited reauthorization
 notification on terminal grants. A separately throttled scan warns once per concrete
-access/refresh-token expiry before that terminal state. YouTube resumable video publishing is fixture-tested:
+access/refresh-token expiry before that terminal state. YouTube resumable video
+publishing is fixture-tested:
 its provider session is encrypted before media transfer, interrupted uploads resume from
 the provider-confirmed offset, and public/unlisted visibility stays locked behind the
 post-audit release flag. A deployment-wide PostgreSQL quota ledger now reserves the
@@ -116,13 +120,15 @@ ceiling. YouTube custom
 thumbnails are retry-safe and fixture-tested. YouTube live-account validation plus Meta
 App Review/live-account validation remain release gates. Meta Page/Instagram account
 discovery plus Facebook text/image/video/Reel and Instagram JPEG/Reel/video-Story
-publishing are fixture-tested. Meta comment/reply fallback polling, explicit moderation mutations and
-signed webhook ingestion are also fixture-tested. Webhook bodies are encrypted at rest
+publishing are fixture-tested. Meta comment/reply fallback polling, explicit moderation
+mutations and signed webhook ingestion are also fixture-tested. Webhook bodies are
+encrypted at rest
 and duplicate deliveries wake tenant-safe official-API reconciliation only once.
 Definition-safe Instagram account and owned-Reel Insights are fixture- and
 PostgreSQL-integration-tested. Account observations and Reel lifetime observations use
-separate scopes and subject keys. Facebook Page Insights remain capability-disabled
-until the pinned v26 metric set has approved-account evidence. Facebook Reel
+separate scopes and subject keys. Facebook Page Insights imports the conservative v26
+daily `page_media_view` and `page_post_engagements` set, explicitly rejects deprecated
+impressions and remains live-release-gated by approved-account evidence. Facebook Reel
 upload hosts are allowlisted before credentials are sent, and upload phases use encrypted
 restart checkpoints to prevent duplicate public posts.
 Validated app, Page and business-use-case usage pressure is projected per
@@ -130,8 +136,9 @@ workspace/account without persisting access tokens or provider business IDs.
 The Settings area now exposes bounded retention policies, portable secret-free exports
 and an OWNER-only delayed Workspace deletion. Scheduling deletion freezes writes,
 revokes provider credentials, removes storage objects and finally cascades tenant data;
-only a hashed non-tenant receipt and expiring backups remain. Managed backup expiry and
-restore/re-deletion are still deployment release gates. A passing
+only a hashed non-tenant receipt and expiring backups remain. Encrypted backup,
+isolated restore and restoration-time re-deletion drills are automated; managed immutable
+backup expiry remains a deployment release gate. A passing
 mock or HTTP fixture does **not** imply that a real
 platform integration has been approved or
 credential-tested. Live integration status and prerequisites are tracked in
