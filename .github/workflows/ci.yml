@@ -152,7 +152,7 @@ jobs:
         run: docker compose config --quiet
 
       - name: Scan repository secrets and configuration
-        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # 0.36.0
         with:
           scan-type: fs
           scan-ref: .
@@ -232,7 +232,7 @@ jobs:
         run: docker rm --force social-man-web-production-check 2>/dev/null || true
 
       - name: Scan API image
-        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # 0.36.0
         with:
           image-ref: social-man-api:ci
           format: table
@@ -241,7 +241,7 @@ jobs:
           severity: HIGH,CRITICAL
 
       - name: Scan worker image
-        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # 0.36.0
         with:
           image-ref: social-man-worker:ci
           format: table
@@ -250,7 +250,7 @@ jobs:
           severity: HIGH,CRITICAL
 
       - name: Scan webhook image
-        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # 0.36.0
         with:
           image-ref: social-man-webhook:ci
           format: table
@@ -259,7 +259,7 @@ jobs:
           severity: HIGH,CRITICAL
 
       - name: Scan web image
-        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # 0.36.0
         with:
           image-ref: social-man-web:ci
           format: table
