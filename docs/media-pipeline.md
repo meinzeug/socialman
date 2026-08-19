@@ -10,6 +10,12 @@ workspace-prefixed key. The signature binds content type, content length and imm
 asset/workspace metadata. This follows the official AWS SDK v3
 [`PutObjectCommand` presigning pattern](https://docs.aws.amazon.com/sdk-for-javascript/v3/developer-guide/javascript_s3_code_examples.html).
 
+The storage adapter has separate private and public endpoints. API/worker operations use
+the private address, while upload/download signatures are calculated against the public
+S3 API origin that the browser or provider can actually resolve. Production refuses a
+missing or non-HTTPS public endpoint. Credentials and bucket names are identical, so the
+signature host is correct without exposing the private service address.
+
 Completion performs `HeadObject` and compares size, type and asset metadata. Passing
 that check moves the object only to `QUARANTINED`; it is never publishable yet.
 

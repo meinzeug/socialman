@@ -64,6 +64,11 @@ immutable-storage model and guarded restore procedure are documented in
 [Operations and Recovery](docs/operations.md). CI executes the complete PostgreSQL
 integration and encrypted recovery drill and builds/scans every production image.
 
+`npm run test:e2e:install` installs the isolated Chromium test runtime and
+`npm run test:e2e` executes the credential-free Playwright journey. CI runs it against
+the complete Compose stack, checks serious/critical WCAG findings and verifies that the
+standalone production web image contains no prefilled demo credential.
+
 ## Status
 
 This project is in the demo vertical-slice phase. Login, dashboard projections,

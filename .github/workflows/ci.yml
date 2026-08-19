@@ -141,7 +141,7 @@ jobs:
   containers:
     name: Container build and vulnerability scan
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - name: Check out source
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -167,6 +167,27 @@ jobs:
           docker build --target worker --tag social-man-worker:ci .
           docker build --target webhook --tag social-man-webhook:ci .
           docker build --target web --tag social-man-web:ci .
+
+      - name: Verify production web image excludes demo credentials
+        run: |
+          docker run --detach --name social-man-web-production-check \
+            --publish 127.0.0.1:3300:3000 social-man-web:ci
+          available=false
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:3300/login > "$RUNNER_TEMP/production-login.html"; then
+              available=true
+              break
+            fi
+            sleep 1
+          done
+          test "$available" = true
+          ! grep --quiet 'socialman-demo-only' "$RUNNER_TEMP/production-login.html"
+          ! grep --quiet 'Demo-Zugang vorausgefüllt' "$RUNNER_TEMP/production-login.html"
+          docker stop social-man-web-production-check
+
+      - name: Remove production web check container
+        if: always()
+        run: docker rm --force social-man-web-production-check 2>/dev/null || true
 
       - name: Scan API image
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # 0.35.0
@@ -220,6 +241,18 @@ jobs:
           curl --fail --silent --show-error http://127.0.0.1:3001/health
           curl --fail --silent --show-error http://127.0.0.1:3001/ready
           curl --fail --silent --show-error http://127.0.0.1:3000/login > /dev/null
+
+      - name: Set up Node.js for browser tests
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci
+      - run: npm run test:e2e:install
+
+      - name: Run credential-free browser journey
+        run: npm run test:e2e
 
       - name: Capture Compose diagnostics
         if: failure()

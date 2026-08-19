@@ -7,14 +7,14 @@
   --sidebar: #101c1a;
   --sidebar-soft: #192725;
   --text: #172320;
-  --muted: #6f7e79;
+  --muted: #62726d;
   --line: #dfe7e4;
   --line-strong: #cedbd7;
   --accent: #34d399;
   --accent-dark: #116149;
   --accent-soft: #dcf8ed;
   --success: #15966b;
-  --danger: #dc5a5a;
+  --danger: #b9383f;
   --danger-soft: #fff0ef;
   --warning: #b77a1b;
   --warning-soft: #fff8e6;
@@ -176,7 +176,7 @@ select:focus-visible {
 }
 .sidebar-nav p {
   margin: 0 10px 7px;
-  color: #60766f;
+  color: #7f968f;
   font-size: 9px;
   font-weight: 700;
   letter-spacing: 0.14em;

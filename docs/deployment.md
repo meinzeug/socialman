@@ -22,6 +22,14 @@ worker roles. Role initialization only runs on a fresh database volume.
 The idempotent demo seed requires `DEMO_MODE=true`, refuses production and creates one
 owner/workspace, three brands, six Mock accounts, twenty posts, two hundred comments,
 analytics and twenty-five human-review moderation items.
+The web image receives the same value as the explicit `NEXT_PUBLIC_DEMO_MODE` build
+argument. Only that non-production build prefills and displays the documented demo
+login; the default standalone production build contains neither.
+`S3_ENDPOINT` is the private server-to-storage address. `S3_PUBLIC_ENDPOINT` is used
+only when signing browser/provider URLs and therefore defaults to `http://localhost:9000`
+in Compose instead of leaking the internal `minio` hostname. Production requires an
+HTTPS public media origin; network policy should keep the private endpoint inaccessible
+from browsers.
 
 The same processes can be started on the host after `npm run build`:
 
@@ -151,5 +159,7 @@ incompatible adapter/state changes.
 
 The committed CI pipeline repeats application gates, PostgreSQL integration tests, the
 encrypted recovery drill, every production image build and HIGH/CRITICAL container
-scans. Local Docker was unavailable on the implementation host; container build and
-runtime evidence must therefore come from that required CI job before deployment.
+scans. It also starts the target Compose topology and executes the Playwright vertical
+journey, WCAG checks and responsive page sweep. Local Docker was unavailable on the
+implementation host; container build and runtime evidence must therefore come from that
+required CI job before deployment.

@@ -81,6 +81,9 @@ const publisher = createBullMqOutboxPublisher(
 );
 const storage = new S3ObjectStorage({
   endpoint: config.S3_ENDPOINT,
+  ...(config.S3_PUBLIC_ENDPOINT === undefined
+    ? {}
+    : { publicEndpoint: config.S3_PUBLIC_ENDPOINT }),
   region: config.S3_REGION,
   bucket: config.S3_BUCKET,
   accessKeyId: config.S3_ACCESS_KEY,

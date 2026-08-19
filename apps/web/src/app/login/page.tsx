@@ -6,11 +6,18 @@ import { useEffect, useState, type FormEvent } from "react";
 import { ApiError } from "../../lib/api";
 import { useAuth } from "../providers";
 
+const demoMode =
+  process.env["NEXT_PUBLIC_DEMO_MODE"] === "true" ||
+  (process.env["NEXT_PUBLIC_DEMO_MODE"] === undefined &&
+    process.env.NODE_ENV === "development");
+
 export default function LoginPage() {
   const router = useRouter();
   const { session, loading, login } = useAuth();
-  const [email, setEmail] = useState("demo@socialman.local");
-  const [password, setPassword] = useState("socialman-demo-only");
+  const [email, setEmail] = useState(demoMode ? "demo@socialman.local" : "");
+  const [password, setPassword] = useState(
+    demoMode ? "socialman-demo-only" : "",
+  );
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -109,13 +116,15 @@ export default function LoginPage() {
             {submitting ? "Anmeldung läuft …" : "Anmelden"}
             <span aria-hidden="true">→</span>
           </button>
-          <div className="demo-login-note">
-            <span>●</span>
-            <div>
-              <strong>Demo-Zugang vorausgefüllt</strong>
-              <p>Keine Social-Media-Credentials erforderlich.</p>
+          {demoMode ? (
+            <div className="demo-login-note">
+              <span>●</span>
+              <div>
+                <strong>Demo-Zugang vorausgefüllt</strong>
+                <p>Keine Social-Media-Credentials erforderlich.</p>
+              </div>
             </div>
-          </div>
+          ) : null}
         </form>
       </section>
     </main>

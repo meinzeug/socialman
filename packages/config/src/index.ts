@@ -8,6 +8,7 @@ export const SERVER_CONFIG_KEYS = [
   "WEBHOOK_DATABASE_URL",
   "REDIS_URL",
   "S3_ENDPOINT",
+  "S3_PUBLIC_ENDPOINT",
   "S3_HEALTH_URL",
   "S3_REGION",
   "S3_BUCKET",
@@ -95,6 +96,7 @@ const baseConfigSchema = z
     WEBHOOK_DATABASE_URL: z.url().startsWith("postgresql://").optional(),
     REDIS_URL: redisUrl,
     S3_ENDPOINT: z.url(),
+    S3_PUBLIC_ENDPOINT: z.url().optional(),
     S3_HEALTH_URL: z.url(),
     S3_REGION: z.string().min(1),
     S3_BUCKET: z.string().min(3).max(63),
@@ -232,6 +234,19 @@ const baseConfigSchema = z
     }
     if (config.NODE_ENV !== "production") {
       return;
+    }
+    if (config.S3_PUBLIC_ENDPOINT === undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["S3_PUBLIC_ENDPOINT"],
+        message: "Production public storage endpoint is required",
+      });
+    } else if (new URL(config.S3_PUBLIC_ENDPOINT).protocol !== "https:") {
+      context.addIssue({
+        code: "custom",
+        path: ["S3_PUBLIC_ENDPOINT"],
+        message: "Production public storage endpoint must use HTTPS",
+      });
     }
     if (
       config.SESSION_SECRET !== undefined &&

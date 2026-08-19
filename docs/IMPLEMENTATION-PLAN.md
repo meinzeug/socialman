@@ -21,6 +21,10 @@ of provider approval.
 - Implemented and browser-tested: Next.js operations shell, login, dashboard, content
   composer/library, account capability center, Unified Inbox, moderation queue and
   dark/light/system themes. The UI consumes authenticated APIs rather than static data.
+- Implemented: Playwright vertical journey and narrow-viewport suite, WCAG 2.1 A/AA
+  automated checks on login/dashboard, production-image demo-credential exclusion and
+  Compose-backed E2E execution in CI. Automated scanning found and closed initial
+  light-theme contrast defects.
 - Implemented and disposable-PostgreSQL-tested: workspace dashboard/account/brand/content
   endpoints, transactional content/outbox writes, optimistic content edits, publishing
   request creation, target capability checks, durable worker leases/retries, MockPlatform
@@ -212,8 +216,10 @@ disconnect resolves obsolete warnings.
 
 ### TASK 3.1 — Storage and secure upload
 
-**Status:** Implemented and unit/PostgreSQL tested; MinIO Compose integration remains a
-Docker-host release check.
+**Status:** Implemented and unit/PostgreSQL tested. Private server I/O and public signed
+URL origins are separated so browsers never receive an internal Compose hostname. The
+CI video journey covers MinIO upload, quarantine, FFprobe/FFmpeg processing and publish;
+its target-container execution remains a required Docker-host gate.
 
 - **Goal:** persist immutable, quarantined source media through a replaceable storage port.
 - **Files:** `packages/media/**`, API media module, worker media queue.
@@ -341,6 +347,11 @@ credentials and contract evidence remain deployment release gates.
   undo where supported and immutable audit evidence.
 
 ### TASK 5.4 — Reply assistant and vertical E2E
+
+**Status:** The credential-free browser journey covers login, global command palette,
+text content creation, Mock target publishing through `PUBLISHED`, Unified Inbox reply
+confirmation, serious/critical WCAG checks and responsive operations pages. CI runs it
+against the complete PostgreSQL/Redis/MinIO/API/worker/web Compose stack.
 
 - **Goal:** complete the required demo journey through an edited and published reply.
 - **Files:** brand profile/reply modules, moderation/inbox UI and E2E fixtures.

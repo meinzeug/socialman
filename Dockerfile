@@ -5,7 +5,9 @@ ARG NODE_IMAGE=node:22.23.2-alpine3.24
 FROM ${NODE_IMAGE} AS build
 WORKDIR /app
 ARG NEXT_PUBLIC_API_BASE_URL=http://localhost:3001
+ARG NEXT_PUBLIC_DEMO_MODE=false
 ENV NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL}
+ENV NEXT_PUBLIC_DEMO_MODE=${NEXT_PUBLIC_DEMO_MODE}
 RUN apk add --no-cache g++ make python3
 COPY . .
 RUN npm ci --ignore-scripts=false \

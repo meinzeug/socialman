@@ -62,6 +62,7 @@ export interface ObjectStorage {
 
 export interface S3ObjectStorageOptions {
   readonly endpoint: string;
+  readonly publicEndpoint?: string;
   readonly region: string;
   readonly bucket: string;
   readonly accessKeyId: string;
@@ -93,19 +94,31 @@ function storageFailure(operation: string, cause: unknown): DomainError {
 
 export class S3ObjectStorage implements ObjectStorage {
   private readonly client: S3Client;
+  private readonly publicClient: S3Client;
   private readonly now: () => Date;
 
   public constructor(private readonly options: S3ObjectStorageOptions) {
     this.now = options.now ?? (() => new Date());
-    this.client = new S3Client({
-      endpoint: options.endpoint,
+    const clientOptions = {
       region: options.region,
       forcePathStyle: options.forcePathStyle,
       credentials: {
         accessKeyId: options.accessKeyId,
         secretAccessKey: options.secretAccessKey,
       },
+    } as const;
+    this.client = new S3Client({
+      ...clientOptions,
+      endpoint: options.endpoint,
     });
+    this.publicClient =
+      options.publicEndpoint === undefined ||
+      options.publicEndpoint === options.endpoint
+        ? this.client
+        : new S3Client({
+            ...clientOptions,
+            endpoint: options.publicEndpoint,
+          });
   }
 
   public async createUploadUrl(
@@ -119,7 +132,7 @@ export class S3ObjectStorage implements ObjectStorage {
         ContentLength: request.sizeBytes,
         Metadata: { ...request.metadata },
       });
-      const url = await getSignedUrl(this.client, command, {
+      const url = await getSignedUrl(this.publicClient, command, {
         expiresIn: request.expiresInSeconds,
       });
       const metadataHeaders = Object.fromEntries(
@@ -147,7 +160,7 @@ export class S3ObjectStorage implements ObjectStorage {
   ): Promise<{ readonly url: string; readonly expiresAt: Date }> {
     try {
       const url = await getSignedUrl(
-        this.client,
+        this.publicClient,
         new GetObjectCommand({ Bucket: this.options.bucket, Key: key }),
         { expiresIn: expiresInSeconds },
       );

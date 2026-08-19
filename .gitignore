@@ -15,6 +15,9 @@ coverage/
 .next/
 .turbo/
 .eslintcache
+playwright-report/
+test-results/
+blob-report/
 
 # Local storage and database artifacts
 .data/

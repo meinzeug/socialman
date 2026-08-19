@@ -14,6 +14,7 @@ const validEnvironment = {
   WEBHOOK_DATABASE_URL: "postgresql://user:password@localhost:5432/socialman",
   REDIS_URL: "redis://localhost:6379",
   S3_ENDPOINT: "http://localhost:9000",
+  S3_PUBLIC_ENDPOINT: "http://localhost:9000",
   S3_HEALTH_URL: "http://localhost:9000/minio/health/ready",
   S3_REGION: "us-east-1",
   S3_BUCKET: "social-man-test",
@@ -181,9 +182,19 @@ describe("parseServerConfig", () => {
     const production = parseServerConfig({
       ...validEnvironment,
       NODE_ENV: "production",
+      S3_PUBLIC_ENDPOINT: "https://media.example.test",
       SESSION_SECRET: "s".repeat(64),
       TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
     });
     expect(production.NODE_ENV).toBe("production");
+    expect(() =>
+      parseServerConfig({
+        ...validEnvironment,
+        NODE_ENV: "production",
+        S3_PUBLIC_ENDPOINT: "http://media.example.test",
+        SESSION_SECRET: "s".repeat(64),
+        TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
+      }),
+    ).toThrow("S3_PUBLIC_ENDPOINT");
   });
 });
