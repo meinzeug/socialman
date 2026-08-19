@@ -944,6 +944,78 @@ select:focus-visible {
   justify-content: flex-end;
   gap: 6px;
 }
+.publishing-operations-panel {
+  margin-top: 18px;
+  padding: 20px;
+}
+.publishing-operations-panel > .panel-heading > small {
+  color: var(--muted);
+  font-size: 9px;
+}
+.publishing-job-stack {
+  margin-top: 15px;
+  display: grid;
+  gap: 10px;
+}
+.publishing-job-card {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-soft);
+}
+.publishing-job-card > header,
+.publishing-target-row,
+.publishing-job-card > header > span,
+.publishing-target-name,
+.publishing-target-actions {
+  display: flex;
+  align-items: center;
+}
+.publishing-job-card > header {
+  min-height: 50px;
+  padding: 10px 13px;
+  justify-content: space-between;
+  gap: 12px;
+}
+.publishing-job-card > header > span,
+.publishing-target-name {
+  min-width: 0;
+  align-items: flex-start;
+  flex-direction: column;
+}
+.publishing-job-card > header strong,
+.publishing-target-name strong {
+  font-size: 10px;
+}
+.publishing-job-card > header small,
+.publishing-target-name small {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 8px;
+}
+.publishing-target-list {
+  border-top: 1px solid var(--line);
+}
+.publishing-target-row {
+  min-height: 58px;
+  padding: 8px 13px;
+  grid-template-columns: 32px minmax(180px, 1fr) 115px minmax(0, auto);
+  display: grid;
+  gap: 10px;
+}
+.publishing-target-row + .publishing-target-row {
+  border-top: 1px solid var(--line);
+}
+.publishing-target-name small {
+  max-width: 560px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.publishing-target-actions {
+  justify-content: flex-end;
+  gap: 6px;
+}
 .content-editor-panel {
   margin-bottom: 18px;
   padding: 22px;
@@ -3200,6 +3272,17 @@ select:focus-visible {
   }
   .content-row > :not(.content-identity):not(.content-row-actions) {
     display: none;
+  }
+  .publishing-target-row {
+    grid-template-columns: 32px minmax(0, 1fr) auto;
+  }
+  .publishing-target-row > .status-badge {
+    display: none;
+  }
+  .publishing-target-actions {
+    grid-column: 2 / -1;
+    justify-content: flex-start;
+    flex-wrap: wrap;
   }
   .filter-tabs {
     max-width: 75vw;

@@ -12,7 +12,7 @@ DRAFT → QUEUED → PROCESSING → UPLOADING ─────► PUBLISHED
                   ├► RECONCILING ─────────► PUBLISHED / RETRYING / FAILED
                   └► RETRYING ────────────► QUEUED / FAILED
 
-DRAFT / QUEUED / WAITING_RATE_LIMIT ─► CANCELLED
+DRAFT / QUEUED / WAITING_RATE_LIMIT / RETRYING ─► CANCELLED
 ```
 
 Transitions are validated with a `state_version` compare-and-swap. `PUBLISHED` is
@@ -55,6 +55,14 @@ requesting user, content and exact schedule/timezone. Key reuse with a changed r
 is rejected. Each target receives a separate stable key derived from immutable target
 identity—not attempt number. Both levels are uniquely constrained in PostgreSQL.
 Provider-native idempotency is used where available.
+
+Manual retry is accepted only for a terminal `FAILED` target, grants exactly one
+further bounded attempt (up to the hard safety ceiling), and retains the same provider
+idempotency identity. Cancel is accepted only while a target is `DRAFT`, `QUEUED`,
+`WAITING_RATE_LIMIT` or `RETRYING`; Social MAN refuses cancellation once a worker has
+entered provider dispatch because a late provider success must never be misreported as
+cancelled. Both commands bind their idempotency key to job, target and action through an
+audited transaction and emit workspace realtime events.
 
 If a connection drops after bytes were sent, the attempt becomes `OUTCOME_UNKNOWN` and
 the target `RECONCILING`. The worker queries upload/status/post listings with provider

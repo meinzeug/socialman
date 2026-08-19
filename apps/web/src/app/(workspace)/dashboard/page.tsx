@@ -169,16 +169,16 @@ export default function DashboardPage() {
                 </span>
                 <b>›</b>
               </Link>
-              <div className="attention-row disabled">
+              <Link className="attention-row" href="/moderation">
                 <span className="attention-icon warning">◇</span>
                 <span>
                   <strong>
                     {formatNumber(data.moderationQueue)} Moderationsfälle
                   </strong>
-                  <small>Inbox-Modul folgt im nächsten Release-Gate</small>
+                  <small>KI-Empfehlungen prüfen und ausführen</small>
                 </span>
                 <b>›</b>
-              </div>
+              </Link>
               <Link className="attention-row" href="/accounts">
                 <span className="attention-icon info">◎</span>
                 <span>

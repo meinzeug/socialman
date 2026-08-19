@@ -23,6 +23,10 @@ const publishingParamsSchema = workspaceParamsSchema
   .extend({ publishingJobId: z.uuid() })
   .strict();
 
+const publishingTargetParamsSchema = publishingParamsSchema
+  .extend({ publishingTargetId: z.uuid() })
+  .strict();
+
 const commentParamsSchema = workspaceParamsSchema
   .extend({ commentId: z.uuid() })
   .strict();
@@ -458,6 +462,13 @@ export interface RequestPublishInput {
   readonly correlationId: string;
 }
 
+export interface PublishingTargetCommandInput {
+  readonly publishingJobId: string;
+  readonly publishingTargetId: string;
+  readonly idempotencyKey: string;
+  readonly correlationId: string;
+}
+
 export interface WorkspaceRepository {
   getDashboard(actor: WorkspaceActor): Promise<DashboardView>;
   listBrands(actor: WorkspaceActor): Promise<readonly BrandSummary[]>;
@@ -492,9 +503,21 @@ export interface WorkspaceRepository {
     actor: WorkspaceActor,
     input: RequestPublishInput,
   ): Promise<PublishingJobView>;
+  listPublishingJobs(
+    actor: WorkspaceActor,
+    limit: number,
+  ): Promise<readonly PublishingJobView[]>;
   getPublishingJob(
     actor: WorkspaceActor,
     publishingJobId: string,
+  ): Promise<PublishingJobView>;
+  retryPublishingTarget(
+    actor: WorkspaceActor,
+    input: PublishingTargetCommandInput,
+  ): Promise<PublishingJobView>;
+  cancelPublishingTarget(
+    actor: WorkspaceActor,
+    input: PublishingTargetCommandInput,
   ): Promise<PublishingJobView>;
   listComments(
     actor: WorkspaceActor,
@@ -790,6 +813,21 @@ export function registerWorkspaceRoutes(
     return { data: publishingJob };
   });
 
+  api.get(`${base}/publishing`, async (request, reply) => {
+    const params = parseOrThrow(workspaceParamsSchema, request.params);
+    const query = parseOrThrow(listQuerySchema, request.query);
+    const { actor } = await authorize(
+      request,
+      options,
+      params.workspaceId,
+      "CONTENT_READ",
+    );
+    void reply.header("cache-control", "no-store");
+    return {
+      data: await options.repository.listPublishingJobs(actor, query.limit),
+    };
+  });
+
   api.get(`${base}/publishing/:publishingJobId`, async (request, reply) => {
     const params = parseOrThrow(publishingParamsSchema, request.params);
     const { actor } = await authorize(
@@ -806,6 +844,58 @@ export function registerWorkspaceRoutes(
       ),
     };
   });
+
+  api.post(
+    `${base}/publishing/:publishingJobId/targets/:publishingTargetId/retry`,
+    async (request, reply) => {
+      requireTrustedOrigin(request, options.allowedOrigin);
+      const params = parseOrThrow(publishingTargetParamsSchema, request.params);
+      const idempotencyKey = parseOrThrow(
+        idempotencyKeySchema,
+        request.headers["idempotency-key"],
+      );
+      const { actor } = await authorize(
+        request,
+        options,
+        params.workspaceId,
+        "CONTENT_PUBLISH",
+      );
+      const job = await options.repository.retryPublishingTarget(actor, {
+        publishingJobId: params.publishingJobId,
+        publishingTargetId: params.publishingTargetId,
+        idempotencyKey,
+        correlationId: request.correlationId,
+      });
+      void reply.code(202);
+      return { data: job };
+    },
+  );
+
+  api.post(
+    `${base}/publishing/:publishingJobId/targets/:publishingTargetId/cancel`,
+    async (request) => {
+      requireTrustedOrigin(request, options.allowedOrigin);
+      const params = parseOrThrow(publishingTargetParamsSchema, request.params);
+      const idempotencyKey = parseOrThrow(
+        idempotencyKeySchema,
+        request.headers["idempotency-key"],
+      );
+      const { actor } = await authorize(
+        request,
+        options,
+        params.workspaceId,
+        "CONTENT_PUBLISH",
+      );
+      return {
+        data: await options.repository.cancelPublishingTarget(actor, {
+          publishingJobId: params.publishingJobId,
+          publishingTargetId: params.publishingTargetId,
+          idempotencyKey,
+          correlationId: request.correlationId,
+        }),
+      };
+    },
+  );
 
   api.get(`${base}/comments`, async (request, reply) => {
     const params = parseOrThrow(workspaceParamsSchema, request.params);

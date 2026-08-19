@@ -24,6 +24,7 @@ import type {
   CreateContentInput,
   DashboardView,
   PublishingJobView,
+  PublishingTargetCommandInput,
   PublishingTargetView,
   ModerationActionView,
   RequestPublishInput,
@@ -126,6 +127,32 @@ interface PublishingTargetRow extends QueryResultRow {
   readonly lastErrorCategory: string | null;
   readonly lastErrorMessage: string | null;
   readonly publishedAt: Date | null;
+}
+
+interface PublishingTargetCommandRow extends QueryResultRow {
+  readonly publishingJobId: string;
+  readonly status: string;
+  readonly attemptCount: number;
+  readonly maxAttempts: number;
+  readonly lastErrorCategory: string | null;
+  readonly lastErrorMessage: string | null;
+  readonly accountStatus: string;
+}
+
+interface PublishingAggregateRow extends QueryResultRow {
+  readonly total: string;
+  readonly published: string;
+  readonly failed: string;
+  readonly cancelled: string;
+  readonly retrying: string;
+  readonly queued: string;
+  readonly active: string;
+}
+
+interface PublishingCommandReplayRow extends QueryResultRow {
+  readonly action: string;
+  readonly resourceId: string | null;
+  readonly publishingJobId: string | null;
 }
 
 interface DashboardRow extends QueryResultRow {
@@ -1064,6 +1091,161 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
     );
   }
 
+  public async listPublishingJobs(
+    actor: WorkspaceActor,
+    limit: number,
+  ): Promise<readonly PublishingJobView[]> {
+    return this.withContext(actor, "read", async (client) => {
+      const result = await client.query<PublishingJobRow>(
+        `
+          SELECT "id"::text AS "id", "contentItemId"::text AS "contentItemId",
+            "status"::text AS "status", "scheduledAt", "requestedZone",
+            "createdAt", "updatedAt"
+          FROM "publishing_jobs"
+          ORDER BY "createdAt" DESC, "id" DESC
+          LIMIT $1
+        `,
+        [limit],
+      );
+      return this.mapJobs(client, result.rows);
+    });
+  }
+
+  public async retryPublishingTarget(
+    actor: WorkspaceActor,
+    input: PublishingTargetCommandInput,
+  ): Promise<PublishingJobView> {
+    return this.withContext(actor, "write", async (client) => {
+      await this.lockPublishingCommand(client, actor, input.idempotencyKey);
+      if (
+        await this.isPublishingCommandReplay(
+          client,
+          input,
+          "publish.target_retry_requested",
+        )
+      ) {
+        return this.requirePublishingJob(client, input.publishingJobId);
+      }
+      const target = await this.requirePublishingTargetForCommand(
+        client,
+        input,
+      );
+      if (target.status !== "FAILED") {
+        throw new DomainError(
+          "VALIDATION_ERROR",
+          "Only a failed publishing target can be retried manually",
+        );
+      }
+      if (target.accountStatus !== "ACTIVE") {
+        throw new DomainError(
+          "VALIDATION_ERROR",
+          "The publishing account must be active before retrying",
+        );
+      }
+      if (target.attemptCount >= 20) {
+        throw new DomainError(
+          "VALIDATION_ERROR",
+          "The manual publishing retry safety limit has been reached",
+        );
+      }
+      await client.query(
+        `
+          UPDATE "publishing_targets" SET
+            "status" = 'RETRYING', "stateVersion" = "stateVersion" + 1,
+            "maxAttempts" = "attemptCount" + 1,
+            "nextAttemptAt" = NOW(), "lastErrorCategory" = NULL,
+            "lastErrorMessage" = NULL, "updatedAt" = NOW()
+          WHERE "id" = $1::uuid AND "publishingJobId" = $2::uuid
+        `,
+        [input.publishingTargetId, input.publishingJobId],
+      );
+      await client.query(
+        `UPDATE "publishing_jobs" SET "status" = 'RETRYING', "updatedAt" = NOW()
+          WHERE "id" = $1::uuid`,
+        [input.publishingJobId],
+      );
+      await this.insertPublishingCommandAudit(
+        client,
+        actor,
+        input,
+        "publish.target_retry_requested",
+        target,
+      );
+      await this.insertOutbox(client, actor, {
+        name: "publish.retry_requested",
+        aggregateType: "publishing_target",
+        aggregateId: input.publishingTargetId,
+        correlationId: input.correlationId,
+        payload: {
+          publishingJobId: input.publishingJobId,
+          publishingTargetId: input.publishingTargetId,
+        },
+      });
+      return this.requirePublishingJob(client, input.publishingJobId);
+    });
+  }
+
+  public async cancelPublishingTarget(
+    actor: WorkspaceActor,
+    input: PublishingTargetCommandInput,
+  ): Promise<PublishingJobView> {
+    return this.withContext(actor, "write", async (client) => {
+      await this.lockPublishingCommand(client, actor, input.idempotencyKey);
+      if (
+        await this.isPublishingCommandReplay(
+          client,
+          input,
+          "publish.target_cancelled",
+        )
+      ) {
+        return this.requirePublishingJob(client, input.publishingJobId);
+      }
+      const target = await this.requirePublishingTargetForCommand(
+        client,
+        input,
+      );
+      if (
+        !new Set(["DRAFT", "QUEUED", "WAITING_RATE_LIMIT", "RETRYING"]).has(
+          target.status,
+        )
+      ) {
+        throw new DomainError(
+          "VALIDATION_ERROR",
+          "A publishing target can only be cancelled before provider dispatch",
+        );
+      }
+      await client.query(
+        `
+          UPDATE "publishing_targets" SET
+            "status" = 'CANCELLED', "stateVersion" = "stateVersion" + 1,
+            "nextAttemptAt" = NULL, "lastErrorCategory" = NULL,
+            "lastErrorMessage" = NULL, "updatedAt" = NOW()
+          WHERE "id" = $1::uuid AND "publishingJobId" = $2::uuid
+        `,
+        [input.publishingTargetId, input.publishingJobId],
+      );
+      await this.refreshPublishingJobStatus(client, input.publishingJobId);
+      await this.insertPublishingCommandAudit(
+        client,
+        actor,
+        input,
+        "publish.target_cancelled",
+        target,
+      );
+      await this.insertOutbox(client, actor, {
+        name: "publish.cancelled",
+        aggregateType: "publishing_target",
+        aggregateId: input.publishingTargetId,
+        correlationId: input.correlationId,
+        payload: {
+          publishingJobId: input.publishingJobId,
+          publishingTargetId: input.publishingTargetId,
+        },
+      });
+      return this.requirePublishingJob(client, input.publishingJobId);
+    });
+  }
+
   public async listComments(
     actor: WorkspaceActor,
     filters: CommentFilters,
@@ -1961,6 +2143,164 @@ export class PostgresWorkspaceRepository implements WorkspaceRepository {
       updatedAt: row.updatedAt.toISOString(),
       variants: variantsByContent.get(row.id) ?? [],
     }));
+  }
+
+  private async lockPublishingCommand(
+    client: PoolClient,
+    actor: WorkspaceActor,
+    idempotencyKey: string,
+  ): Promise<void> {
+    await client.query(
+      `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
+      [`${actor.workspaceId}:publishing-command:${idempotencyKey}`],
+    );
+  }
+
+  private async isPublishingCommandReplay(
+    client: PoolClient,
+    input: PublishingTargetCommandInput,
+    expectedAction: string,
+  ): Promise<boolean> {
+    const result = await client.query<PublishingCommandReplayRow>(
+      `
+        SELECT "action", "resourceId",
+          "metadata"->>'publishingJobId' AS "publishingJobId"
+        FROM "audit_logs"
+        WHERE "metadata"->>'idempotencyKey' = $1
+          AND "action" IN (
+            'publish.target_retry_requested', 'publish.target_cancelled'
+          )
+        ORDER BY "occurredAt" DESC, "id" DESC
+        LIMIT 1
+      `,
+      [input.idempotencyKey],
+    );
+    const replay = result.rows[0];
+    if (replay === undefined) return false;
+    if (
+      replay.action !== expectedAction ||
+      replay.resourceId !== input.publishingTargetId ||
+      replay.publishingJobId !== input.publishingJobId
+    ) {
+      throw new DomainError(
+        "VALIDATION_ERROR",
+        "Idempotency key was already used for a different publishing command",
+      );
+    }
+    return true;
+  }
+
+  private async requirePublishingTargetForCommand(
+    client: PoolClient,
+    input: PublishingTargetCommandInput,
+  ): Promise<PublishingTargetCommandRow> {
+    const result = await client.query<PublishingTargetCommandRow>(
+      `
+        SELECT target."publishingJobId"::text AS "publishingJobId",
+          target."status"::text AS "status", target."attemptCount",
+          target."maxAttempts", target."lastErrorCategory",
+          target."lastErrorMessage", account."status"::text AS "accountStatus"
+        FROM "publishing_targets" target
+        JOIN "publishing_jobs" job ON job."id" = target."publishingJobId"
+        JOIN "social_accounts" account ON account."id" = target."socialAccountId"
+        WHERE target."id" = $1::uuid AND job."id" = $2::uuid
+        FOR UPDATE OF target, job
+      `,
+      [input.publishingTargetId, input.publishingJobId],
+    );
+    const target = result.rows[0];
+    if (target === undefined) {
+      throw new DomainError(
+        "VALIDATION_ERROR",
+        "Publishing target not found in the requested job",
+      );
+    }
+    return target;
+  }
+
+  private async insertPublishingCommandAudit(
+    client: PoolClient,
+    actor: WorkspaceActor,
+    input: PublishingTargetCommandInput,
+    action: string,
+    previous: PublishingTargetCommandRow,
+  ): Promise<void> {
+    await this.insertAudit(client, actor, {
+      action,
+      resourceType: "publishing_target",
+      resourceId: input.publishingTargetId,
+      correlationId: input.correlationId,
+      metadata: {
+        publishingJobId: input.publishingJobId,
+        idempotencyKey: input.idempotencyKey,
+        previousStatus: previous.status,
+        previousAttemptCount: previous.attemptCount,
+        previousMaxAttempts: previous.maxAttempts,
+        previousErrorCategory: previous.lastErrorCategory,
+        previousErrorMessage: previous.lastErrorMessage,
+      },
+    });
+  }
+
+  private async refreshPublishingJobStatus(
+    client: PoolClient,
+    publishingJobId: string,
+  ): Promise<void> {
+    const result = await client.query<PublishingAggregateRow>(
+      `
+        SELECT COUNT(*)::text AS "total",
+          COUNT(*) FILTER (WHERE "status" = 'PUBLISHED')::text AS "published",
+          COUNT(*) FILTER (WHERE "status" = 'FAILED')::text AS "failed",
+          COUNT(*) FILTER (WHERE "status" = 'CANCELLED')::text AS "cancelled",
+          COUNT(*) FILTER (WHERE "status" IN ('RETRYING', 'WAITING_RATE_LIMIT'))::text AS "retrying",
+          COUNT(*) FILTER (WHERE "status" IN ('DRAFT', 'QUEUED'))::text AS "queued",
+          COUNT(*) FILTER (WHERE "status" IN ('PROCESSING', 'UPLOADING', 'RECONCILING'))::text AS "active"
+        FROM "publishing_targets"
+        WHERE "publishingJobId" = $1::uuid
+      `,
+      [publishingJobId],
+    );
+    const aggregate = result.rows[0];
+    if (aggregate === undefined) {
+      throw new Error("Publishing aggregate disappeared");
+    }
+    const total = Number(aggregate.total);
+    const published = Number(aggregate.published);
+    const failed = Number(aggregate.failed);
+    const cancelled = Number(aggregate.cancelled);
+    const retrying = Number(aggregate.retrying);
+    const queued = Number(aggregate.queued);
+    const active = Number(aggregate.active);
+    if (
+      ![total, published, failed, cancelled, retrying, queued, active].every(
+        Number.isSafeInteger,
+      ) ||
+      total < 1
+    ) {
+      throw new Error("Publishing aggregate is invalid");
+    }
+    const terminal = published + failed + cancelled;
+    const status =
+      published === total
+        ? "PUBLISHED"
+        : terminal === total && published > 0
+          ? "PARTIALLY_PUBLISHED"
+          : cancelled === total
+            ? "CANCELLED"
+            : terminal === total
+              ? "FAILED"
+              : retrying > 0
+                ? "RETRYING"
+                : active > 0
+                  ? "PROCESSING"
+                  : queued > 0
+                    ? "QUEUED"
+                    : "PROCESSING";
+    await client.query(
+      `UPDATE "publishing_jobs" SET "status" = $2::"PublishingJobStatus",
+        "updatedAt" = NOW() WHERE "id" = $1::uuid`,
+      [publishingJobId, status],
+    );
   }
 
   private async requirePublishingJob(

@@ -62,7 +62,10 @@ Implemented endpoints in the current vertical slice:
 | `POST`   | `/api/v1/workspaces/:workspaceId/content`                            | `CONTENT_WRITE`; master, variants and outbox event                                                       |
 | `PATCH`  | `/api/v1/workspaces/:workspaceId/content/:contentId`                 | `CONTENT_WRITE`; atomic optimistic master plus per-variant versions                                      |
 | `POST`   | `/api/v1/workspaces/:workspaceId/content/:contentId/publish`         | `CONTENT_PUBLISH`; required idempotency key, capability validation, paired future instant/IANA zone       |
+| `GET`    | `/api/v1/workspaces/:workspaceId/publishing`                         | `CONTENT_READ`; bounded newest-first jobs with target-level attempts and safe errors                       |
 | `GET`    | `/api/v1/workspaces/:workspaceId/publishing/:publishingJobId`        | `CONTENT_READ`; target-level status/errors                                                               |
+| `POST`   | `/api/v1/workspaces/:workspaceId/publishing/:jobId/targets/:targetId/retry` | exact-origin + `CONTENT_PUBLISH`; idempotent one-attempt extension for terminal `FAILED` targets     |
+| `POST`   | `/api/v1/workspaces/:workspaceId/publishing/:jobId/targets/:targetId/cancel` | exact-origin + `CONTENT_PUBLISH`; idempotent cancellation only before provider dispatch              |
 | `GET`    | `/api/v1/workspaces/:workspaceId/comments`                           | `COMMENTS_READ`; search/platform/review/unanswered filters                                               |
 | `POST`   | `/api/v1/workspaces/:workspaceId/comments/:commentId/analyze`        | `COMMENTS_MODERATE`; deduplicated schema-validated AI job                                                |
 | `POST`   | `/api/v1/workspaces/:workspaceId/comments/:commentId/moderation`     | `COMMENTS_MODERATE`; required idempotency key, capability check, audit and queue intent                   |

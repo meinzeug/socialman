@@ -6,6 +6,8 @@ export const DOMAIN_EVENT_NAMES = [
   "content.created",
   "content.updated",
   "publish.requested",
+  "publish.retry_requested",
+  "publish.cancelled",
   "publish.started",
   "publish.completed",
   "publish.failed",

@@ -24,6 +24,7 @@ const brand = {
 const accountId = "d10bd4f1-8a3f-4ac4-a90d-f63b0fc7bbf7";
 const thumbnailMediaId = "46a5ed07-b3b9-46ea-98f9-beb464854caa";
 const publishingJobId = "4f1261e8-b84f-4aad-a5b8-167542bc4fa5";
+const publishingTargetId = "5595dc19-d37e-4584-a146-b1fc7b736d4b";
 const principal = {
   sessionId: "a2656e5a-3d8e-4286-a3f3-68e79062641b",
   userId,
@@ -73,7 +74,20 @@ const publishingJob = {
   requestedZone: null,
   createdAt: "2026-08-18T00:00:00.000Z",
   updatedAt: "2026-08-18T00:00:00.000Z",
-  targets: [],
+  targets: [
+    {
+      id: publishingTargetId,
+      socialAccountId: accountId,
+      accountDisplayName: "Mock Channel",
+      platform: "mock",
+      status: "FAILED",
+      attemptCount: 5,
+      maxAttempts: 5,
+      lastErrorCategory: "NETWORK_ERROR",
+      lastErrorMessage: "Provider unavailable",
+      publishedAt: null,
+    },
+  ],
 } as const;
 
 function createFakes() {
@@ -106,7 +120,16 @@ function createFakes() {
     createContent: vi.fn().mockResolvedValue(content),
     updateContent: vi.fn().mockResolvedValue({ ...content, version: 2 }),
     requestPublish: vi.fn().mockResolvedValue(publishingJob),
+    listPublishingJobs: vi.fn().mockResolvedValue([publishingJob]),
     getPublishingJob: vi.fn().mockResolvedValue(publishingJob),
+    retryPublishingTarget: vi.fn().mockResolvedValue({
+      ...publishingJob,
+      status: "RETRYING",
+    }),
+    cancelPublishingTarget: vi.fn().mockResolvedValue({
+      ...publishingJob,
+      status: "CANCELLED",
+    }),
     listComments: vi.fn().mockResolvedValue([]),
     requestModeration: vi.fn().mockResolvedValue({
       id: "13b7a52f-9178-461d-a1e7-701158c35e2f",
@@ -324,6 +347,70 @@ describe("workspace routes", () => {
       "CONTENT_PUBLISH",
     );
     expect(response.json()).toMatchObject({ data: { id: publishingJobId } });
+  });
+
+  it("lists publishing jobs and queues an idempotent manual target retry", async () => {
+    const fakes = createFakes();
+    const api = await testApi(fakes);
+    const list = await api.inject({
+      method: "GET",
+      url: `/api/v1/workspaces/${workspaceId}/publishing?limit=20`,
+      headers: { cookie: `__Host-socialman_session=${"t".repeat(43)}` },
+    });
+    const retry = await api.inject({
+      method: "POST",
+      url: `/api/v1/workspaces/${workspaceId}/publishing/${publishingJobId}/targets/${publishingTargetId}/retry`,
+      headers: {
+        cookie: `__Host-socialman_session=${"t".repeat(43)}`,
+        origin: "https://app.example.test",
+        "idempotency-key": "publishing-target-retry-0001",
+        "x-correlation-id": "manual-retry-1",
+      },
+    });
+
+    expect(list.statusCode).toBe(200);
+    expect(fakes.repository.listPublishingJobs).toHaveBeenCalledWith(
+      { userId, workspaceId },
+      20,
+    );
+    expect(retry.statusCode).toBe(202);
+    expect(fakes.auth.authorizeWorkspace).toHaveBeenLastCalledWith(
+      principal,
+      workspaceId,
+      "CONTENT_PUBLISH",
+    );
+    expect(fakes.repository.retryPublishingTarget).toHaveBeenCalledWith(
+      { userId, workspaceId },
+      {
+        publishingJobId,
+        publishingTargetId,
+        idempotencyKey: "publishing-target-retry-0001",
+        correlationId: "manual-retry-1",
+      },
+    );
+  });
+
+  it("requires trusted origin and an idempotency key for target cancellation", async () => {
+    const fakes = createFakes();
+    const api = await testApi(fakes);
+    const path = `/api/v1/workspaces/${workspaceId}/publishing/${publishingJobId}/targets/${publishingTargetId}/cancel`;
+    const crossSite = await api.inject({
+      method: "POST",
+      url: path,
+      headers: { cookie: `__Host-socialman_session=${"t".repeat(43)}` },
+    });
+    const missingKey = await api.inject({
+      method: "POST",
+      url: path,
+      headers: {
+        cookie: `__Host-socialman_session=${"t".repeat(43)}`,
+        origin: "https://app.example.test",
+      },
+    });
+
+    expect(crossSite.statusCode).toBe(403);
+    expect(missingKey.statusCode).toBe(400);
+    expect(fakes.repository.cancelPublishingTarget).not.toHaveBeenCalled();
   });
 
   it("updates master and versioned variants in one request", async () => {

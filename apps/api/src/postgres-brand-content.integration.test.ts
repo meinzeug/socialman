@@ -331,6 +331,85 @@ describe.skipIf(databaseUrl === undefined)(
       });
       expect(repeatedPublish.id).toBe(firstPublish.id);
       expect(repeatedPublish.targets).toHaveLength(1);
+      const publishingTargetId = firstPublish.targets[0]?.id;
+      if (publishingTargetId === undefined) {
+        throw new Error("Publishing target is required");
+      }
+      await expect(repository.listPublishingJobs(actor, 10)).resolves.toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: firstPublish.id }),
+        ]),
+      );
+      const cancelled = await repository.cancelPublishingTarget(actor, {
+        publishingJobId: firstPublish.id,
+        publishingTargetId,
+        idempotencyKey: "integration-publishing-cancel",
+        correlationId: "publishing-cancel-first",
+      });
+      expect(cancelled).toMatchObject({
+        id: firstPublish.id,
+        status: "CANCELLED",
+        targets: [expect.objectContaining({ status: "CANCELLED" })],
+      });
+      await expect(
+        repository.cancelPublishingTarget(actor, {
+          publishingJobId: firstPublish.id,
+          publishingTargetId,
+          idempotencyKey: "integration-publishing-cancel",
+          correlationId: "publishing-cancel-replay",
+        }),
+      ).resolves.toMatchObject({ status: "CANCELLED" });
+      await owner.query(
+        `UPDATE "publishing_targets" SET "status" = 'FAILED',
+          "attemptCount" = 5, "maxAttempts" = 5,
+          "lastErrorCategory" = 'NETWORK_ERROR',
+          "lastErrorMessage" = 'Integration failure', "updatedAt" = NOW()
+          WHERE "id" = $1::uuid`,
+        [publishingTargetId],
+      );
+      await owner.query(
+        `UPDATE "publishing_jobs" SET "status" = 'FAILED', "updatedAt" = NOW()
+          WHERE "id" = $1::uuid`,
+        [firstPublish.id],
+      );
+      const retried = await repository.retryPublishingTarget(actor, {
+        publishingJobId: firstPublish.id,
+        publishingTargetId,
+        idempotencyKey: "integration-publishing-manual-retry",
+        correlationId: "publishing-manual-retry-first",
+      });
+      expect(retried).toMatchObject({
+        status: "RETRYING",
+        targets: [
+          expect.objectContaining({
+            status: "RETRYING",
+            attemptCount: 5,
+            maxAttempts: 6,
+            lastErrorCategory: null,
+          }),
+        ],
+      });
+      await expect(
+        repository.retryPublishingTarget(actor, {
+          publishingJobId: firstPublish.id,
+          publishingTargetId,
+          idempotencyKey: "integration-publishing-manual-retry",
+          correlationId: "publishing-manual-retry-replay",
+        }),
+      ).resolves.toMatchObject({ status: "RETRYING" });
+      await owner.query(
+        `UPDATE "publishing_targets" SET "status" = 'PROCESSING', "updatedAt" = NOW()
+          WHERE "id" = $1::uuid`,
+        [publishingTargetId],
+      );
+      await expect(
+        repository.cancelPublishingTarget(actor, {
+          publishingJobId: firstPublish.id,
+          publishingTargetId,
+          idempotencyKey: "integration-publishing-unsafe-cancel",
+          correlationId: "publishing-unsafe-cancel",
+        }),
+      ).rejects.toMatchObject({ category: "VALIDATION_ERROR" });
       await expect(
         repository.requestPublish(actor, {
           contentId,

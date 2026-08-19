@@ -80,21 +80,28 @@ function parsePlatformFields(value: string): Readonly<Record<string, unknown>> {
 export default function ContentPage() {
   const { workspaceId } = useAuth();
   const [items, setItems] = useState<readonly ContentItem[] | null>(null);
+  const [jobs, setJobs] = useState<readonly PublishingJob[] | null>(null);
   const [filter, setFilter] = useState<StatusFilter>("ALL");
   const [editor, setEditor] = useState<ContentEditor | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [publishing, setPublishing] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [targetCommand, setTargetCommand] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (workspaceId === null) return;
     try {
-      setItems(
-        await apiRequest<readonly ContentItem[]>(
+      const [contentItems, publishingJobs] = await Promise.all([
+        apiRequest<readonly ContentItem[]>(
           workspacePath(workspaceId, "content?limit=100"),
         ),
-      );
+        apiRequest<readonly PublishingJob[]>(
+          workspacePath(workspaceId, "publishing?limit=30"),
+        ),
+      ]);
+      setItems(contentItems);
+      setJobs(publishingJobs);
       setError(null);
     } catch (requestError) {
       setError(
@@ -233,6 +240,56 @@ export default function ContentPage() {
         variant.id === variantId ? change(variant) : variant,
       ),
     });
+  };
+
+  const runTargetCommand = async (
+    jobId: string,
+    targetId: string,
+    command: "retry" | "cancel",
+  ): Promise<void> => {
+    if (workspaceId === null) return;
+    if (
+      command === "cancel" &&
+      !window.confirm(
+        "Dieses noch nicht gestartete Publishing-Ziel wirklich abbrechen?",
+      )
+    ) {
+      return;
+    }
+    const commandKey = `${command}:${targetId}`;
+    setTargetCommand(commandKey);
+    setError(null);
+    setNotice(null);
+    try {
+      await apiRequest<PublishingJob>(
+        workspacePath(
+          workspaceId,
+          `publishing/${jobId}/targets/${targetId}/${command}`,
+        ),
+        {
+          method: "POST",
+          headers: {
+            "Idempotency-Key": createIdempotencyKey(
+              `publishing-target-${command}`,
+            ),
+          },
+        },
+      );
+      setNotice(
+        command === "retry"
+          ? "Das fehlgeschlagene Ziel wurde mit einem begrenzten neuen Versuch eingereiht."
+          : "Das Publishing-Ziel wurde vor dem Provider-Aufruf abgebrochen.",
+      );
+      await load();
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Publishing-Aktion konnte nicht ausgeführt werden.",
+      );
+    } finally {
+      setTargetCommand(null);
+    }
   };
 
   return (
@@ -509,6 +566,103 @@ export default function ContentPage() {
               </article>
             ))}
           </div>
+        </section>
+      )}
+      {jobs === null ? null : (
+        <section className="panel publishing-operations-panel">
+          <div className="panel-heading">
+            <div>
+              <p className="eyebrow">PUBLISHING OPERATIONS</p>
+              <h2>Jobs und Plattformziele</h2>
+            </div>
+            <small>{jobs.length} zuletzt gestartete Jobs</small>
+          </div>
+          {jobs.length === 0 ? (
+            <p className="muted">Noch keine Publishing-Jobs vorhanden.</p>
+          ) : (
+            <div className="publishing-job-stack">
+              {jobs.map((job) => (
+                <article className="publishing-job-card" key={job.id}>
+                  <header>
+                    <span>
+                      <strong>Job {job.id.slice(0, 8)}</strong>
+                      <small>
+                        {formatDate(job.scheduledAt ?? job.createdAt)}
+                      </small>
+                    </span>
+                    <StatusBadge value={job.status} />
+                  </header>
+                  <div className="publishing-target-list">
+                    {job.targets.map((target) => {
+                      const retryKey = `retry:${target.id}`;
+                      const cancelKey = `cancel:${target.id}`;
+                      const cancellable = new Set([
+                        "DRAFT",
+                        "QUEUED",
+                        "WAITING_RATE_LIMIT",
+                        "RETRYING",
+                      ]).has(target.status);
+                      return (
+                        <div className="publishing-target-row" key={target.id}>
+                          <span className="platform-avatar">
+                            {target.platform.slice(0, 2).toUpperCase()}
+                          </span>
+                          <span className="publishing-target-name">
+                            <strong>{target.accountDisplayName}</strong>
+                            <small>
+                              Versuch {target.attemptCount}/{target.maxAttempts}
+                              {target.lastErrorMessage === null
+                                ? ""
+                                : ` · ${target.lastErrorMessage}`}
+                            </small>
+                          </span>
+                          <StatusBadge value={target.status} />
+                          <span className="publishing-target-actions">
+                            {target.status === "FAILED" ? (
+                              <button
+                                type="button"
+                                className="secondary-button compact"
+                                disabled={targetCommand !== null}
+                                onClick={() =>
+                                  void runTargetCommand(
+                                    job.id,
+                                    target.id,
+                                    "retry",
+                                  )
+                                }
+                              >
+                                {targetCommand === retryKey
+                                  ? "Retry…"
+                                  : "Erneut versuchen"}
+                              </button>
+                            ) : null}
+                            {cancellable ? (
+                              <button
+                                type="button"
+                                className="secondary-button compact danger-button"
+                                disabled={targetCommand !== null}
+                                onClick={() =>
+                                  void runTargetCommand(
+                                    job.id,
+                                    target.id,
+                                    "cancel",
+                                  )
+                                }
+                              >
+                                {targetCommand === cancelKey
+                                  ? "Abbruch…"
+                                  : "Abbrechen"}
+                              </button>
+                            ) : null}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
         </section>
       )}
     </>
