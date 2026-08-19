@@ -38,6 +38,8 @@ const authService = await createAuthService({
 });
 const oauthKeys = new LocalKeyEncryptionKeyProvider(
   config.TOKEN_ENCRYPTION_KEY,
+  config.TOKEN_ENCRYPTION_KEY_VERSION,
+  config.TOKEN_DECRYPTION_KEYS,
 );
 const oauthProviders = new Map<string, OAuthProvider>();
 if (

@@ -7,6 +7,7 @@ import {
 } from "./vault.js";
 
 const encodedKey = Buffer.alloc(32, 7).toString("base64");
+const rotatedKey = Buffer.alloc(32, 8).toString("base64");
 
 describe("CredentialVault", () => {
   it("round-trips access and refresh tokens through a wrapped random data key", async () => {
@@ -37,6 +38,47 @@ describe("CredentialVault", () => {
     const envelope = await vault.encryptTokens("account-a", "secret", null);
 
     await expect(vault.decryptTokens("account-b", envelope)).rejects.toThrow();
+  });
+
+  it("decrypts historical envelopes while encrypting only with the active version", async () => {
+    const oldVault = new CredentialVault(
+      new LocalKeyEncryptionKeyProvider(encodedKey, "prod-v1"),
+    );
+    const historical = await oldVault.encryptTokens(
+      "account-a",
+      "access-secret",
+      "refresh-secret",
+    );
+    const rotatingVault = new CredentialVault(
+      new LocalKeyEncryptionKeyProvider(rotatedKey, "prod-v2", {
+        "prod-v1": encodedKey,
+      }),
+    );
+
+    await expect(
+      rotatingVault.decryptTokens("account-a", historical),
+    ).resolves.toEqual({
+      accessToken: "access-secret",
+      refreshToken: "refresh-secret",
+    });
+    await expect(
+      rotatingVault.encryptTokens("account-a", "new-access", null),
+    ).resolves.toMatchObject({ keyVersion: "prod-v2" });
+  });
+
+  it("rejects invalid or duplicate keyring versions", () => {
+    expect(
+      () =>
+        new LocalKeyEncryptionKeyProvider(rotatedKey, "prod-v2", {
+          "prod-v2": encodedKey,
+        }),
+    ).toThrow("must not be duplicated");
+    expect(
+      () =>
+        new LocalKeyEncryptionKeyProvider(rotatedKey, "prod-v2", {
+          "invalid version": encodedKey,
+        }),
+    ).toThrow("version is invalid");
   });
 
   it("encrypts short-lived PKCE verifiers with authenticated context", async () => {

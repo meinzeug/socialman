@@ -37,6 +37,8 @@ export const SERVER_CONFIG_KEYS = [
   "SESSION_SECRET",
   "SESSION_TTL_SECONDS",
   "TOKEN_ENCRYPTION_KEY",
+  "TOKEN_ENCRYPTION_KEY_VERSION",
+  "TOKEN_DECRYPTION_KEYS",
   "DEMO_MODE",
   "ENABLE_YOUTUBE",
   "ENABLE_META",
@@ -84,6 +86,39 @@ const urlList = z.preprocess(
       : [],
   z.array(z.url()).max(20),
 );
+
+const canonicalEncryptionKey = z.string().refine((value) => {
+  const decoded = Buffer.from(value, "base64");
+  return decoded.length === 32 && decoded.toString("base64") === value;
+}, "Must be canonical base64 for exactly 32 bytes");
+
+const decryptionKeyring = z
+  .string()
+  .max(32_768)
+  .default("{}")
+  .transform((value, context): Readonly<Record<string, string>> => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(value);
+    } catch {
+      context.addIssue({ code: "custom", message: "Must be valid JSON" });
+      return z.NEVER;
+    }
+    const result = z
+      .record(
+        z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/u),
+        canonicalEncryptionKey,
+      )
+      .safeParse(parsed);
+    if (!result.success || Object.keys(result.data).length > 10) {
+      context.addIssue({
+        code: "custom",
+        message: "Must contain at most ten versioned 32-byte keys",
+      });
+      return z.NEVER;
+    }
+    return result.data;
+  });
 
 const baseConfigSchema = z
   .object({
@@ -170,6 +205,11 @@ const baseConfigSchema = z
       .max(2_592_000)
       .default(43_200),
     TOKEN_ENCRYPTION_KEY: z.string().min(32),
+    TOKEN_ENCRYPTION_KEY_VERSION: z
+      .string()
+      .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/u)
+      .default("local-v1"),
+    TOKEN_DECRYPTION_KEYS: decryptionKeyring,
     DEMO_MODE: booleanString.default(false),
     ENABLE_YOUTUBE: booleanString.default(false),
     ENABLE_META: booleanString.default(false),
@@ -298,6 +338,18 @@ const baseConfigSchema = z
           "Production token key must be canonical base64 for exactly 32 bytes",
       });
     }
+    if (
+      Object.hasOwn(
+        config.TOKEN_DECRYPTION_KEYS,
+        config.TOKEN_ENCRYPTION_KEY_VERSION,
+      )
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["TOKEN_DECRYPTION_KEYS"],
+        message: "Historical keys must not duplicate the active key version",
+      });
+    }
     if (config.DEMO_MODE) {
       context.addIssue({
         code: "custom",
@@ -349,6 +401,8 @@ export interface WebhookServerConfig {
   readonly READINESS_TIMEOUT_MS: number;
   readonly TRUST_PROXY: boolean;
   readonly TOKEN_ENCRYPTION_KEY: string;
+  readonly TOKEN_ENCRYPTION_KEY_VERSION: string;
+  readonly TOKEN_DECRYPTION_KEYS: Readonly<Record<string, string>>;
   readonly META_APP_SECRET: string;
   readonly META_GRAPH_VERSION: string;
   readonly META_WEBHOOK_VERIFY_TOKEN: string;
@@ -490,6 +544,8 @@ export function loadWebhookServerConfig(
     READINESS_TIMEOUT_MS: config.READINESS_TIMEOUT_MS,
     TRUST_PROXY: config.TRUST_PROXY,
     TOKEN_ENCRYPTION_KEY: config.TOKEN_ENCRYPTION_KEY,
+    TOKEN_ENCRYPTION_KEY_VERSION: config.TOKEN_ENCRYPTION_KEY_VERSION,
+    TOKEN_DECRYPTION_KEYS: config.TOKEN_DECRYPTION_KEYS,
     META_APP_SECRET: metaAppSecret,
     META_GRAPH_VERSION: config.META_GRAPH_VERSION,
     META_WEBHOOK_VERIFY_TOKEN: metaWebhookVerifyToken,

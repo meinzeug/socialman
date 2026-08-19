@@ -149,6 +149,24 @@ describe("parseServerConfig", () => {
     }
   });
 
+  it("parses a bounded historical encryption-key ring", () => {
+    const oldKey = Buffer.alloc(32, 6).toString("base64");
+    const config = parseServerConfig({
+      ...validEnvironment,
+      TOKEN_ENCRYPTION_KEY_VERSION: "prod-v2",
+      TOKEN_DECRYPTION_KEYS: JSON.stringify({ "prod-v1": oldKey }),
+    });
+
+    expect(config.TOKEN_ENCRYPTION_KEY_VERSION).toBe("prod-v2");
+    expect(config.TOKEN_DECRYPTION_KEYS).toEqual({ "prod-v1": oldKey });
+    expect(() =>
+      parseServerConfig({
+        ...validEnvironment,
+        TOKEN_DECRYPTION_KEYS: '{"prod-v1":"not-a-key"}',
+      }),
+    ).toThrow("TOKEN_DECRYPTION_KEYS");
+  });
+
   it("requires process-specific credentials only in the process that uses them", () => {
     const withoutWorkerDatabase = { ...validEnvironment } as Record<
       string,
@@ -200,8 +218,26 @@ describe("parseServerConfig", () => {
       S3_PUBLIC_ENDPOINT: "https://media.example.test",
       SESSION_SECRET: "s".repeat(64),
       TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
+      TOKEN_ENCRYPTION_KEY_VERSION: "prod-v2",
+      TOKEN_DECRYPTION_KEYS: JSON.stringify({
+        "prod-v1": Buffer.alloc(32, 6).toString("base64"),
+      }),
     });
     expect(production.NODE_ENV).toBe("production");
+    expect(production.TOKEN_ENCRYPTION_KEY_VERSION).toBe("prod-v2");
+    expect(() =>
+      parseServerConfig({
+        ...validEnvironment,
+        NODE_ENV: "production",
+        S3_PUBLIC_ENDPOINT: "https://media.example.test",
+        SESSION_SECRET: "s".repeat(64),
+        TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
+        TOKEN_ENCRYPTION_KEY_VERSION: "prod-v2",
+        TOKEN_DECRYPTION_KEYS: JSON.stringify({
+          "prod-v2": Buffer.alloc(32, 6).toString("base64"),
+        }),
+      }),
+    ).toThrow("TOKEN_DECRYPTION_KEYS");
     expect(() =>
       parseServerConfig({
         ...validEnvironment,

@@ -67,7 +67,11 @@ prefer a mounted token file on the Prometheus side and see
 Live YouTube OAuth is disabled by default. Enabling it requires
 `ENABLE_YOUTUBE=true`, `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`, and the exact
 `${API_BASE_URL}/api/v1/oauth/youtube/callback` registered in Google Cloud. The client
-secret and canonical 32-byte-base64 `TOKEN_ENCRYPTION_KEY` are server-only. Provider
+secret and canonical 32-byte-base64 `TOKEN_ENCRYPTION_KEY` are server-only. Give every
+active key a unique `TOKEN_ENCRYPTION_KEY_VERSION`. During rotation, inject earlier
+versions only through the secret-manager-owned `TOKEN_DECRYPTION_KEYS` JSON object;
+writers always use the active version while all three processes can read unexpired
+historical envelopes. Never commit the keyring to an environment file. Provider
 approval and a successful isolated-channel contract run remain release evidence; merely
 setting the variables is not sufficient.
 
@@ -90,7 +94,7 @@ External AI providers are configured in the authenticated AI Control Center, not
 client environment variables. OpenAI and OpenRouter use fixed official HTTPS bases.
 Self-hosted/OpenAI-compatible bases must be enumerated exactly in the server/worker
 `AI_ALLOWED_ENDPOINTS` value (comma separated); an empty value denies every custom
-endpoint. API keys are envelope-encrypted with `TOKEN_ENCRYPTION_KEY` locally and the
+endpoint. API keys are envelope-encrypted with the active `TOKEN_ENCRYPTION_KEY` version locally and the
 production KMS implementation in managed environments. Record a dated per-model input
 and output price before enabling a monthly budget. Egress policy should independently
 allow only the same hosts. Provider credentials, privacy/DPA acceptance and an isolated

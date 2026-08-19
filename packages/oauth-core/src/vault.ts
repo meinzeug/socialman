@@ -4,6 +4,7 @@ const KEY_BYTES = 32;
 const NONCE_BYTES = 12;
 const TAG_BYTES = 16;
 const WRAP_FORMAT_VERSION = 1;
+const KEY_VERSION = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/u;
 
 export interface KeyEncryptionKey {
   readonly version: string;
@@ -33,12 +34,50 @@ export interface TokenEnvelope {
 }
 
 export class LocalKeyEncryptionKeyProvider implements KeyEncryptionKeyProvider {
-  private readonly key: Uint8Array;
+  private readonly active: KeyEncryptionKey;
+  private readonly keys = new Map<string, Uint8Array>();
 
   public constructor(
     encodedKey: string,
-    private readonly version = "local-v1",
+    version = "local-v1",
+    decryptionKeys: Readonly<Record<string, string>> = {},
   ) {
+    if (!KEY_VERSION.test(version)) {
+      throw new Error("Token encryption key version is invalid");
+    }
+    if (Object.hasOwn(decryptionKeys, version)) {
+      throw new Error(
+        "Active token encryption key version must not be duplicated",
+      );
+    }
+    const activeKey = this.decodeKey(encodedKey);
+    this.active = { version, key: activeKey };
+    this.keys.set(version, activeKey);
+    for (const [previousVersion, previousEncodedKey] of Object.entries(
+      decryptionKeys,
+    )) {
+      if (!KEY_VERSION.test(previousVersion)) {
+        throw new Error("Token decryption key version is invalid");
+      }
+      this.keys.set(previousVersion, this.decodeKey(previousEncodedKey));
+    }
+  }
+
+  public activeKey(): Promise<KeyEncryptionKey> {
+    return Promise.resolve(this.active);
+  }
+
+  public keyByVersion(version: string): Promise<KeyEncryptionKey> {
+    const key = this.keys.get(version);
+    if (key === undefined) {
+      return Promise.reject(
+        new Error("Token encryption key version is unavailable"),
+      );
+    }
+    return Promise.resolve({ version, key });
+  }
+
+  private decodeKey(encodedKey: string): Uint8Array {
     const decoded = Buffer.from(encodedKey, "base64");
     if (
       decoded.length !== KEY_BYTES ||
@@ -48,20 +87,7 @@ export class LocalKeyEncryptionKeyProvider implements KeyEncryptionKeyProvider {
         "Token encryption key must be canonical base64 for 32 bytes",
       );
     }
-    this.key = new Uint8Array(decoded);
-  }
-
-  public activeKey(): Promise<KeyEncryptionKey> {
-    return Promise.resolve({ version: this.version, key: this.key });
-  }
-
-  public keyByVersion(version: string): Promise<KeyEncryptionKey> {
-    if (version !== this.version) {
-      return Promise.reject(
-        new Error("Token encryption key version is unavailable"),
-      );
-    }
-    return Promise.resolve({ version, key: this.key });
+    return new Uint8Array(decoded);
   }
 }
 

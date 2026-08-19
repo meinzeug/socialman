@@ -116,11 +116,19 @@ misrepresented as portable registry digests.
 
 ### Encryption-key compromise
 
-1. Remove the compromised key version from writers and activate a new KMS version.
-2. Re-envelope live OAuth/AI secrets through a controlled rotation job.
-3. Keep a quarantined decrypt-only copy only for unexpired backups, or create and verify
+1. Generate a new 32-byte key in KMS/secret storage and deploy it as
+   `TOKEN_ENCRYPTION_KEY` with a new `TOKEN_ENCRYPTION_KEY_VERSION`; move earlier keys
+   into the secret-manager-injected `TOKEN_DECRYPTION_KEYS` JSON object.
+2. Restart webhook, worker and API together. Verify new OAuth/AI envelopes carry the new
+   version and that historical credentials, in-flight publishing checkpoints and
+   retained webhook evidence still decrypt. OAuth refresh and explicit AI credential
+   replacement re-envelope long-lived values with the active version.
+3. Reauthorize provider accounts and replace AI credentials if a historical key was
+   actually exposed; key re-wrapping alone cannot revoke copied provider secrets.
+4. Keep a quarantined decrypt-only copy only for the longest unexpired transient/retention
+   window and encrypted backups, or create and verify
    replacement backups before destroying it.
-4. Inspect logs and database access evidence; credential ciphertext alone is not proof
+5. Inspect logs and database access evidence; credential ciphertext alone is not proof
    that plaintext remained safe.
 
 ### Queue backlog or dead-letter work

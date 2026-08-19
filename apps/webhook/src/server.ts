@@ -20,7 +20,11 @@ const database = new Pool({
   max: 4,
   statement_timeout: config.READINESS_TIMEOUT_MS,
 });
-const keys = new LocalKeyEncryptionKeyProvider(config.TOKEN_ENCRYPTION_KEY);
+const keys = new LocalKeyEncryptionKeyProvider(
+  config.TOKEN_ENCRYPTION_KEY,
+  config.TOKEN_ENCRYPTION_KEY_VERSION,
+  config.TOKEN_DECRYPTION_KEYS,
+);
 const repository = new PostgresWebhookIngressRepository(
   database,
   new TransientSecretVault(keys),
