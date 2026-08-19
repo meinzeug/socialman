@@ -28,6 +28,7 @@ Start with:
 - [Repository audit](docs/repository-audit.md)
 - [Architecture](docs/architecture.md)
 - [Privacy lifecycle](docs/privacy.md)
+- [Operations and recovery](docs/operations.md)
 
 ## Local foundation commands
 
@@ -56,6 +57,12 @@ npm run dev --workspace @social-man/web
 ```
 
 No real social-media credentials are required for the mock-based foundation.
+
+Production recovery commands are `npm run backup:database`,
+`npm run backup:deletion-receipts` and `npm run restore:drill`; their required settings,
+immutable-storage model and guarded restore procedure are documented in
+[Operations and Recovery](docs/operations.md). CI executes the complete PostgreSQL
+integration and encrypted recovery drill and builds/scans every production image.
 
 ## Status
 

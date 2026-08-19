@@ -1,6 +1,6 @@
 # Social MAN — Implementation Plan
 
-Status: 2026-08-18
+Status: 2026-08-19
 Execution rule: every task is merged only with implementation, relevant tests,
 successful typecheck/lint and updated documentation. Live-provider completion requires
 approved credentials and recorded contract-test evidence; mock success is not evidence
@@ -30,8 +30,10 @@ of provider approval.
   direct S3 upload sessions, quarantine, SHA-256/magic-byte/FFprobe inspection,
   versioned YouTube/Meta/Instagram FFmpeg outputs and destination-specific short-lived
   media handoff to publishing. The Composer exposes this complete flow.
-- Still requires Docker/CI: target PostgreSQL 17, Redis publication/reclaim integration,
-  MinIO readiness and Compose validation. These are not reported as complete.
+- Docker/CI definitions now validate Compose, build every production target, scan source
+  and images and exercise PostgreSQL integration/recovery. Execution evidence for the
+  target PostgreSQL 17, Redis and MinIO containers remains a required remote CI gate
+  because Docker is unavailable on the implementation host.
 - Realtime workspace delivery is implemented and PostgreSQL/browser tested with SSE,
   resume cursors, heartbeat, bounded backpressure and polling fallback. Dashboard,
   content, inbox and moderation refresh from event hints.
@@ -52,8 +54,9 @@ of provider approval.
 - Implemented and API/worker/PostgreSQL/browser tested: configurable retention,
   secret-free portable workspace exports, short-lived downloads, a seven-day
   owner-confirmed deletion freeze, provider credential revocation, storage cleanup,
-  relational cascade and non-tenant hashed deletion receipts. Restore/re-deletion and
-  immutable-backup expiry remain infrastructure release exercises.
+  relational cascade and non-tenant hashed deletion receipts. An authenticated encrypted
+  backup plus isolated restore/re-deletion drill passes against real PostgreSQL;
+  immutable object-storage expiry remains deployment evidence.
 - Implemented: pinned multi-stage API/worker/webhook/web/database images, full local
   Compose dependency startup, unprivileged read-only runtime containers and a
   least-privilege worker heartbeat exposed as non-critical readiness. Container-engine
@@ -69,8 +72,11 @@ of provider approval.
 - Implemented and API/PostgreSQL/browser tested: proactive credential-expiry operations,
   HTTP-level publishing/moderation idempotency and preview-confirmed, per-item Bulk Inbox
   actions with partial-outcome reporting.
-- Next vertical work: remaining analytics coverage and production runbooks. Live OAuth
-  remains gated by provider credentials, exact redirect registration and review access.
+- Implemented and real-PostgreSQL-tested: AES-256-GCM portable dumps, integrity manifests,
+  separately encrypted deletion-receipt export, guarded transactional restore and
+  post-backup erasure replay. CI, recovery, release and incident runbooks are committed.
+  Live OAuth remains gated by provider credentials, exact redirect registration and
+  review access.
 
 ## Release gates
 
@@ -449,8 +455,9 @@ comment reconciliation.
 workspace freeze/cancellation, official credential revocation, object cleanup,
 transactional cascade and minimal hashed receipts are unit/API tested. Restricted API
 and worker role queries run against disposable PostgreSQL, and the Settings workflow is
-browser-tested. Managed-backup expiry evidence, restore/re-deletion and large-workspace
-scratch-volume tests remain production-environment gates.
+browser-tested. Encrypted backup/restore and restoration-time re-deletion pass against
+real PostgreSQL. Managed immutable-backup expiry and large-workspace scratch-volume
+tests remain production-environment gates.
 
 - **Goal:** make inventory, export, retention and deletion operational.
 - **Files:** privacy service/jobs/UI, retention policy tables, runbooks.
@@ -462,6 +469,13 @@ scratch-volume tests remain production-environment gates.
 - **Tests:** export manifest, deletion race/retry, object cleanup and backup simulation.
 
 ### TASK 8.2 — Operations, security review and controlled beta
+
+**Status:** Encrypted logical backup, external deletion-ledger export, guarded restore,
+real database recovery/re-deletion verification, pinned CI, dependency/source/container
+scans and recovery/release/provider/key/DLQ/privacy incident runbooks are implemented.
+Target-container CI, load/chaos/DAST, live-provider exercises, production KMS rotation,
+alert delivery and independent manual penetration review remain release-environment
+gates rather than locally fabricated evidence.
 
 - **Goal:** prove the service can be operated safely.
 - **Files:** deployment/monitoring/security configs, dashboards, alerts and runbooks.
@@ -485,6 +499,7 @@ official access and cost may reorder it.
 The credential-free vertical slice now includes Tasks **1.1–1.6**, **2.1–2.2**,
 **3.1–3.2**, the core of **3.3**, **4.1–4.3**, and the
 analysis/human-execution core of **5.2–5.4**. Operational calendar, analytics, AI usage,
-notifications, audit, search and system projections are also live. Remaining critical
-path: Facebook Page insights and production drills. YouTube and Meta still need
-provider-approved live validation.
+notifications, audit, search and system projections are also live. Database recovery
+drills and CI/incident controls are implemented. Remaining external critical path:
+Facebook Page Insights evidence plus provider-approved YouTube/Meta live validation,
+production KMS/observability wiring and independent security/operations exercises.

@@ -93,8 +93,15 @@ The target PostgreSQL 17 Compose image, Redis and MinIO still require Docker/CI 
 on this host because the Docker CLI is unavailable.
 With those dependencies unavailable, `/health` stayed `200`, `/ready` returned a
 sanitized `503`; the worker showed sanitized exponential backoff and graceful shutdown.
-The complete 24-migration chain, demo seed and restricted-role privacy/AI lifecycle were
+The complete 29-migration chain, demo seed and restricted-role privacy/AI lifecycle were
 also rerun from an empty database after reproducing the Compose role/bootstrap order.
+
+Encrypted logical database backups, the independently encrypted deletion-receipt ledger
+and guarded isolated restore drills are available through `npm run backup:database`,
+`npm run backup:deletion-receipts` and `npm run restore:drill`. The real PostgreSQL drill
+authenticates both encrypted artifacts, verifies dump hashes, restores in one transaction
+and re-applies post-backup workspace deletions. See [operations.md](operations.md) for
+required immutable storage, key custody, schedules and promotion checks.
 
 Privacy export workers require private ephemeral scratch sized for one complete
 workspace export plus archive overhead. Apply a filesystem quota, encrypt the worker
@@ -141,3 +148,8 @@ unready.
 
 Rollback never reverses a destructive migration. Publishing workers are drained before
 incompatible adapter/state changes.
+
+The committed CI pipeline repeats application gates, PostgreSQL integration tests, the
+encrypted recovery drill, every production image build and HIGH/CRITICAL container
+scans. Local Docker was unavailable on the implementation host; container build and
+runtime evidence must therefore come from that required CI job before deployment.

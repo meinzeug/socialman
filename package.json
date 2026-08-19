@@ -17,6 +17,8 @@
   "scripts": {
     "build": "npm run build:server && npm run build --workspace @social-man/web",
     "build:server": "tsc -b --pretty false",
+    "backup:database": "bash scripts/postgres-backup.sh",
+    "backup:deletion-receipts": "bash scripts/export-deletion-receipts.sh",
     "clean": "tsc -b --clean && npm run clean --workspaces --if-present",
     "db:format": "npm run db:format --workspace @social-man/database",
     "db:migrate:deploy": "npm run db:migrate:deploy --workspace @social-man/database",
@@ -28,6 +30,7 @@
     "lint": "eslint .",
     "pretest": "npm run build:server",
     "test": "vitest run",
+    "restore:drill": "bash scripts/postgres-restore-drill.sh",
     "typecheck": "tsc --noEmit --pretty false -p tsconfig.check.json && npm run typecheck --workspace @social-man/web",
     "check": "npm run format:check && npm run lint && npm run typecheck && npm run test && npm run db:validate"
   },

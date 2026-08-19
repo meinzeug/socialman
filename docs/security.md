@@ -146,7 +146,10 @@ receipt contains a one-way workspace identifier and is not selectable by the API
 
 Backup expiry is an infrastructure obligation and is never represented as immediate
 physical deletion. Restore procedures must replay deletion receipts before restored
-data becomes available. See [privacy.md](privacy.md).
+data becomes available. Logical dumps and the receipt ledger are separately encrypted
+with AES-256-GCM, verified before restore, and decrypted only in private temporary
+storage. Restore tooling refuses an active-looking target name and requires an exact
+operator confirmation. See [privacy.md](privacy.md) and [operations.md](operations.md).
 
 ## Review gates
 

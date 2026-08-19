@@ -10,8 +10,8 @@ import { ids } from "@social-man/shared";
 import { PostgresAISettingsRepository } from "./postgres-ai-settings-repository.js";
 
 const databaseUrl = process.env["SOCIAL_MAN_TEST_DATABASE_URL"];
-const userId = "9a100000-0000-4000-8000-000000000001";
-const workspaceId = "9a100000-0000-4000-8000-000000000002";
+const userId = "9a400000-0000-4000-8000-000000000001";
+const workspaceId = "9a400000-0000-4000-8000-000000000002";
 
 function asRole(url: string, role: string): string {
   const parsed = new URL(url);
@@ -71,7 +71,7 @@ describe.skipIf(databaseUrl === undefined)(
         `
           INSERT INTO "workspace_members" (
             "id", "workspaceId", "userId", "role", "status", "updatedAt"
-          ) VALUES ('9a100000-0000-4000-8000-000000000003', $1::uuid,
+          ) VALUES ('9a400000-0000-4000-8000-000000000003', $1::uuid,
             $2::uuid, 'OWNER', 'ACTIVE', NOW())
         `,
         [workspaceId, userId],
