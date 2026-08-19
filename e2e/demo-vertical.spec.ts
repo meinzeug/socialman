@@ -30,6 +30,21 @@ async function login(page: Page): Promise<void> {
   await expect(page.getByRole("heading", { name: /Guten Tag/u })).toBeVisible();
 }
 
+test("unknown routes use the accessible Social MAN recovery surface", async ({
+  page,
+}) => {
+  const response = await page.goto("/this-route-does-not-exist");
+
+  expect(response?.status()).toBe(404);
+  await expect(
+    page.getByRole("heading", { name: "Diese Ansicht existiert nicht." }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Dashboard öffnen" }),
+  ).toHaveAttribute("href", "/dashboard");
+  await expectNoSeriousAccessibilityViolations(page);
+});
+
 test("credential-free video flow publishes and queues a human reply", async ({
   page,
 }) => {
