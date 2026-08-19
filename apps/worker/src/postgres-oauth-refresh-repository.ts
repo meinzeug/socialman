@@ -30,6 +30,13 @@ interface RefreshRow extends QueryResultRow {
   readonly refreshExpiresAt: Date | null;
 }
 
+interface ExpiryWarningRow extends QueryResultRow {
+  readonly id: string;
+  readonly workspaceId: string;
+  readonly accountId: string;
+  readonly type: string;
+}
+
 function envelope(row: RefreshRow): TokenEnvelope {
   return {
     accessToken: {
@@ -73,6 +80,101 @@ async function rollback(client: PoolClient): Promise<void> {
 
 export class PostgresOAuthRefreshRepository implements OAuthRefreshRepository {
   public constructor(private readonly database: Pool) {}
+
+  public async createExpiryWarnings(
+    refreshTokenWarningMs: number,
+    accessTokenWarningMs: number,
+  ): Promise<number> {
+    const client = await this.database.connect();
+    try {
+      await client.query("BEGIN");
+      const inserted = await client.query<ExpiryWarningRow>(
+        `
+          WITH candidates AS (
+            SELECT credential."id", credential."workspaceId", account."id" AS "accountId",
+              account."displayName", platform."displayName" AS "platformName",
+              credential."refreshExpiresAt" AS "expiry",
+              'ACCOUNT_REFRESH_TOKEN_EXPIRING'::text AS "type",
+              'refresh'::text AS "tokenKind"
+            FROM "oauth_credentials" credential
+            INNER JOIN "social_accounts" account
+              ON account."id" = credential."socialAccountId"
+            INNER JOIN "platforms" platform ON platform."id" = account."platformId"
+            WHERE credential."revokedAt" IS NULL
+              AND credential."refreshTokenCiphertext" IS NOT NULL
+              AND credential."refreshExpiresAt" IS NOT NULL
+              AND credential."refreshExpiresAt" <= NOW() + ($1::bigint * INTERVAL '1 millisecond')
+              AND account."status" IN ('ACTIVE', 'DEGRADED')
+            UNION ALL
+            SELECT credential."id", credential."workspaceId", account."id" AS "accountId",
+              account."displayName", platform."displayName" AS "platformName",
+              credential."accessExpiresAt" AS "expiry",
+              'ACCOUNT_ACCESS_TOKEN_EXPIRING'::text AS "type",
+              'access'::text AS "tokenKind"
+            FROM "oauth_credentials" credential
+            INNER JOIN "social_accounts" account
+              ON account."id" = credential."socialAccountId"
+            INNER JOIN "platforms" platform ON platform."id" = account."platformId"
+            WHERE credential."revokedAt" IS NULL
+              AND credential."refreshTokenCiphertext" IS NULL
+              AND credential."accessExpiresAt" IS NOT NULL
+              AND credential."accessExpiresAt" <= NOW() + ($2::bigint * INTERVAL '1 millisecond')
+              AND account."status" IN ('ACTIVE', 'DEGRADED')
+          )
+          INSERT INTO "notifications" (
+            "id", "workspaceId", "severity", "status", "type", "title",
+            "message", "actionUrl", "resourceType", "resourceId", "dedupeKey"
+          )
+          SELECT gen_random_uuid(), candidate."workspaceId",
+            CASE WHEN candidate."expiry" <= NOW()
+              THEN 'ERROR'::"NotificationSeverity"
+              ELSE 'WARNING'::"NotificationSeverity" END,
+            'UNREAD', candidate."type",
+            CASE WHEN candidate."expiry" <= NOW()
+              THEN 'Plattform-Token ist abgelaufen'
+              ELSE 'Plattform-Token läuft bald ab' END,
+            candidate."platformName" || ' · ' || candidate."displayName" ||
+              CASE WHEN candidate."expiry" <= NOW()
+                THEN ' muss neu autorisiert werden.'
+                ELSE ' läuft am ' || to_char(candidate."expiry" AT TIME ZONE 'UTC',
+                  'YYYY-MM-DD HH24:MI "UTC"') || ' ab.' END,
+            '/accounts', 'social_account', candidate."accountId"::text,
+            'oauth-expiry:' || candidate."id"::text || ':' || candidate."tokenKind" || ':' ||
+              extract(epoch FROM candidate."expiry")::bigint::text
+          FROM candidates candidate
+          ON CONFLICT ("workspaceId", "dedupeKey") DO NOTHING
+          RETURNING "id"::text AS "id", "workspaceId"::text AS "workspaceId",
+            "resourceId" AS "accountId", "type"
+        `,
+        [refreshTokenWarningMs, accessTokenWarningMs],
+      );
+      for (const warning of inserted.rows) {
+        await client.query(
+          `
+            INSERT INTO "audit_logs" (
+              "id", "workspaceId", "actorType", "action", "resourceType",
+              "resourceId", "correlationId", "reason", "metadata"
+            ) VALUES ($1::uuid, $2::uuid, 'SYSTEM', 'account.token_expiry_warning',
+              'social_account', $3, $4, 'Proactive OAuth expiry warning', $5::jsonb)
+          `,
+          [
+            randomUUID(),
+            warning.workspaceId,
+            warning.accountId,
+            `oauth-expiry-warning:${warning.id}`,
+            JSON.stringify({ notificationType: warning.type }),
+          ],
+        );
+      }
+      await client.query("COMMIT");
+      return inserted.rowCount ?? 0;
+    } catch (error) {
+      await rollback(client);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
 
   public async claimDue(
     workerId: string,

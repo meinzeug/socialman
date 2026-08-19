@@ -186,7 +186,9 @@ of provider approval.
 
 **Status:** Connection, encrypted persistence, replay-safe callback, reauthorization,
 provider revocation, local credential destruction and leased token refresh/rotation are
-implemented. Proactive expiry warnings before a terminal refresh failure remain open.
+implemented. Hourly, deduplicated refresh/access-token expiry scans create audited
+notifications before a terminal refresh failure; successful reauthorization or
+disconnect resolves obsolete warnings.
 
 - **Goal:** safely connect, refresh, inspect and disconnect many accounts per platform.
 - **Files:** account/OAuth modules, encryption port, account routes/UI.

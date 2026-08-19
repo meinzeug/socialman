@@ -21,6 +21,10 @@ export interface OAuthRefreshLease {
 }
 
 export interface OAuthRefreshRepository {
+  createExpiryWarnings(
+    refreshTokenWarningMs: number,
+    accessTokenWarningMs: number,
+  ): Promise<number>;
   claimDue(
     workerId: string,
     limit: number,
@@ -47,6 +51,7 @@ export interface OAuthRefreshRepository {
 
 export interface OAuthRefreshCycleResult {
   readonly claimed: number;
+  readonly warningsCreated: number;
   readonly refreshed: number;
   readonly retried: number;
   readonly reauthorizationRequired: number;
@@ -62,6 +67,9 @@ export interface OAuthRefreshProcessorOptions {
   readonly staleAfterMs: number;
   readonly refreshBeforeMs: number;
   readonly callTimeoutMs: number;
+  readonly refreshTokenWarningMs?: number;
+  readonly accessTokenWarningMs?: number;
+  readonly warningScanIntervalMs?: number;
   readonly maxAttempts?: number;
   readonly now?: () => Date;
 }
@@ -100,10 +108,19 @@ function abortRequested(signal: AbortSignal): boolean {
 export class OAuthRefreshProcessor {
   private readonly maxAttempts: number;
   private readonly now: () => Date;
+  private readonly refreshTokenWarningMs: number;
+  private readonly accessTokenWarningMs: number;
+  private readonly warningScanIntervalMs: number;
+  private nextWarningScanAt = 0;
 
   public constructor(private readonly options: OAuthRefreshProcessorOptions) {
     this.maxAttempts = options.maxAttempts ?? 8;
     this.now = options.now ?? (() => new Date());
+    this.refreshTokenWarningMs =
+      options.refreshTokenWarningMs ?? 30 * 24 * 60 * 60_000;
+    this.accessTokenWarningMs =
+      options.accessTokenWarningMs ?? 3 * 24 * 60 * 60_000;
+    this.warningScanIntervalMs = options.warningScanIntervalMs ?? 60 * 60_000;
   }
 
   public async processDue(
@@ -111,12 +128,22 @@ export class OAuthRefreshProcessor {
   ): Promise<OAuthRefreshCycleResult> {
     const totals = {
       claimed: 0,
+      warningsCreated: 0,
       refreshed: 0,
       retried: 0,
       reauthorizationRequired: 0,
       staleCompletions: 0,
     };
     if (signal.aborted) return totals;
+    const now = this.now().getTime();
+    if (now >= this.nextWarningScanAt) {
+      totals.warningsCreated =
+        await this.options.repository.createExpiryWarnings(
+          this.refreshTokenWarningMs,
+          this.accessTokenWarningMs,
+        );
+      this.nextWarningScanAt = now + this.warningScanIntervalMs;
+    }
     const leases = await this.options.repository.claimDue(
       this.options.workerId,
       this.options.batchSize,

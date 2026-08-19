@@ -275,6 +275,17 @@ export class PostgresOAuthRepository implements OAuthRepository {
             encrypted.tokens.refreshExpiresAt,
           ],
         );
+        await client.query(
+          `
+            UPDATE "notifications" SET "status" = 'READ', "readAt" = NOW()
+            WHERE "resourceType" = 'social_account' AND "resourceId" = $1
+              AND "type" IN (
+                'ACCOUNT_REFRESH_TOKEN_EXPIRING', 'ACCOUNT_ACCESS_TOKEN_EXPIRING',
+                'ACCOUNT_REAUTHORIZATION_REQUIRED'
+              ) AND "status" = 'UNREAD'
+          `,
+          [accountId],
+        );
         if (identity.capabilities !== undefined) {
           await client.query(
             `DELETE FROM "account_capabilities" WHERE "socialAccountId" = $1::uuid`,
@@ -468,6 +479,12 @@ export class PostgresOAuthRepository implements OAuthRepository {
       if (disconnected.rowCount !== 1) return false;
       await client.query(
         `DELETE FROM "oauth_credentials" WHERE "socialAccountId" = $1::uuid`,
+        [input.accountId],
+      );
+      await client.query(
+        `UPDATE "notifications" SET "status" = 'READ', "readAt" = NOW()
+          WHERE "resourceType" = 'social_account' AND "resourceId" = $1
+            AND "status" = 'UNREAD'`,
         [input.accountId],
       );
       await client.query(

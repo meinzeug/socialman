@@ -42,6 +42,7 @@ describe("OAuthRefreshProcessor", () => {
   it("preserves a non-rotated refresh token and atomically completes", async () => {
     const item = await lease();
     const repository = {
+      createExpiryWarnings: vi.fn().mockResolvedValue(1),
       claimDue: vi.fn().mockResolvedValue([item]),
       completeSuccess: vi.fn().mockResolvedValue(true),
       completeFailure: vi.fn(),
@@ -81,6 +82,7 @@ describe("OAuthRefreshProcessor", () => {
     const result = await processor.processDue(new AbortController().signal);
 
     expect(result.refreshed).toBe(1);
+    expect(result.warningsCreated).toBe(1);
     const completionCalls = repository.completeSuccess.mock
       .calls as unknown as readonly [
       Parameters<OAuthRefreshRepository["completeSuccess"]>[0],
@@ -94,6 +96,7 @@ describe("OAuthRefreshProcessor", () => {
   it("marks invalid_grant for reauthorization without retrying", async () => {
     const item = await lease();
     const repository = {
+      createExpiryWarnings: vi.fn().mockResolvedValue(0),
       claimDue: vi.fn().mockResolvedValue([item]),
       completeSuccess: vi.fn(),
       completeFailure: vi.fn().mockResolvedValue(true),
@@ -136,5 +139,34 @@ describe("OAuthRefreshProcessor", () => {
         nextAttemptAt: null,
       }),
     );
+  });
+
+  it("rate-limits the proactive expiry scan independently from refresh claims", async () => {
+    const createExpiryWarnings = vi.fn().mockResolvedValue(2);
+    const repository = {
+      createExpiryWarnings,
+      claimDue: vi.fn().mockResolvedValue([]),
+      completeSuccess: vi.fn(),
+      completeFailure: vi.fn(),
+    };
+    const processor = new OAuthRefreshProcessor({
+      repository,
+      providers: new Map(),
+      credentialVault: new CredentialVault(keys),
+      workerId: "worker-1",
+      batchSize: 10,
+      staleAfterMs: 60_000,
+      refreshBeforeMs: 600_000,
+      callTimeoutMs: 5_000,
+      warningScanIntervalMs: 60_000,
+      now: () => new Date("2026-08-19T00:00:00.000Z"),
+    });
+
+    const first = await processor.processDue(new AbortController().signal);
+    const second = await processor.processDue(new AbortController().signal);
+
+    expect(first.warningsCreated).toBe(2);
+    expect(second.warningsCreated).toBe(0);
+    expect(createExpiryWarnings).toHaveBeenCalledTimes(1);
   });
 });

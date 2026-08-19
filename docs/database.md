@@ -180,7 +180,9 @@ is derived when published and failed/cancelled targets coexist.
   Latest-value queries select one observation per account/subject/provider metric before
   applying only definition-approved aggregation.
 - `audit_logs` are append-only, redacted and hash-chain-ready.
-- `notifications` store in-app delivery and future channel dispatch state.
+- `notifications` store in-app delivery and future channel dispatch state. Optional
+  workspace-scoped dedupe keys make recurring worker warnings exactly-once for a given
+  credential/token expiry while permitting unrelated repeated notifications.
 - `worker_heartbeats` contains process identity/version and freshness only. It has no
   tenant or secret data; stale rows are removed by workers and API access is read-only.
 - `workspace_retention_policies` defines bounded category-level expiry and export/backup

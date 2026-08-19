@@ -1263,11 +1263,13 @@ model Notification {
   actionUrl    String?              @db.Text
   resourceType String?              @db.VarChar(100)
   resourceId   String?              @db.Text
+  dedupeKey    String?              @db.VarChar(300)
   createdAt    DateTime             @default(now()) @db.Timestamptz(3)
   readAt       DateTime?            @db.Timestamptz(3)
   workspace    Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId, status, createdAt(sort: Desc)])
+  @@unique([workspaceId, dedupeKey])
   @@map("notifications")
 }
 

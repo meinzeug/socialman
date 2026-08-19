@@ -368,8 +368,8 @@ while (!controller.signal.aborted) {
     if (media.claimed > 0) {
       logger.info({ ...media, workerId }, "Media assets processed");
     }
-    if (oauthRefresh.claimed > 0) {
-      logger.info({ ...oauthRefresh, workerId }, "OAuth credentials refreshed");
+    if (oauthRefresh.claimed > 0 || oauthRefresh.warningsCreated > 0) {
+      logger.info({ ...oauthRefresh, workerId }, "OAuth credentials monitored");
     }
     if (commentSync.claimed > 0) {
       logger.info(

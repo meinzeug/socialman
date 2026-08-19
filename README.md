@@ -84,7 +84,8 @@ disconnect. The YouTube authorization/token/channel-discovery provider is implem
 behind `ENABLE_YOUTUBE`; it is not offered without configured Google credentials.
 The worker refreshes expiring OAuth credentials through skip-locked leases, preserves
 non-rotated refresh tokens, applies bounded backoff and raises an audited reauthorization
-notification on terminal grants. YouTube resumable video publishing is fixture-tested:
+notification on terminal grants. A separately throttled scan warns once per concrete
+access/refresh-token expiry before that terminal state. YouTube resumable video publishing is fixture-tested:
 its provider session is encrypted before media transfer, interrupted uploads resume from
 the provider-confirmed offset, and public/unlisted visibility stays locked behind the
 post-audit release flag. A deployment-wide PostgreSQL quota ledger now reserves the
