@@ -82,15 +82,19 @@ fresh encrypted backup/restore and count comparison on every change.
 
 Every pull request must pass formatting, lint, type checks, unit/integration tests,
 schema validation, production build, dependency audit, all container builds, container
-vulnerability scans and the recovery drill. Actions are pinned to immutable commit
-SHAs. Dependabot proposes npm, container-base and action updates; updates receive the
-same gates.
+vulnerability scans, CodeQL extended/security-and-quality analysis, CycloneDX SBOM
+generation for every runtime image and the recovery drill. Actions are pinned to
+immutable commit SHAs. Dependabot proposes npm, container-base and action updates;
+updates receive the same gates.
 
 Release order is migration job, API/webhook, workers, then web. Migrations follow
 expand-and-contract: a rollback returns application images to the previous digest but
 does not reverse destructive database changes. Pause and drain publishing workers
 before an incompatible adapter or checkpoint change. Record image digests, migration
 set and capability-document revision for every release.
+Registry publication must address images by manifest digest, attach the CI SBOM and sign
+the digest through the deployment's OIDC/cosign policy. CI-local image IDs are not
+misrepresented as portable registry digests.
 
 ## Incident runbooks
 

@@ -492,7 +492,8 @@ tests remain production-environment gates.
 **Status:** Encrypted logical backup, external deletion-ledger export, guarded restore,
 real database recovery/re-deletion verification, pinned CI, dependency/source/container
 scans, authenticated Prometheus process/HTTP metrics and recovery/release/provider/key/
-DLQ/privacy incident runbooks are implemented.
+DLQ/privacy incident runbooks are implemented. CodeQL analysis and per-image CycloneDX
+SBOM artifacts are required CI gates with immutable action pins.
 Target-container CI, load/chaos/DAST, live-provider exercises, production KMS rotation,
 alert delivery and independent manual penetration review remain release-environment
 gates rather than locally fabricated evidence.

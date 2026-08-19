@@ -168,6 +168,42 @@ jobs:
           docker build --target webhook --tag social-man-webhook:ci .
           docker build --target web --tag social-man-web:ci .
 
+      - name: Generate API SBOM
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0.24.0
+        with:
+          image: social-man-api:ci
+          format: cyclonedx-json
+          artifact-name: social-man-api-sbom.cdx.json
+          upload-artifact-retention: 14
+          upload-release-assets: false
+
+      - name: Generate worker SBOM
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0.24.0
+        with:
+          image: social-man-worker:ci
+          format: cyclonedx-json
+          artifact-name: social-man-worker-sbom.cdx.json
+          upload-artifact-retention: 14
+          upload-release-assets: false
+
+      - name: Generate webhook SBOM
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0.24.0
+        with:
+          image: social-man-webhook:ci
+          format: cyclonedx-json
+          artifact-name: social-man-webhook-sbom.cdx.json
+          upload-artifact-retention: 14
+          upload-release-assets: false
+
+      - name: Generate web SBOM
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0.24.0
+        with:
+          image: social-man-web:ci
+          format: cyclonedx-json
+          artifact-name: social-man-web-sbom.cdx.json
+          upload-artifact-retention: 14
+          upload-release-assets: false
+
       - name: Verify production web image excludes demo credentials
         run: |
           docker run --detach --name social-man-web-production-check \

@@ -174,3 +174,8 @@ green until Prisma removes the need for that override.
 Before controlled beta: dependency/container/secret scans, tenant/IDOR tests, OAuth and
 webhook replay tests, malicious media corpus, SSRF suite, AI adversarial corpus, backup/
 restore, key rotation, deletion exercise and manual penetration review must pass.
+
+CI additionally runs GitHub CodeQL extended/security-and-quality queries over executable
+source and emits a CycloneDX SBOM for each runtime image. All referenced actions are
+immutable-SHA pinned; dependency, base-image and action updates are proposed through
+Dependabot and must pass the same gates.
