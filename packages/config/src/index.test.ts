@@ -38,6 +38,20 @@ describe("parseServerConfig", () => {
 
     expect(config.DEMO_MODE).toBe(true);
     expect(config.ENABLE_AI_AUTOMOD).toBe(false);
+    expect(config.METRICS_ENABLED).toBe(false);
+  });
+
+  it("requires a separate strong token when metrics are enabled", () => {
+    expect(() =>
+      parseServerConfig({ ...validEnvironment, METRICS_ENABLED: "true" }),
+    ).toThrow("METRICS_BEARER_TOKEN");
+    expect(
+      parseServerConfig({
+        ...validEnvironment,
+        METRICS_ENABLED: "true",
+        METRICS_BEARER_TOKEN: "m".repeat(32),
+      }).METRICS_ENABLED,
+    ).toBe(true);
   });
 
   it("does not permit unknown values in explicitly parsed configuration", () => {
@@ -159,6 +173,7 @@ describe("parseServerConfig", () => {
     expect("DATABASE_URL" in workerConfig).toBe(false);
     expect("WEBHOOK_DATABASE_URL" in workerConfig).toBe(false);
     expect("META_WEBHOOK_VERIFY_TOKEN" in workerConfig).toBe(false);
+    expect("METRICS_BEARER_TOKEN" in workerConfig).toBe(false);
     expect(() => loadApiServerConfig(withoutSession)).toThrow("SESSION_SECRET");
 
     const webhookConfig = loadWebhookServerConfig(validEnvironment);

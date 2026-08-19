@@ -162,6 +162,8 @@ services:
       <<: *app-environment
       API_HOST: 0.0.0.0
       API_PORT: 3001
+      METRICS_ENABLED: ${METRICS_ENABLED:-false}
+      METRICS_BEARER_TOKEN: ${METRICS_BEARER_TOKEN:-}
       DATABASE_URL: postgresql://socialman_app:${POSTGRES_APP_PASSWORD:-socialman_dev_app_password}@postgres:5432/socialman
       SESSION_SECRET: ${SESSION_SECRET:-replace-with-at-least-32-random-characters}
       SESSION_TTL_SECONDS: ${SESSION_TTL_SECONDS:-43200}
@@ -213,6 +215,7 @@ services:
       args:
         NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:3001}
         NEXT_PUBLIC_DEMO_MODE: ${DEMO_MODE:-true}
+        NEXT_PUBLIC_MEDIA_ORIGIN: ${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
     depends_on:
       api:
         condition: service_healthy

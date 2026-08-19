@@ -174,7 +174,8 @@ jobs:
             --publish 127.0.0.1:3300:3000 social-man-web:ci
           available=false
           for attempt in $(seq 1 30); do
-            if curl --fail --silent http://127.0.0.1:3300/login > "$RUNNER_TEMP/production-login.html"; then
+            if curl --fail --silent --dump-header "$RUNNER_TEMP/production-login.headers" \
+              http://127.0.0.1:3300/login > "$RUNNER_TEMP/production-login.html"; then
               available=true
               break
             fi
@@ -183,6 +184,11 @@ jobs:
           test "$available" = true
           ! grep --quiet 'socialman-demo-only' "$RUNNER_TEMP/production-login.html"
           ! grep --quiet 'Demo-Zugang vorausgefüllt' "$RUNNER_TEMP/production-login.html"
+          ! grep --ignore-case --quiet "unsafe-inline\|unsafe-eval" "$RUNNER_TEMP/production-login.headers"
+          csp=$(grep --ignore-case '^content-security-policy:' "$RUNNER_TEMP/production-login.headers")
+          nonce=$(printf '%s' "$csp" | sed -n "s/.*'nonce-\([^']*\)'.*/\1/p")
+          test -n "$nonce"
+          grep --quiet "nonce=\"$nonce\"" "$RUNNER_TEMP/production-login.html"
           docker stop social-man-web-production-check
 
       - name: Remove production web check container

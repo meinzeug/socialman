@@ -23,6 +23,8 @@ export const SERVER_CONFIG_KEYS = [
   "WEBHOOK_PORT",
   "READINESS_TIMEOUT_MS",
   "TRUST_PROXY",
+  "METRICS_ENABLED",
+  "METRICS_BEARER_TOKEN",
   "OUTBOX_POLL_INTERVAL_MS",
   "OUTBOX_BATCH_SIZE",
   "OUTBOX_CLAIM_TTL_MS",
@@ -116,6 +118,8 @@ const baseConfigSchema = z
       .max(30_000)
       .default(1_500),
     TRUST_PROXY: booleanString.default(false),
+    METRICS_ENABLED: booleanString.default(false),
+    METRICS_BEARER_TOKEN: optionalString(32),
     OUTBOX_POLL_INTERVAL_MS: z.coerce
       .number()
       .int()
@@ -232,8 +236,27 @@ const baseConfigSchema = z
         message: "Meta requires app ID, app secret and login configuration ID",
       });
     }
+    if (config.METRICS_ENABLED && config.METRICS_BEARER_TOKEN === undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["METRICS_BEARER_TOKEN"],
+        message: "Enabled metrics require a bearer token",
+      });
+    }
     if (config.NODE_ENV !== "production") {
       return;
+    }
+    if (
+      config.METRICS_ENABLED &&
+      (config.METRICS_BEARER_TOKEN === undefined ||
+        config.METRICS_BEARER_TOKEN.length < 48 ||
+        config.METRICS_BEARER_TOKEN.startsWith("replace-"))
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["METRICS_BEARER_TOKEN"],
+        message: "Production metrics token is not strong enough",
+      });
     }
     if (config.S3_PUBLIC_ENDPOINT === undefined) {
       context.addIssue({
@@ -312,6 +335,8 @@ export type WorkerServerConfig = Omit<
   | "META_WEBHOOK_VERIFY_TOKEN"
   | "SESSION_SECRET"
   | "SESSION_TTL_SECONDS"
+  | "METRICS_ENABLED"
+  | "METRICS_BEARER_TOKEN"
 > & {
   readonly WORKER_DATABASE_URL: string;
 };
@@ -415,6 +440,8 @@ export function loadWorkerServerConfig(
     META_WEBHOOK_VERIFY_TOKEN: metaWebhookVerifyToken,
     SESSION_SECRET: sessionSecret,
     SESSION_TTL_SECONDS: sessionTtlSeconds,
+    METRICS_ENABLED: metricsEnabled,
+    METRICS_BEARER_TOKEN: metricsBearerToken,
     ...workerConfig
   } = config;
   void databaseUrl;
@@ -424,6 +451,8 @@ export function loadWorkerServerConfig(
   void metaWebhookVerifyToken;
   void sessionSecret;
   void sessionTtlSeconds;
+  void metricsEnabled;
+  void metricsBearerToken;
   return {
     ...workerConfig,
     WORKER_DATABASE_URL: config.WORKER_DATABASE_URL,

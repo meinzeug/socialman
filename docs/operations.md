@@ -141,3 +141,7 @@ letters, provider/quota pressure, OAuth expiry, storage failures, backup age, re
 drill failure, deletion backlog and AI budget rejection. Platform/API degradation does
 not make the synchronous API process unhealthy; alerts must retain the failing account
 and correlation identifiers without content or secrets.
+
+Prometheus scrape configuration, safe label policy and the initial alert/SLO inputs are
+specified in [observability.md](observability.md). Exporter/scraper outages must alert
+independently and must never block API requests or publishing workers.

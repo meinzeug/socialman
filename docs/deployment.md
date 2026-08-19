@@ -31,6 +31,13 @@ in Compose instead of leaking the internal `minio` hostname. Production requires
 HTTPS public media origin; network policy should keep the private endpoint inaccessible
 from browsers.
 
+Build the web image with `NEXT_PUBLIC_API_BASE_URL` and
+`NEXT_PUBLIC_MEDIA_ORIGIN` set to the exact externally reachable origins. The strict
+request-nonce CSP permits connections only to those values. A wrong build-time origin
+therefore fails closed in the browser rather than silently widening egress. Nonce-based
+CSP makes pages dynamically rendered; size the web service accordingly and do not cache
+personalized HTML at a CDN.
+
 The same processes can be started on the host after `npm run build`:
 
 ```bash
@@ -52,6 +59,10 @@ docker compose --profile meta up -d
 
 Local ports bind to loopback by default. Set `APP_BIND_ADDRESS` or
 `INFRA_BIND_ADDRESS` only when LAN exposure is intentional and protected by a firewall.
+`/metrics` remains unregistered unless `METRICS_ENABLED=true`; production additionally
+requires a strong `METRICS_BEARER_TOKEN`. Expose it only to the private scraper over TLS,
+prefer a mounted token file on the Prometheus side and see
+[observability.md](observability.md) for labels and alert inputs.
 
 Live YouTube OAuth is disabled by default. Enabling it requires
 `ENABLE_YOUTUBE=true`, `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`, and the exact

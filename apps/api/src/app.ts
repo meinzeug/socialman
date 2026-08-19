@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomUUID, timingSafeEqual } from "node:crypto";
 
 import cors from "@fastify/cors";
 import cookie from "@fastify/cookie";
@@ -12,6 +12,7 @@ import Fastify, {
 } from "fastify";
 
 import { DomainError } from "@social-man/shared";
+import { PrometheusMetrics } from "@social-man/observability";
 
 import {
   registerAISettingsRoutes,
@@ -75,6 +76,8 @@ export interface ApiConfig {
   readonly logLevel: "fatal" | "error" | "warn" | "info" | "debug" | "trace";
   readonly readinessTimeoutMs: number;
   readonly trustProxy: boolean;
+  readonly metricsEnabled?: boolean;
+  readonly metricsBearerToken?: string;
 }
 
 export interface CreateApiOptions {
@@ -158,6 +161,8 @@ export async function createApi(
     logger,
     trustProxy: options.config.trustProxy,
   });
+  const metrics = new PrometheusMetrics();
+  const requestStartedAt = new WeakMap<FastifyRequest, bigint>();
 
   await api.register(helmet, {
     contentSecurityPolicy: false,
@@ -245,6 +250,7 @@ export async function createApi(
   }
 
   api.addHook("onRequest", async (request, reply) => {
+    requestStartedAt.set(request, metrics.requestStarted());
     request.correlationId =
       safeHeaderValue(request.headers["x-correlation-id"]) ??
       requestIdFrom(request);
@@ -253,6 +259,15 @@ export async function createApi(
   });
 
   api.addHook("onResponse", async (request, reply) => {
+    const startedAt = requestStartedAt.get(request);
+    if (startedAt !== undefined) {
+      metrics.requestCompleted(
+        startedAt,
+        request.method,
+        request.routeOptions.url ?? "unmatched",
+        reply.statusCode,
+      );
+    }
     request.log.info({
       correlationId: request.correlationId,
       method: request.method,
@@ -285,6 +300,40 @@ export async function createApi(
       timestamp: new Date().toISOString(),
     };
   });
+
+  if (options.config.metricsEnabled === true) {
+    const expectedToken = options.config.metricsBearerToken;
+    if (expectedToken === undefined) {
+      throw new Error("Enabled metrics require a bearer token");
+    }
+    api.get("/metrics", async (request, reply) => {
+      const authorization = request.headers.authorization;
+      const suppliedToken = authorization?.startsWith("Bearer ")
+        ? authorization.slice("Bearer ".length)
+        : "";
+      const supplied = Buffer.from(suppliedToken);
+      const expected = Buffer.from(expectedToken);
+      if (
+        supplied.length !== expected.length ||
+        !timingSafeEqual(supplied, expected)
+      ) {
+        void reply.header("www-authenticate", 'Bearer realm="metrics"');
+        void reply.code(401);
+        return {
+          error: {
+            code: "AUTH_ERROR",
+            message: "Metrics authentication failed",
+            requestId: requestIdFrom(request),
+            retryable: false,
+          },
+        };
+      }
+      void reply.header("cache-control", "no-store");
+      return reply
+        .type("text/plain; version=0.0.4; charset=utf-8")
+        .send(metrics.render());
+    });
+  }
 
   api.setNotFoundHandler(async (request, reply) => {
     void reply.code(404);

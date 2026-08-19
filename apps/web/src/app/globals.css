@@ -2758,16 +2758,13 @@ select:focus-visible {
   letter-spacing: -0.04em;
 }
 .spark-bars {
+  width: 100%;
   height: 58px;
-  display: flex;
-  align-items: flex-end;
-  gap: 3px;
+  display: block;
+  color: var(--accent);
 }
-.spark-bars span {
-  min-width: 3px;
-  flex: 1;
-  border-radius: 3px 3px 0 0;
-  background: linear-gradient(var(--accent), #86efca);
+.spark-bars rect {
+  fill: currentcolor;
 }
 .analytics-card > p {
   min-height: 42px;

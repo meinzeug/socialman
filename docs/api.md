@@ -13,6 +13,11 @@ workspace ID is always treated as a resource selector and authorized.
 - `202 Accepted` for queued work, with a status resource URL.
 - Every response includes `X-Request-Id`; provider secrets/raw errors never appear.
 
+`GET /metrics` is an operational endpoint outside `/api/v1`. It is absent unless
+explicitly enabled and requires its own constant-time-checked bearer token. Labels use
+registered route templates and never tenant/content identifiers. See
+[observability.md](observability.md).
+
 ## Browser authentication
 
 - `POST /api/v1/auth/login` accepts email/password only from the exact configured app

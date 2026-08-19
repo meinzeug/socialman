@@ -76,6 +76,14 @@ The demo bootstrap is a separate command, requires `DEMO_MODE=true`, refuses pro
 and connects only through `DATABASE_MIGRATION_URL`. Its documented local password is a
 development fixture, never a production fallback; no real provider credential is seeded.
 
+The Next.js 16 web boundary generates a new request nonce in `proxy.ts`, forces dynamic
+rendering and applies the nonce automatically to framework/page scripts and styles.
+Production CSP uses `strict-dynamic` and contains neither `unsafe-inline` nor
+`unsafe-eval`; direct network access is limited to the configured API and public S3 API
+origins. Object/frame embedding, foreign base URLs and foreign form targets are denied.
+Development alone permits the debugging exceptions required by React/Next.js. CI checks
+the rendered header and verifies that the nonce is actually present on emitted scripts.
+
 ## Webhook boundary
 
 Each platform route has a small raw-body limit and provider-specific verifier. JSON
@@ -133,6 +141,11 @@ blindly retried.
 Analytics responses use the same bounded JSON reader. Only allowlisted metric names and
 validated numeric/day cells cross the adapter boundary; monetary and arbitrary filter
 metrics cannot be requested through the current worker profile.
+
+Prometheus export is disabled by default and authenticated with a distinct strong bearer
+secret when enabled. It exports only process data and bounded route-template/status
+labels—never workspace, account, user, content or request identifiers. The scrape route
+must remain behind private TLS ingress and network policy.
 
 ## Privacy lifecycle boundary
 

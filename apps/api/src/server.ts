@@ -99,6 +99,10 @@ const api = await createApi({
     logLevel: config.LOG_LEVEL,
     readinessTimeoutMs: config.READINESS_TIMEOUT_MS,
     trustProxy: config.TRUST_PROXY,
+    metricsEnabled: config.METRICS_ENABLED,
+    ...(config.METRICS_BEARER_TOKEN === undefined
+      ? {}
+      : { metricsBearerToken: config.METRICS_BEARER_TOKEN }),
   },
   auth: {
     service: authService,

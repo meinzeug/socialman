@@ -24,6 +24,7 @@
       "@social-man/auth": ["./packages/auth/src/index.ts"],
       "@social-man/config": ["./packages/config/src/index.ts"],
       "@social-man/media": ["./packages/media/src/index.ts"],
+      "@social-man/observability": ["./packages/observability/src/index.ts"],
       "@social-man/platform-core": ["./packages/platform-core/src/index.ts"],
       "@social-man/platform-mock": ["./packages/platform-mock/src/index.ts"],
       "@social-man/queue": ["./packages/queue/src/index.ts"],

@@ -9,6 +9,7 @@
     { "path": "./packages/config" },
     { "path": "./packages/media" },
     { "path": "./packages/oauth-core" },
+    { "path": "./packages/observability" },
     { "path": "./packages/platform-core" },
     { "path": "./packages/platform-mock" },
     { "path": "./packages/platform-youtube" },

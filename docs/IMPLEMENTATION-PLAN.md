@@ -25,6 +25,9 @@ of provider approval.
   automated checks on login/dashboard, production-image demo-credential exclusion and
   Compose-backed E2E execution in CI. Automated scanning found and closed initial
   light-theme contrast defects.
+- Implemented and rendered-output-tested: per-request strict CSP nonce on every dynamic
+  Next.js page, explicit API/media egress origins and production exclusion of unsafe
+  inline/eval scripts. ADR 0011 records the dynamic-rendering trade-off.
 - Implemented and disposable-PostgreSQL-tested: workspace dashboard/account/brand/content
   endpoints, transactional content/outbox writes, optimistic content edits, publishing
   request creation, target capability checks, durable worker leases/retries, MockPlatform
@@ -173,6 +176,11 @@ of provider approval.
 ## EPIC 2 — Identity, tenancy and API shell
 
 ### TASK 2.1 — API, health and observability shell
+
+**Status:** Hardened Fastify shell, redacted structured logs, request/correlation IDs,
+critical/non-critical readiness, graceful shutdown and an opt-in authenticated
+Prometheus endpoint are implemented and tested. Metrics expose bounded registered-route
+labels only; production collector routing and alert delivery remain deployment wiring.
 
 - **Goal:** expose a hardened Fastify API process with operational endpoints.
 - **Files:** `apps/api/**`, `packages/observability/**`.
@@ -483,7 +491,8 @@ tests remain production-environment gates.
 
 **Status:** Encrypted logical backup, external deletion-ledger export, guarded restore,
 real database recovery/re-deletion verification, pinned CI, dependency/source/container
-scans and recovery/release/provider/key/DLQ/privacy incident runbooks are implemented.
+scans, authenticated Prometheus process/HTTP metrics and recovery/release/provider/key/
+DLQ/privacy incident runbooks are implemented.
 Target-container CI, load/chaos/DAST, live-provider exercises, production KMS rotation,
 alert delivery and independent manual penetration review remain release-environment
 gates rather than locally fabricated evidence.

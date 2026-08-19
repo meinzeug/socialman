@@ -6,13 +6,22 @@ import type { ReadinessProbe } from "./readiness.js";
 
 const apps: Awaited<ReturnType<typeof createApi>>[] = [];
 
-async function testApi(probes: readonly ReadinessProbe[] = []) {
+async function testApi(
+  probes: readonly ReadinessProbe[] = [],
+  metrics?: { readonly enabled: boolean; readonly token: string },
+) {
   const api = await createApi({
     config: {
       appBaseUrl: "http://localhost:3000",
       logLevel: "fatal",
       readinessTimeoutMs: 100,
       trustProxy: false,
+      ...(metrics === undefined
+        ? {}
+        : {
+            metricsEnabled: metrics.enabled,
+            metricsBearerToken: metrics.token,
+          }),
     },
     logger: false,
     readinessProbes: probes,
@@ -127,5 +136,37 @@ describe("Social MAN API shell", () => {
     expect(response.headers["x-request-id"]).toMatch(
       /^[0-9a-f]{8}-[0-9a-f-]{27}$/u,
     );
+  });
+
+  it("keeps metrics disabled by default and authenticates enabled scrapes", async () => {
+    const disabled = await testApi();
+    expect(
+      (await disabled.inject({ method: "GET", url: "/metrics" })).statusCode,
+    ).toBe(404);
+
+    const token = "metrics-test-token-that-is-long-enough";
+    const enabled = await testApi([], { enabled: true, token });
+    await enabled.inject({ method: "GET", url: "/health" });
+    await enabled.inject({
+      method: "GET",
+      url: "/caller-controlled-resource-12345",
+    });
+    const denied = await enabled.inject({ method: "GET", url: "/metrics" });
+    expect(denied.statusCode).toBe(401);
+    expect(denied.body).not.toContain(token);
+
+    const response = await enabled.inject({
+      method: "GET",
+      url: "/metrics",
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["content-type"]).toContain("text/plain");
+    expect(response.body).toContain(
+      'social_man_http_requests_total{method="GET",route="/health",status_code="200"} 1',
+    );
+    expect(response.body).not.toContain(token);
+    expect(response.body).not.toContain("caller-controlled-resource-12345");
+    expect(response.body).toContain('route="unmatched",status_code="404"');
   });
 });

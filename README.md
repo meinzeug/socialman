@@ -29,6 +29,7 @@ Start with:
 - [Architecture](docs/architecture.md)
 - [Privacy lifecycle](docs/privacy.md)
 - [Operations and recovery](docs/operations.md)
+- [Observability](docs/observability.md)
 
 ## Local foundation commands
 

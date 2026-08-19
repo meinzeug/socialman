@@ -24,6 +24,10 @@ credentialed CORS against the Fastify origin while session tokens remain in Http
 cookies. Pages render loading, error and empty states and never embed demo records in
 the client bundle; Demo Mode data comes through the same workspace APIs used by future
 live accounts.
+Every page request is dynamically rendered behind the Next.js 16 Proxy boundary so a
+fresh CSP nonce can be applied to framework and page scripts. Production permits browser
+connections only to the configured API and public media origins and does not enable
+unsafe inline/eval script execution. ADR 0011 records the security/performance trade-off.
 
 ## Dependency rule
 
@@ -97,6 +101,14 @@ workers persist a separate workspace/account projection with a 100-percent ceili
 without provider business IDs. A missing header remains unknown, and telemetry
 persistence is best-effort so it can never trigger a duplicate provider mutation.
 
+## Observability boundary
+
+The reusable `observability` package owns bounded Prometheus formatting. The API adds
+only registered route templates, method and status; it never adds tenant or resource
+identifiers. The endpoint is absent by default and protected by a distinct bearer secret
+when enabled. Correlation/causation IDs remain the trace propagation contract across
+API, outbox, worker and adapters. See [observability.md](observability.md).
+
 ## Versioning
 
 - REST begins under `/api/v1`; compatible fields are additive.
@@ -159,3 +171,5 @@ packages are avoided.
 - [ADR 0007 — Isolated webhook ingress](decisions/0007-isolated-webhook-ingress.md)
 - [ADR 0008 — Delayed workspace deletion](decisions/0008-delayed-workspace-deletion.md)
 - [ADR 0009 — Multi-stage container images](decisions/0009-multi-stage-container-images.md)
+- [ADR 0010 — Encrypted logical backup and deletion ledger](decisions/0010-encrypted-logical-backup-and-deletion-ledger.md)
+- [ADR 0011 — Request-nonce CSP over static rendering](decisions/0011-request-nonce-csp-over-static-rendering.md)

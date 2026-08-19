@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import type { ReactNode } from "react";
 
 import "./globals.css";
@@ -9,11 +10,12 @@ export const metadata: Metadata = {
   description: "One input. Every network. Complete control.",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: {
   readonly children: ReactNode;
 }) {
+  await connection();
   return (
     <html lang="de" suppressHydrationWarning>
       <body>

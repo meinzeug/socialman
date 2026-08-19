@@ -21,6 +21,7 @@
     "@social-man/config": "0.1.0",
     "@social-man/media": "0.1.0",
     "@social-man/oauth-core": "0.1.0",
+    "@social-man/observability": "0.1.0",
     "@social-man/platform-youtube": "0.1.0",
     "@social-man/platform-meta": "0.1.0",
     "@social-man/shared": "0.1.0",

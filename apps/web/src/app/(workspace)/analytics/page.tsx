@@ -111,19 +111,27 @@ export default function AnalyticsPage() {
                       ? "Nicht summierbar"
                       : formatNumber(Number(metric.total))}
                   </strong>
-                  <div
+                  <svg
                     className="spark-bars"
                     aria-label={`${metric.providerMetric} Werte`}
+                    role="img"
+                    viewBox={`0 0 ${String(values.length * 4)} 100`}
+                    preserveAspectRatio="none"
                   >
-                    {values.map((value, index) => (
-                      <span
-                        key={recentPoints[index]?.subjectKey ?? index}
-                        style={{
-                          height: `${String(Math.max(5, (value / max) * 100))}%`,
-                        }}
-                      />
-                    ))}
-                  </div>
+                    {values.map((value, index) => {
+                      const height = Math.max(5, (value / max) * 100);
+                      return (
+                        <rect
+                          key={recentPoints[index]?.subjectKey ?? index}
+                          x={index * 4}
+                          y={100 - height}
+                          width="3"
+                          height={height}
+                          rx="1"
+                        />
+                      );
+                    })}
+                  </svg>
                   <p>{metric.definition}</p>
                   <small>
                     {metric.aggregationSafe

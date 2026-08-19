@@ -15,6 +15,7 @@
     { "path": "../../packages/config" },
     { "path": "../../packages/media" },
     { "path": "../../packages/oauth-core" },
+    { "path": "../../packages/observability" },
     { "path": "../../packages/platform-meta" },
     { "path": "../../packages/platform-youtube" },
     { "path": "../../packages/shared" }
