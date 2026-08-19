@@ -2,9 +2,11 @@ import { randomUUID } from "node:crypto";
 
 import type { Pool, PoolClient, QueryResultRow } from "pg";
 
-import type { AnalyticsMetric } from "@social-man/platform-core";
+import type { ContentKind } from "@social-man/platform-core";
 
 import type {
+  AnalyticsObservation,
+  AnalyticsPostSubject,
   AnalyticsSyncFailure,
   AnalyticsSyncLease,
   AnalyticsSyncRepository,
@@ -24,6 +26,13 @@ interface AnalyticsSyncRow extends QueryResultRow {
 interface MetricDefinitionRow extends QueryResultRow {
   readonly id: string;
   readonly providerMetric: string;
+}
+
+interface AnalyticsPostRow extends QueryResultRow {
+  readonly platformPostRecordId: string;
+  readonly platformPostId: string;
+  readonly contentKind: ContentKind;
+  readonly publishedAt: Date;
 }
 
 async function rollback(client: PoolClient): Promise<void> {
@@ -80,13 +89,60 @@ export class PostgresAnalyticsSyncRepository implements AnalyticsSyncRepository 
     return result.rows;
   }
 
+  public async listPostSubjects(
+    lease: AnalyticsSyncLease,
+    publishedSince: Date,
+    contentKinds: readonly ContentKind[],
+    limit: number,
+  ): Promise<readonly AnalyticsPostSubject[]> {
+    const result = await this.database.query<AnalyticsPostRow>(
+      `
+        SELECT post."id"::text AS "platformPostRecordId", post."platformPostId",
+          post."contentKind"::text AS "contentKind", post."publishedAt"
+        FROM "platform_posts" post
+        WHERE post."workspaceId" = $1::uuid
+          AND post."socialAccountId" = $2::uuid
+          AND post."publishedAt" >= $3::timestamptz
+          AND post."contentKind" = ANY($4::"ContentKind"[])
+        ORDER BY post."lastSyncedAt" ASC NULLS FIRST,
+          post."publishedAt" DESC, post."id"
+        LIMIT $5
+      `,
+      [
+        lease.workspaceId,
+        lease.socialAccountId,
+        publishedSince,
+        contentKinds,
+        limit,
+      ],
+    );
+    return result.rows;
+  }
+
   public async complete(
     lease: AnalyticsSyncLease,
-    metrics: readonly AnalyticsMetric[],
+    observations: readonly AnalyticsObservation[],
+    processedPostRecordIds: readonly string[],
     nextSyncAt: Date,
   ): Promise<boolean> {
-    if (metrics.length > 5_000) {
+    if (observations.length > 5_000 || processedPostRecordIds.length > 100) {
       throw new Error("Adapter returned too many analytics observations");
+    }
+    const processedPosts = new Set(processedPostRecordIds);
+    if (
+      processedPosts.size !== processedPostRecordIds.length ||
+      observations.some(
+        (observation) =>
+          (observation.subjectType === "ACCOUNT" &&
+            (observation.platformPostRecordId !== null ||
+              observation.platformPostId !== null)) ||
+          (observation.subjectType === "POST" &&
+            (observation.platformPostRecordId === null ||
+              observation.platformPostId === null ||
+              !processedPosts.has(observation.platformPostRecordId))),
+      )
+    ) {
+      throw new Error("Analytics observation subjects are inconsistent");
     }
     const client = await this.database.connect();
     try {
@@ -101,7 +157,8 @@ export class PostgresAnalyticsSyncRepository implements AnalyticsSyncRepository 
         return false;
       }
       const definitions = new Map<string, string>();
-      for (const metric of metrics) {
+      for (const observation of observations) {
+        const { metric } = observation;
         const key = `${metric.providerMetric}\0${metric.definitionVersion}`;
         if (definitions.has(key)) continue;
         const result = await client.query<MetricDefinitionRow>(
@@ -109,10 +166,11 @@ export class PostgresAnalyticsSyncRepository implements AnalyticsSyncRepository 
             INSERT INTO "metric_definitions" (
               "id", "platformSlug", "providerMetric", "normalizedName", "unit",
               "scope", "definition", "aggregationSafe", "definitionVersion"
-            ) VALUES ($1::uuid, $2, $3, $4, $5, 'ACCOUNT', $6, $7, $8)
+            ) VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9)
             ON CONFLICT ("platformSlug", "providerMetric", "definitionVersion")
             DO UPDATE SET "normalizedName" = EXCLUDED."normalizedName",
-              "unit" = EXCLUDED."unit", "definition" = EXCLUDED."definition",
+              "unit" = EXCLUDED."unit", "scope" = EXCLUDED."scope",
+              "definition" = EXCLUDED."definition",
               "aggregationSafe" = EXCLUDED."aggregationSafe"
             RETURNING "id"::text AS "id", "providerMetric"
           `,
@@ -122,6 +180,7 @@ export class PostgresAnalyticsSyncRepository implements AnalyticsSyncRepository 
             metric.providerMetric,
             metric.normalizedName,
             metric.unit,
+            observation.subjectType,
             metric.definition,
             metric.aggregationSafe,
             metric.definitionVersion,
@@ -134,7 +193,8 @@ export class PostgresAnalyticsSyncRepository implements AnalyticsSyncRepository 
         definitions.set(key, definition.id);
       }
       const observedAt = new Date();
-      const snapshots = metrics.map((metric) => {
+      const snapshots = observations.map((observation) => {
+        const { metric } = observation;
         const definitionId = definitions.get(
           `${metric.providerMetric}\0${metric.definitionVersion}`,
         );
@@ -144,7 +204,11 @@ export class PostgresAnalyticsSyncRepository implements AnalyticsSyncRepository 
         return {
           id: randomUUID(),
           metricDefinitionId: definitionId,
-          subjectKey: `account:${lease.socialAccountId}:day:${metric.windowStart.slice(0, 10)}`,
+          platformPostRecordId: observation.platformPostRecordId,
+          subjectKey:
+            observation.subjectType === "ACCOUNT"
+              ? `account:${lease.socialAccountId}:day:${metric.windowStart.slice(0, 10)}`
+              : `post:${observation.platformPostRecordId ?? "missing"}:lifetime`,
           windowStart: metric.windowStart,
           windowEnd: metric.windowEnd,
           value: metric.value,
@@ -155,14 +219,17 @@ export class PostgresAnalyticsSyncRepository implements AnalyticsSyncRepository 
         await client.query(
           `
             INSERT INTO "analytics_snapshots" (
-              "id", "workspaceId", "socialAccountId", "metricDefinitionId",
+              "id", "workspaceId", "socialAccountId", "platformPostId",
+              "metricDefinitionId",
               "subjectKey", "windowStart", "windowEnd", "observedAt", "value",
               "rawPayload"
-            ) SELECT seed."id", $1::uuid, $2::uuid, seed."metricDefinitionId",
+            ) SELECT seed."id", $1::uuid, $2::uuid, seed."platformPostRecordId",
+              seed."metricDefinitionId",
               seed."subjectKey", seed."windowStart", seed."windowEnd", $3,
               seed."value", seed."rawPayload"
             FROM jsonb_to_recordset($4::jsonb) AS seed(
-              "id" uuid, "metricDefinitionId" uuid, "subjectKey" text,
+              "id" uuid, "platformPostRecordId" uuid,
+              "metricDefinitionId" uuid, "subjectKey" text,
               "windowStart" timestamptz, "windowEnd" timestamptz,
               "value" numeric, "rawPayload" jsonb
             )
@@ -172,6 +239,19 @@ export class PostgresAnalyticsSyncRepository implements AnalyticsSyncRepository 
             lease.socialAccountId,
             observedAt,
             JSON.stringify(snapshots),
+          ],
+        );
+      }
+      if (processedPostRecordIds.length > 0) {
+        await client.query(
+          `UPDATE "platform_posts" SET "lastSyncedAt" = $3, "updatedAt" = NOW()
+            WHERE "workspaceId" = $1::uuid AND "socialAccountId" = $2::uuid
+              AND "id" = ANY($4::uuid[])`,
+          [
+            lease.workspaceId,
+            lease.socialAccountId,
+            observedAt,
+            processedPostRecordIds,
           ],
         );
       }
@@ -212,7 +292,8 @@ export class PostgresAnalyticsSyncRepository implements AnalyticsSyncRepository 
           JSON.stringify({
             syncCursorId: lease.id,
             socialAccountId: lease.socialAccountId,
-            observationCount: metrics.length,
+            observationCount: observations.length,
+            postCount: processedPostRecordIds.length,
             observedAt: observedAt.toISOString(),
           }),
         ],

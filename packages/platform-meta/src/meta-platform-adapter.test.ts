@@ -686,6 +686,73 @@ describe("MetaPlatformAdapter analytics", () => {
     ).resolves.toEqual([]);
   });
 
+  it("normalizes lifetime Instagram Reel media insights separately from account metrics", async () => {
+    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      json({
+        data: [
+          {
+            id: "media-1/insights/shares/lifetime",
+            name: "shares",
+            period: "lifetime",
+            values: [{ value: 12 }],
+          },
+          {
+            id: "media-1/insights/comments/lifetime",
+            name: "comments",
+            period: "lifetime",
+            values: [{ value: 7 }],
+          },
+        ],
+      }),
+    );
+    const adapter = new MetaPlatformAdapter({
+      platform: "instagram",
+      appSecret,
+      credentials: credentials("ig-1"),
+      fetch: request,
+    });
+
+    const report = await adapter.analytics.query(context(), {
+      subjectType: "POST",
+      platformPostId: "media-1",
+      startAt: "2026-08-01T12:00:00.000Z",
+      endAt: "2026-08-18T12:00:00.000Z",
+      metrics: ["shares", "comments"],
+    });
+
+    expect(report).toEqual([
+      expect.objectContaining({
+        providerMetric: "media.shares",
+        normalizedName: "SHARES",
+        value: 12,
+        aggregationSafe: true,
+        windowStart: "2026-08-01T12:00:00.000Z",
+        windowEnd: "2026-08-18T12:00:00.000Z",
+      }),
+      expect.objectContaining({
+        providerMetric: "media.comments",
+        normalizedName: "COMMENTS",
+        value: 7,
+      }),
+    ]);
+    expect(report[0]?.raw).toMatchObject({
+      providerMetric: "shares",
+      period: "lifetime",
+      platformPostId: "media-1",
+    });
+    const url = request.mock.calls[0]?.[0];
+    expect(url).toBeInstanceOf(URL);
+    expect(url instanceof URL ? url.pathname : "").toBe(
+      "/v26.0/media-1/insights",
+    );
+    expect(url instanceof URL ? url.searchParams.get("metric") : null).toBe(
+      "shares,comments",
+    );
+    expect(url instanceof URL ? url.searchParams.has("period") : true).toBe(
+      false,
+    );
+  });
+
   it("rejects unverified metrics and unsupported Facebook reports before I/O", async () => {
     const request = vi.fn<typeof fetch>();
     const instagram = new MetaPlatformAdapter({
@@ -712,6 +779,14 @@ describe("MetaPlatformAdapter analytics", () => {
     ).rejects.toMatchObject({ category: "VALIDATION_ERROR" });
     await expect(
       facebook.analytics.query(context(), { ...query, metrics: ["views"] }),
+    ).rejects.toMatchObject({ category: "VALIDATION_ERROR" });
+    await expect(
+      instagram.analytics.query(context(), {
+        ...query,
+        subjectType: "POST",
+        platformPostId: "../unsafe",
+        metrics: ["shares"],
+      }),
     ).rejects.toMatchObject({ category: "VALIDATION_ERROR" });
     expect(request).not.toHaveBeenCalled();
   });

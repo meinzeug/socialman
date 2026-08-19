@@ -255,6 +255,14 @@ const analyticsSyncProcessor = new AnalyticsSyncProcessor({
   metricsByPlatform: {
     instagram: ["views", "reach", "profile_views"],
   },
+  postAnalyticsByPlatform: {
+    instagram: {
+      metrics: ["shares", "comments"],
+      contentKinds: ["SHORT"],
+      lookbackDays: 90,
+      maxPostsPerCycle: 25,
+    },
+  },
 });
 const aiProviderResolver = new AIProviderResolver(
   aiProviders,

@@ -1,5 +1,6 @@
 import type {
   AnalyticsMetric,
+  ContentKind,
   PlatformAdapter,
 } from "@social-man/platform-core";
 import { decideRetry } from "@social-man/queue";
@@ -27,15 +28,36 @@ export interface AnalyticsSyncFailure {
   readonly nextSyncAt: Date;
 }
 
+export interface AnalyticsPostSubject {
+  readonly platformPostRecordId: string;
+  readonly platformPostId: string;
+  readonly contentKind: ContentKind;
+  readonly publishedAt: Date;
+}
+
+export interface AnalyticsObservation {
+  readonly subjectType: "ACCOUNT" | "POST";
+  readonly platformPostRecordId: string | null;
+  readonly platformPostId: string | null;
+  readonly metric: AnalyticsMetric;
+}
+
 export interface AnalyticsSyncRepository {
   claimDue(
     workerId: string,
     limit: number,
     staleAfterMs: number,
   ): Promise<readonly AnalyticsSyncLease[]>;
+  listPostSubjects(
+    lease: AnalyticsSyncLease,
+    publishedSince: Date,
+    contentKinds: readonly ContentKind[],
+    limit: number,
+  ): Promise<readonly AnalyticsPostSubject[]>;
   complete(
     lease: AnalyticsSyncLease,
-    metrics: readonly AnalyticsMetric[],
+    observations: readonly AnalyticsObservation[],
+    processedPostRecordIds: readonly string[],
     nextSyncAt: Date,
   ): Promise<boolean>;
   fail(
@@ -68,6 +90,17 @@ export interface AnalyticsSyncProcessorOptions {
   readonly lookbackDaysByPlatform?: Readonly<Record<string, number>>;
   readonly metrics: readonly string[];
   readonly metricsByPlatform?: Readonly<Record<string, readonly string[]>>;
+  readonly postAnalyticsByPlatform?: Readonly<
+    Record<
+      string,
+      {
+        readonly metrics: readonly string[];
+        readonly contentKinds: readonly ContentKind[];
+        readonly lookbackDays: number;
+        readonly maxPostsPerCycle: number;
+      }
+    >
+  >;
   readonly now?: () => Date;
   readonly random?: () => number;
 }
@@ -112,6 +145,17 @@ export class AnalyticsSyncProcessor {
       ) ||
       Object.values(options.lookbackDaysByPlatform ?? {}).some(
         (days) => !Number.isInteger(days) || days < 1 || days > 366,
+      ) ||
+      Object.values(options.postAnalyticsByPlatform ?? {}).some(
+        (config) =>
+          config.metrics.length < 1 ||
+          config.contentKinds.length < 1 ||
+          !Number.isInteger(config.lookbackDays) ||
+          config.lookbackDays < 1 ||
+          config.lookbackDays > 730 ||
+          !Number.isInteger(config.maxPostsPerCycle) ||
+          config.maxPostsPerCycle < 1 ||
+          config.maxPostsPerCycle > 100,
       )
     ) {
       throw new Error("Platform analytics configuration is invalid");
@@ -202,7 +246,7 @@ export class AnalyticsSyncProcessor {
         deadline: new Date(observedAt.getTime() + this.options.callTimeoutMs),
         signal: controller.signal,
       };
-      const query = {
+      const accountQuery = {
         subjectType: "ACCOUNT" as const,
         startAt: start.toISOString(),
         endAt: end.toISOString(),
@@ -211,7 +255,7 @@ export class AnalyticsSyncProcessor {
           this.options.metrics,
       };
       const requirements =
-        adapter.analytics.getQuotaRequirements?.(context, query) ?? [];
+        adapter.analytics.getQuotaRequirements?.(context, accountQuery) ?? [];
       if (requirements.length > 0) {
         const reservation = await this.options.rateLimitManager.reserve({
           workspaceId: lease.workspaceId,
@@ -230,7 +274,79 @@ export class AnalyticsSyncProcessor {
           return { applied, kind: "rateLimited" };
         }
       }
-      const metrics = await adapter.analytics.query(context, query);
+      const accountMetrics = await adapter.analytics.query(
+        context,
+        accountQuery,
+      );
+      const observations: AnalyticsObservation[] = accountMetrics.map(
+        (metric) => ({
+          subjectType: "ACCOUNT",
+          platformPostRecordId: null,
+          platformPostId: null,
+          metric,
+        }),
+      );
+      const processedPostRecordIds: string[] = [];
+      const postConfig = this.options.postAnalyticsByPlatform?.[lease.platform];
+      if (postConfig !== undefined) {
+        const publishedSince = new Date(
+          observedAt.getTime() - postConfig.lookbackDays * 86_400_000,
+        );
+        const posts = await this.options.repository.listPostSubjects(
+          lease,
+          publishedSince,
+          postConfig.contentKinds,
+          postConfig.maxPostsPerCycle,
+        );
+        for (const post of posts) {
+          if (abortRequested(parentSignal)) {
+            throw new DomainError(
+              "NETWORK_ERROR",
+              "Analytics synchronization was cancelled",
+              { retryable: true },
+            );
+          }
+          const postQuery = {
+            subjectType: "POST" as const,
+            platformPostId: post.platformPostId,
+            startAt: post.publishedAt.toISOString(),
+            endAt: observedAt.toISOString(),
+            metrics: postConfig.metrics,
+          };
+          const postRequirements =
+            adapter.analytics.getQuotaRequirements?.(context, postQuery) ?? [];
+          if (postRequirements.length > 0) {
+            const reservation = await this.options.rateLimitManager.reserve({
+              workspaceId: lease.workspaceId,
+              socialAccountId: lease.socialAccountId,
+              subjectType: "SYNC_CURSOR",
+              subjectId: lease.id,
+              platform: lease.platform,
+              operationKey: `analytics-sync:${String(lease.stateVersion)}:${post.platformPostRecordId}`,
+              requirements: postRequirements,
+            });
+            if (!reservation.allowed) {
+              const applied = await this.options.repository.complete(
+                lease,
+                observations,
+                processedPostRecordIds,
+                reservation.resetAt,
+              );
+              return { applied, kind: "rateLimited" };
+            }
+          }
+          const postMetrics = await adapter.analytics.query(context, postQuery);
+          observations.push(
+            ...postMetrics.map((metric) => ({
+              subjectType: "POST" as const,
+              platformPostRecordId: post.platformPostRecordId,
+              platformPostId: post.platformPostId,
+              metric,
+            })),
+          );
+          processedPostRecordIds.push(post.platformPostRecordId);
+        }
+      }
       await bestEffortObserveRateLimits(
         this.options.rateLimitManager,
         adapter,
@@ -243,13 +359,14 @@ export class AnalyticsSyncProcessor {
       );
       const applied = await this.options.repository.complete(
         lease,
-        metrics,
+        observations,
+        processedPostRecordIds,
         new Date(observedAt.getTime() + this.options.syncIntervalMs),
       );
       return {
         applied,
         kind: "completed",
-        observations: metrics.length,
+        observations: observations.length,
       };
     } catch (error) {
       await bestEffortObserveRateLimits(

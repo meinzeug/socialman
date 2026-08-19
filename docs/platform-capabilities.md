@@ -103,7 +103,7 @@ each, with daily reset at midnight Pacific Time.
 | Delete | ✅ | comment delete endpoint | `instagram_business_manage_comments` | Only where connected account is authorized to moderate; audit as irreversible unless provider behavior proves otherwise. |
 | Hide/unhide | ✅ | comment hide endpoint | `instagram_business_manage_comments` | Moderatable comments only; separate from disabling comments on a media object. |
 | Likes | 🟨 read counts | comment/media fields and Insights | basic/comment or insights scope by field | Counts may be available; no general comment like/unlike operation in the intended API surface. |
-| Analytics | ✅ account implemented; media pending | Account/Media Insights | `instagram_manage_insights` + `instagram_basic` for the implemented Facebook Login flow; `instagram_business_manage_insights` + basic for Instagram Login | Deployed adapter ingests definition-versioned daily account `views`, `reach` and `profile_views`; media metrics remain capability-disabled. Owned professional accounts/media; follower threshold, media age, metric/time range and ads exclusions apply. Empty data is not zero. |
+| Analytics | ✅ account + restricted Reel media implementation | Account/Media Insights | `instagram_manage_insights` + `instagram_basic` for the implemented Facebook Login flow; `instagram_business_manage_insights` + basic for Instagram Login | Deployed adapter ingests definition-versioned daily account `views`, `reach`, `profile_views` and lifetime `shares`/`comments` for owned Reels. Account and media scopes remain separate. Other media metrics stay disabled until type-specific fixtures exist. Owned professional accounts/media; follower threshold, media age, metric/time range and ads exclusions apply. Empty data is not zero. |
 | Webhooks | ✅ | Instagram Webhooks (`comments`, `live_comments`, etc.) | app subscription plus granted product permissions | Verify signature, subscribe correct account/app and deduplicate delivery. |
 
 ### Facebook Pages
@@ -118,7 +118,7 @@ each, with daily reset at midnight Pacific Time.
 | Delete | ✅ | Graph comment delete | `pages_manage_engagement` | Only comments the Page can moderate; provider semantics determine reversibility. |
 | Hide/unhide | ✅ | comment `is_hidden` update | `pages_manage_engagement` | Page-moderatable comment; distinct from deletion. |
 | Likes/reactions | ✅/🟨 | reactions/likes edges and fields | Page read/manage engagement as operation requires | Read and Page reaction operations depend on object/task; never infer permission from counts alone. |
-| Analytics | ✅ | Page Insights | `read_insights`, Page read permissions | Metric availability and windows vary; versions/deprecations must be pinned. |
+| Analytics | 🟨 official; deployed adapter disabled | Page Insights | `read_insights`, Page read permissions | The API is official, but metric availability/windows vary by version and Page. Social MAN does not advertise the runtime capability until a pinned v26 metric catalog and approved-account evidence are present. |
 | Webhooks | ✅ | Webhooks for Pages | `pages_manage_metadata` plus Page subscription/task | Verify signature and subscription; use dynamic `X-App-Usage`, `X-Page-Usage`, `X-Business-Use-Case-Usage`. |
 
 ### Threads

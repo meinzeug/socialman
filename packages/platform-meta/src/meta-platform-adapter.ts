@@ -34,8 +34,10 @@ const CURSOR_MAX_BYTES = 32_768;
 const WEBHOOK_MAX_BYTES = 1024 * 1024;
 const INSTAGRAM_INSIGHTS_SOURCE =
   "https://www.postman.com/meta/instagram/documentation/6yqw8pt/instagram-api";
-const INSTAGRAM_ANALYTICS_DEFINITION_VERSION =
+const INSTAGRAM_ACCOUNT_ANALYTICS_DEFINITION_VERSION =
   "meta-instagram-v26.0-2026-08-18";
+const INSTAGRAM_MEDIA_ANALYTICS_DEFINITION_VERSION =
+  "meta-instagram-media-v26.0-2026-08-19";
 
 const instagramFieldsSchema = z
   .object({
@@ -166,6 +168,22 @@ const instagramInsightsSchema = z.looseObject({
     )
     .max(3),
 });
+const instagramMediaInsightNameSchema = z.enum(["shares", "comments"]);
+const instagramMediaInsightsSchema = z.looseObject({
+  data: z
+    .array(
+      z.looseObject({
+        id: z.string().max(1_000).optional(),
+        name: instagramMediaInsightNameSchema,
+        period: z.literal("lifetime"),
+        values: z
+          .array(z.looseObject({ value: z.number().nonnegative() }))
+          .min(1)
+          .max(1),
+      }),
+    )
+    .max(2),
+});
 const INSTAGRAM_ANALYTICS_METRICS = {
   views: {
     normalizedName: "VIEWS",
@@ -192,6 +210,26 @@ const INSTAGRAM_ANALYTICS_METRICS = {
       readonly normalizedName: string;
       readonly definition: string;
       readonly aggregationSafe: boolean;
+    }
+  >
+>;
+const INSTAGRAM_MEDIA_ANALYTICS_METRICS = {
+  shares: {
+    normalizedName: "SHARES",
+    definition:
+      "Instagram's lifetime share count for one owned media object. This is not an account-level share total.",
+  },
+  comments: {
+    normalizedName: "COMMENTS",
+    definition:
+      "Instagram's lifetime comment count for one owned media object. This is distinct from Social MAN's synchronized inbox count.",
+  },
+} as const satisfies Readonly<
+  Record<
+    z.output<typeof instagramMediaInsightNameSchema>,
+    {
+      readonly normalizedName: string;
+      readonly definition: string;
     }
   >
 >;
@@ -1427,10 +1465,13 @@ export class MetaPlatformAdapter implements PlatformAdapter {
         "Facebook Page Insights are not enabled in this adapter version",
       );
     }
-    if (query.subjectType !== "ACCOUNT" || query.platformPostId !== undefined) {
+    if (query.subjectType === "POST") {
+      return await this.queryInstagramMediaAnalytics(context, query);
+    }
+    if (query.platformPostId !== undefined) {
       throw new PlatformError(
         "VALIDATION_ERROR",
-        "Instagram analytics currently supports account reports only",
+        "Instagram account analytics cannot target a media identifier",
       );
     }
     const requested = [...new Set(query.metrics)];
@@ -1514,7 +1555,7 @@ export class MetaPlatformAdapter implements PlatformAdapter {
           value: point.value,
           unit: "COUNT" as const,
           definition: definition.definition,
-          definitionVersion: INSTAGRAM_ANALYTICS_DEFINITION_VERSION,
+          definitionVersion: INSTAGRAM_ACCOUNT_ANALYTICS_DEFINITION_VERSION,
           aggregationSafe: definition.aggregationSafe,
           windowStart: new Date(windowEnd.getTime() - 86_400_000).toISOString(),
           windowEnd: windowEnd.toISOString(),
@@ -1527,6 +1568,101 @@ export class MetaPlatformAdapter implements PlatformAdapter {
         };
       }),
     );
+  }
+
+  private async queryInstagramMediaAnalytics(
+    context: PlatformCallContext,
+    query: AnalyticsQuery,
+  ): Promise<readonly AnalyticsMetric[]> {
+    const platformPostId = query.platformPostId;
+    if (
+      platformPostId === undefined ||
+      !/^[a-zA-Z0-9._:-]{1,500}$/u.test(platformPostId)
+    ) {
+      throw new PlatformError(
+        "VALIDATION_ERROR",
+        "Instagram media analytics requires a valid media identifier",
+      );
+    }
+    const requested = [...new Set(query.metrics)];
+    const metrics = requested.flatMap((metric) => {
+      const parsed = instagramMediaInsightNameSchema.safeParse(metric);
+      return parsed.success ? [parsed.data] : [];
+    });
+    if (metrics.length === 0 || metrics.length !== requested.length) {
+      throw new PlatformError(
+        "VALIDATION_ERROR",
+        "Instagram media analytics contains an unsupported metric",
+      );
+    }
+    const windowStart = new Date(query.startAt);
+    const windowEnd = new Date(query.endAt);
+    if (
+      !Number.isFinite(windowStart.getTime()) ||
+      !Number.isFinite(windowEnd.getTime()) ||
+      windowStart > windowEnd
+    ) {
+      throw new PlatformError(
+        "VALIDATION_ERROR",
+        "Instagram media analytics window is invalid",
+      );
+    }
+    const credential = await this.options.credentials.getCredential(context);
+    const url = this.graphUrl(`${platformPostId}/insights`);
+    url.searchParams.set("metric", metrics.join(","));
+    const report = await requestJson(
+      this.request,
+      url,
+      {
+        headers: { authorization: `Bearer ${credential.accessToken}` },
+        signal: context.signal,
+      },
+      instagramMediaInsightsSchema,
+      "Instagram media insights",
+    );
+    if (report.data.some((series) => !metrics.includes(series.name))) {
+      throw new PlatformError(
+        "PLATFORM_ERROR",
+        "Instagram media analytics returned an unrequested metric",
+      );
+    }
+    const seen = new Set<string>();
+    return report.data.map((series) => {
+      if (seen.has(series.name)) {
+        throw new PlatformError(
+          "PLATFORM_ERROR",
+          "Instagram media analytics report contains duplicate metrics",
+        );
+      }
+      seen.add(series.name);
+      const definition = INSTAGRAM_MEDIA_ANALYTICS_METRICS[series.name];
+      const point = series.values[0];
+      if (point === undefined) {
+        throw new PlatformError(
+          "PLATFORM_ERROR",
+          "Instagram media analytics returned no lifetime value",
+        );
+      }
+      return {
+        providerMetric: `media.${series.name}`,
+        normalizedName: definition.normalizedName,
+        value: point.value,
+        unit: "COUNT" as const,
+        definition: definition.definition,
+        definitionVersion: INSTAGRAM_MEDIA_ANALYTICS_DEFINITION_VERSION,
+        aggregationSafe: true,
+        windowStart: windowStart.toISOString(),
+        windowEnd: windowEnd.toISOString(),
+        raw: {
+          source: "instagram-graph-api",
+          sourceUrl: INSTAGRAM_INSIGHTS_SOURCE,
+          providerMetric: series.name,
+          period: series.period,
+          providerSeriesId: series.id ?? null,
+          platformPostId,
+        },
+      };
+    });
   }
 
   private instagramInsightTime(value: string): Date {

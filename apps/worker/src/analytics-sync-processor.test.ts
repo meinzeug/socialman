@@ -24,6 +24,7 @@ const lease: AnalyticsSyncLease = {
 function repository() {
   return {
     claimDue: vi.fn().mockResolvedValue([lease]),
+    listPostSubjects: vi.fn().mockResolvedValue([]),
     complete: vi.fn().mockResolvedValue(true),
     fail: vi.fn().mockResolvedValue(true),
     deferForRateLimit: vi.fn().mockResolvedValue(true),
@@ -38,6 +39,9 @@ function processor(
   },
   metricsByPlatform?: Readonly<Record<string, readonly string[]>>,
   lookbackDaysByPlatform?: Readonly<Record<string, number>>,
+  postAnalyticsByPlatform?: ConstructorParameters<
+    typeof AnalyticsSyncProcessor
+  >[0]["postAnalyticsByPlatform"],
 ): AnalyticsSyncProcessor {
   return new AnalyticsSyncProcessor({
     repository: repo,
@@ -52,6 +56,9 @@ function processor(
     metrics: ["views"],
     ...(metricsByPlatform === undefined ? {} : { metricsByPlatform }),
     ...(lookbackDaysByPlatform === undefined ? {} : { lookbackDaysByPlatform }),
+    ...(postAnalyticsByPlatform === undefined
+      ? {}
+      : { postAnalyticsByPlatform }),
     now: () => new Date("2026-08-18T12:00:00.000Z"),
     random: () => 0.5,
   });
@@ -92,6 +99,7 @@ describe("AnalyticsSyncProcessor", () => {
     expect(repo.complete).toHaveBeenCalledWith(
       lease,
       expect.any(Array),
+      [],
       new Date("2026-08-18T18:00:00.000Z"),
     );
   });
@@ -166,5 +174,71 @@ describe("AnalyticsSyncProcessor", () => {
         startAt: "2026-08-11T00:00:00.000Z",
       }),
     );
+  });
+
+  it("queries bounded post analytics and persists account and post subjects separately", async () => {
+    const repo = repository();
+    repo.listPostSubjects.mockResolvedValueOnce([
+      {
+        platformPostRecordId: "00000000-0000-4000-8000-000000000004",
+        platformPostId: "provider-post-1",
+        contentKind: "SHORT",
+        publishedAt: new Date("2026-08-10T15:00:00.000Z"),
+      },
+    ]);
+    const mock = new MockPlatformAdapter({
+      now: () => new Date("2026-08-18T12:00:00.000Z"),
+    });
+    const query = vi.fn(mock.analytics.query);
+    const adapter: PlatformAdapter = {
+      metadata: mock.metadata,
+      capabilities: mock.capabilities,
+      getCapabilities: (context) => mock.getCapabilities(context),
+      analytics: { query },
+    };
+
+    const result = await processor(
+      adapter,
+      repo,
+      undefined,
+      undefined,
+      undefined,
+      {
+        mock: {
+          metrics: ["shares", "comments"],
+          contentKinds: ["SHORT"],
+          lookbackDays: 90,
+          maxPostsPerCycle: 25,
+        },
+      },
+    ).processDue(new AbortController().signal);
+
+    expect(repo.listPostSubjects).toHaveBeenCalledWith(
+      lease,
+      new Date("2026-05-20T12:00:00.000Z"),
+      ["SHORT"],
+      25,
+    );
+    expect(query).toHaveBeenNthCalledWith(2, expect.any(Object), {
+      subjectType: "POST",
+      platformPostId: "provider-post-1",
+      startAt: "2026-08-10T15:00:00.000Z",
+      endAt: "2026-08-18T12:00:00.000Z",
+      metrics: ["shares", "comments"],
+    });
+    expect(repo.complete).toHaveBeenCalledWith(
+      lease,
+      expect.arrayContaining([
+        expect.objectContaining({ subjectType: "ACCOUNT" }),
+        expect.objectContaining({
+          subjectType: "POST",
+          platformPostRecordId: "00000000-0000-4000-8000-000000000004",
+          platformPostId: "provider-post-1",
+        }),
+      ]),
+      ["00000000-0000-4000-8000-000000000004"],
+      new Date("2026-08-18T18:00:00.000Z"),
+    );
+    expect(result).toMatchObject({ completed: 1, observations: 3 });
   });
 });

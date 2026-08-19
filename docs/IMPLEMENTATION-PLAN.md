@@ -418,10 +418,11 @@ checkpointed and polled; Facebook mutations and Instagram `media_publish` are
 checkpointed before their non-idempotent request and never blindly repeated after an
 ambiguous outcome. Meta receives one-hour signed pull URLs without storage credentials.
 Facebook Reel start/transfer/finish uses encrypted resumable checkpoints and an exact
-`rupload.facebook.com` destination allowlist. Facebook Page/media-level insights and live
-reviewed-account validation remain open. Definition-versioned Instagram daily
-account `views`, `reach` and `profile_views` reports are fixture-tested; empty data is
-not converted to zero and reach is non-additive. Valid `X-App-Usage`, `X-Page-Usage` and
+`rupload.facebook.com` destination allowlist. Facebook Page insights and live
+reviewed-account validation remain open. Definition-versioned Instagram daily account
+`views`, `reach`, `profile_views` and owned-Reel lifetime `shares`/`comments` reports are
+fixture-tested; post persistence is PostgreSQL-integration-tested, empty data is not
+converted to zero and reach is non-additive. Valid `X-App-Usage`, `X-Page-Usage` and
 `X-Business-Use-Case-Usage` percentages are projected tenant-safely without provider
 business IDs, while malformed/absent headers remain unknown.
 Facebook/Instagram post→comment→reply cursor polling plus

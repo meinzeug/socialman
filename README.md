@@ -105,8 +105,10 @@ discovery plus Facebook text/image/video/Reel and Instagram JPEG/Reel/video-Stor
 publishing are fixture-tested. Meta comment/reply fallback polling, explicit moderation mutations and
 signed webhook ingestion are also fixture-tested. Webhook bodies are encrypted at rest
 and duplicate deliveries wake tenant-safe official-API reconciliation only once.
-Definition-safe Facebook Page and Instagram account Insights are fixture-tested;
-media-level Instagram Insights remain under implementation. Facebook Reel
+Definition-safe Instagram account and owned-Reel Insights are fixture- and
+PostgreSQL-integration-tested. Account observations and Reel lifetime observations use
+separate scopes and subject keys. Facebook Page Insights remain capability-disabled
+until the pinned v26 metric set has approved-account evidence. Facebook Reel
 upload hosts are allowlisted before credentials are sent, and upload phases use encrypted
 restart checkpoints to prevent duplicate public posts.
 Validated app, Page and business-use-case usage pressure is projected per
