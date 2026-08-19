@@ -110,8 +110,9 @@ publish attempt and exposes workspace-safe quota snapshots in the System UI. You
 comment reads, replies and moderation now use the official Data API behind leased,
 cursor-safe polling with incremental high-water scans, daily full reconciliation,
 source-separated review flags and the same atomic quota ledger. YouTube Analytics uses
-validated daily reports with definition-versioned raw observations, safe aggregation
-metadata, leased refresh and a configurable local request ceiling. YouTube custom
+validated daily channel and owned-video/Short reports with definition-versioned raw
+observations, safe aggregation metadata, leased refresh and a configurable local request
+ceiling. YouTube custom
 thumbnails are retry-safe and fixture-tested. YouTube live-account validation plus Meta
 App Review/live-account validation remain release gates. Meta Page/Instagram account
 discovery plus Facebook text/image/video/Reel and Instagram JPEG/Reel/video-Story

@@ -400,11 +400,11 @@ Cursor leases traverse thread and reply pages across YouTube moderation states,
 incremental scans use a high-water mark, and a daily configurable full pass reconciles
 late replies. Provider/AI/rule/manual review causes remain independent. General Data API
 quota is reserved for sync and moderation without consuming attempts while deferred.
-Daily account reports now persist definition-versioned `views`, engaged views,
-interactions, watch-time, average-duration/percentage and subscriber changes. Additive
-and non-additive metrics remain distinct, report rows are bounded/schema-validated, and
-freshness is visible. Post-level report filters, provider-retention deletion and live
-approved-channel validation are still open.
+Daily account and owned-video/Short reports now persist definition-versioned `views`,
+engaged views, interactions, watch-time and average-duration/percentage; channel reports
+also include subscriber changes. Additive and non-additive metrics remain distinct,
+report rows are bounded/schema-validated, post queries use an explicit video filter and
+freshness is visible. Live approved-channel validation is still open.
 
 - **Goal:** sync/reply/moderate comments and fetch correctly labelled metrics.
 - **Files:** YouTube comment/analytics operations and sync jobs.

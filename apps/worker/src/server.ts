@@ -259,6 +259,21 @@ const analyticsSyncProcessor = new AnalyticsSyncProcessor({
     instagram: ["views", "reach", "profile_views"],
   },
   postAnalyticsByPlatform: {
+    youtube: {
+      metrics: [
+        "views",
+        "engagedViews",
+        "likes",
+        "comments",
+        "shares",
+        "estimatedMinutesWatched",
+        "averageViewDuration",
+        "averageViewPercentage",
+      ],
+      contentKinds: ["VIDEO", "SHORT"],
+      lookbackDays: Math.min(config.ANALYTICS_LOOKBACK_DAYS, 366),
+      maxPostsPerCycle: 25,
+    },
     instagram: {
       metrics: ["shares", "comments"],
       contentKinds: ["SHORT"],
